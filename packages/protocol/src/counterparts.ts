@@ -40,3 +40,19 @@ export const counterpartProfileSchema = z.strictObject({
   status: z.enum(["active", "archived"]),
 });
 export type CounterpartProfile = z.infer<typeof counterpartProfileSchema>;
+
+export const counterpartTemplatesSchema = z.array(counterpartTemplateSchema);
+export const counterpartProfilesSchema = z.array(counterpartProfileSchema);
+
+const editable = counterpartProfileSchema.pick({
+  name: true, role: true, style: true, responsibilities: true, model: true,
+}).partial();
+
+// Reuse the same client-generated id when retrying a create after a lost response.
+export const createCounterpartSchema = editable.extend({
+  id: z.uuid(), templateId, templateVersion: version, name: label,
+});
+export const updateCounterpartSchema = editable.extend({
+  revision: version,
+  status: counterpartProfileSchema.shape.status.optional(),
+}).refine((input) => Object.keys(input).some((key) => key !== "revision"));
