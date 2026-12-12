@@ -10,6 +10,7 @@ import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
+  counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID,
   routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -80,6 +81,43 @@ async function fixture(options: Omit<HostOptions, "port" | "dataDir">, dataDir?:
   }
   return { host, dataDir, token, raw, json, create, send, stream };
 }
+
+it("creates profiles once, checks revisions and restores archived chat history across restart", async () => {
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const templates = await app.json("/v1/counterpart-templates", counterpartTemplatesSchema);
+  const template = templates.find((item) => item.id === "senior-developer")!;
+  const input = { id: randomUUID(), name: "Dev", templateId: template.id, templateVersion: template.version };
+  const path = `/v1/counterparts/${input.id}`;
+  const create = (body: object) => app.raw("/v1/counterparts", "POST", body);
+  expect((await create({ ...input, templateVersion: 2 })).status).toBe(409);
+  expect((await create({ ...input, grants: ["*"] })).status).toBe(400);
+  expect((await create(input)).status).toBe(201);
+  expect((await create(input)).status).toBe(200);
+  expect((await create({ ...input, name: "Other" })).status).toBe(409);
+  expect(await app.json("/v1/counterparts", counterpartProfilesSchema)).toHaveLength(2);
+  expect(await app.json(path, counterpartProfileSchema)).toMatchObject({ role: template.role, revision: 1 });
+  const legacy = await app.create();
+  expect(legacy.counterpartId).toBe(DEFAULT_COUNTERPART_ID);
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: input.id });
+  expect(chat.counterpartId).toBe(input.id);
+  expect(await app.json("/v1/conversations", conversationsSchema)).toEqual([legacy]);
+  expect((await app.raw("/v1/conversations", "POST", { counterpartId: randomUUID() })).status).toBe(404);
+  const message = asOwner({ type: "owner.message", conversationId: chat.id, text: "Hello" });
+  expect((await app.raw("/v1/presence/events", "POST", message)).status).toBe(409);
+  expect((await app.raw(`/v1/conversations/${chat.id}/routines`, "POST", {})).status).toBe(409);
+  const archive = { revision: 1, status: "archived" };
+  expect((await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", archive)).status).toBe(409);
+  expect((await app.raw(path, "PUT", { ...archive, name: "Engineer" })).status).toBe(200);
+  expect((await app.raw(path, "PUT", { revision: 1, name: "Stale" })).status).toBe(409);
+  expect((await app.raw("/v1/conversations", "POST", { counterpartId: input.id })).status).toBe(409);
+  await app.host.close();
+  const reopened = await fixture({ provider: scriptedProvider([]) }, app.dataDir);
+  expect(await reopened.json(path, counterpartProfileSchema)).toMatchObject({ name: "Engineer", status: "archived", revision: 2 });
+  expect(await reopened.json(`/v1/conversations?counterpartId=${input.id}`, conversationsSchema)).toEqual([chat]);
+  const restored = await reopened.json(path, counterpartProfileSchema, "PUT", { revision: 2, status: "active" });
+  expect(restored).toMatchObject({ status: "active", revision: 3 });
+  expect((await reopened.raw("/v1/conversations", "POST", { counterpartId: input.id })).status).toBe(201);
+}, 20_000);
 
 function testTool(run = vi.fn(() => "Saved.")) {
   return { run, tool: defineTool({

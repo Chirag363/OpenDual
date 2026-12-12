@@ -1,4 +1,5 @@
 import { z } from "zod";
+export * from "./counterparts.ts";
 
 export const idSchema = z.uuid();
 const timestamp = z.int().nonnegative();
@@ -24,7 +25,10 @@ export const runEventSchema = z.discriminatedUnion("type", [
   z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),
 ]);
 
-export const createConversationSchema = z.strictObject({ title: z.string().trim().min(1).max(200).default("New conversation") });
+export const createConversationSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200).default("New conversation"),
+  counterpartId: idSchema.optional(),
+});
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
 export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
 export const createRoutineSchema = z.strictObject({
@@ -59,7 +63,10 @@ export const commitmentsSchema = z.array(commitmentSchema);
 export type OwnerRoutine = z.infer<typeof routineSchema>;
 export type Commitment = z.infer<typeof commitmentSchema>;
 
-export const conversationSchema = z.object({ id: idSchema, title: z.string(), createdAt: timestamp });
+export const conversationSchema = z.object({
+  id: idSchema, title: z.string(), createdAt: timestamp,
+  counterpartId: idSchema.optional(), // Older hosts omit the default Dual.
+});
 export const messageSchema = z.object({
   id: z.int().positive(), conversationId: idSchema, runId: idSchema,
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
