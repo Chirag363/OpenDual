@@ -351,8 +351,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (method === "POST") {
         const { title } = await readJson(request, createConversationSchema);
         const conversation = { id: randomUUID(), title, createdAt: Date.now() };
-        store.createConversation(conversation);
-        return respond(response, 201, conversation);
+        return respond(response, 201, store.createConversation(conversation));
       }
     }
     if (collection === "conversations" && id && idSchema.safeParse(id).success) {

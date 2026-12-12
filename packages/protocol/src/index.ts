@@ -60,7 +60,10 @@ export const commitmentsSchema = z.array(commitmentSchema);
 export type OwnerRoutine = z.infer<typeof routineSchema>;
 export type Commitment = z.infer<typeof commitmentSchema>;
 
-export const conversationSchema = z.object({ id: idSchema, title: z.string(), createdAt: timestamp });
+export const conversationSchema = z.object({
+  id: idSchema, title: z.string(), createdAt: timestamp,
+  counterpartId: idSchema.optional(), // Older hosts omit the default Dual.
+});
 export const messageSchema = z.object({
   id: z.int().positive(), conversationId: idSchema, runId: idSchema,
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,

@@ -3,6 +3,7 @@ import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
 import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { migrations } from "./migrations.ts";
+import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
 import { WatchStore } from "./watching.ts";
@@ -67,6 +68,11 @@ export class SqliteStore implements Store {
     }
   }
 
+  getCounterpart(id: string): CounterpartProfile | undefined {
+    const row = this.db.prepare("SELECT body FROM counterparts WHERE id = ?").get(id);
+    return row && counterpartProfileSchema.parse(decode(row));
+  }
+
   listConversations(): Conversation[] {
     return this.db.prepare("SELECT body FROM conversations ORDER BY rowid DESC").all().map(decode<Conversation>);
   }
@@ -75,8 +81,10 @@ export class SqliteStore implements Store {
     return optional(this.db.prepare("SELECT body FROM conversations WHERE id = ?").get(id));
   }
 
-  createConversation(conversation: Conversation): void {
-    this.db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(conversation.id, JSON.stringify(conversation));
+  createConversation(conversation: Conversation): Conversation {
+    const saved = { ...conversation, counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID };
+    this.db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(saved.id, JSON.stringify(saved));
+    return saved;
   }
 
   listRuns(conversationId: string): Run[] {
