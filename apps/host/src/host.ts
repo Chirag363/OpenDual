@@ -404,10 +404,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       }
     }
     if (collection === "conversations" && id === undefined) {
-      if (method === "GET") return respond(response, 200, store.listConversations());
+      if (method === "GET") {
+        const counterpartId = validate(idSchema, url.searchParams.get("counterpartId") ?? DEFAULT_COUNTERPART_ID);
+        found(store.getCounterpart(counterpartId));
+        return respond(response, 200, store.listConversations(counterpartId));
+      }
       if (method === "POST") {
-        const { title } = await readJson(request, createConversationSchema);
-        const conversation = { id: randomUUID(), title, createdAt: Date.now() };
+        const { title, counterpartId = DEFAULT_COUNTERPART_ID } = await readJson(request, createConversationSchema);
+        activeCounterpart(counterpartId);
+        const conversation = { id: randomUUID(), title, counterpartId, createdAt: Date.now() };
         return respond(response, 201, store.createConversation(conversation));
       }
     }
