@@ -1,0 +1,72 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
+import { counterpartTemplates } from "../src/counterpart-templates.ts";
+import { counterpartMigration } from "../src/counterpart-migration.ts";
+import { migrations } from "../src/migrations.ts";
+import { SqliteStore } from "../src/sqlite-store.ts";
+
+test("a fresh host has one default profile and accepts legacy conversation input", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    const profile = store.getCounterpart(DEFAULT_COUNTERPART_ID);
+    expect(profile).toMatchObject({ name: "Personal Dual", templateId: "personal", templateVersion: 1 });
+    expect(counterpartProfileSchema.safeParse({ ...profile, grants: ["*"] }).success).toBe(false);
+    expect(counterpartTemplates.map(({ id }) => id)).toEqual(["personal", "senior-developer", "custom"]);
+    expect(store.listConversations()).toEqual([]);
+    const chat = conversationSchema.parse({ id: randomUUID(), title: "Legacy", createdAt: 1 });
+    const created = store.createConversation(chat);
+    expect(created).toEqual({ ...chat, counterpartId: DEFAULT_COUNTERPART_ID });
+    expect(store.listConversations()).toEqual([created]);
+    expect(() => store.createConversation({ ...chat, id: randomUUID(), counterpartId: randomUUID() }))
+      .toThrow(/FOREIGN KEY/);
+  } finally {
+    store.close();
+  }
+});
+
+test("upgrade and reopen preserve chat history and Codex links under one Personal Dual", () => {
+  const directory = mkdtempSync(join(tmpdir(), "opendual-upgrade-"));
+  const path = join(directory, "host.db");
+  const chat = { id: randomUUID(), title: "Original", createdAt: 12 };
+  const runId = randomUUID();
+  try {
+    const db = new DatabaseSync(path);
+    try {
+      const version = migrations.indexOf(counterpartMigration);
+      for (const migration of migrations.slice(0, version)) db.exec(migration);
+      db.exec(`PRAGMA user_version = ${version}`);
+      db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(chat.id, JSON.stringify(chat));
+      db.prepare("INSERT INTO codex_threads VALUES (?, ?)").run(chat.id, "original-thread");
+      db.prepare("INSERT INTO runs (id, conversation_id, status, lane, body) VALUES (?, ?, 'finished', 'normal', '{}')")
+        .run(runId, chat.id);
+      db.prepare("INSERT INTO messages (run_id, role, created_at, body) VALUES (?, 'user', 13, ?)")
+        .run(runId, JSON.stringify({ role: "user", content: "Hello" }));
+    } finally {
+      db.close();
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const store = new SqliteStore(path);
+      try {
+        expect(store.listConversations()).toEqual([{ ...chat, counterpartId: DEFAULT_COUNTERPART_ID }]);
+        expect(store.listMessages(chat.id)[0]?.message.content).toBe("Hello");
+        expect(store.codexThread(chat.id)).toBe("original-thread");
+      } finally {
+        store.close();
+      }
+    }
+    const upgraded = new DatabaseSync(path);
+    try {
+      expect(upgraded.prepare("SELECT id FROM counterparts").all()).toEqual([{ id: DEFAULT_COUNTERPART_ID }]);
+      expect(upgraded.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally {
+      upgraded.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
