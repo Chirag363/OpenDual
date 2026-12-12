@@ -4,6 +4,8 @@ import { writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
+import { counterpartTemplates } from "./counterpart-templates.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
@@ -13,6 +15,7 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, workspaceAccessSchema,
   type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -295,6 +298,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     subscribe(subscription);
   }
 
+  function activeCounterpart(id: string) {
+    const profile = found(store.getCounterpart(id));
+    if (profile.status === "archived") throw new RequestError(409, "Restore this counterpart first.");
+    return profile;
+  }
+
+  // Until scoped runners are wired in, never give a new profile the default Dual's tools or memory.
+  function requireRunnable(conversationId: string): void {
+    const conversation = found(store.getConversation(conversationId));
+    const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
+    if (profile.id !== DEFAULT_COUNTERPART_ID) {
+      throw new RequestError(409, "Scoped counterpart execution is not available yet.");
+    }
+  }
+
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
     if (request.method === "GET" && url.pathname === "/v1/identity") {
@@ -311,7 +329,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       switch (event.type) {
         case "owner.message":
         case "owner.speech": {
-          found(store.getConversation(event.conversationId));
+          requireRunnable(event.conversationId);
           const origin = { type: event.type === "owner.speech" ? "speech" : "message", presence: presence.kind } as const;
           const run = manager.submit({ conversationId: event.conversationId, text: event.text, origin });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
@@ -346,6 +364,45 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
+    if (collection === "counterpart-templates" && id === undefined && method === "GET") {
+      return respond(response, 200, counterpartTemplates);
+    }
+    if (collection === "counterparts" && action === undefined) {
+      if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
+      if (id === undefined && method === "POST") {
+        const input = await readJson(request, createCounterpartSchema);
+        const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
+        if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
+        const profile = counterpartProfileSchema.parse({
+          role: template.role, style: template.style, responsibilities: template.responsibilities,
+          model: { kind: "inherit" }, mode: "copilot", status: "active", revision: 1, ...input,
+        });
+        const existing = store.getCounterpart(input.id);
+        if (existing) {
+          if (input.id !== DEFAULT_COUNTERPART_ID && isDeepStrictEqual(existing, profile)) {
+            return respond(response, 200, existing);
+          }
+          throw new RequestError(409, "This counterpart ID is already in use.");
+        }
+        store.createCounterpart(profile);
+        return respond(response, 201, profile);
+      }
+      if (id && idSchema.safeParse(id).success) {
+        if (method === "GET") return respond(response, 200, found(store.getCounterpart(id)));
+        if (method === "PUT") {
+          const changes = await readJson(request, updateCounterpartSchema);
+          const current = found(store.getCounterpart(id));
+          if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
+            throw new RequestError(409, "The default Dual must stay active.");
+          }
+          const updated = { ...current, ...changes, revision: changes.revision + 1 };
+          if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
+            throw new RequestError(409, "Reload the counterpart before editing.");
+          }
+          return respond(response, 200, updated);
+        }
+      }
+    }
     if (collection === "conversations" && id === undefined) {
       if (method === "GET") return respond(response, 200, store.listConversations());
       if (method === "POST") {
@@ -371,7 +428,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "commitments" && method === "GET") return respond(response, 200, store.schedule.commitments(id));
       if (action === "routines" && method === "GET") return respond(response, 200, store.schedule.list(id));
       if (action === "routines" && method === "POST") {
-        found(store.getConversation(id));
+        requireRunnable(id);
         const input = await readJson(request, createRoutineSchema);
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
