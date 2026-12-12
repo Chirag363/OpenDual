@@ -73,7 +73,28 @@ export class SqliteStore implements Store {
     return row && counterpartProfileSchema.parse(decode(row));
   }
 
-  listConversations(): Conversation[] {
+  listCounterparts(): CounterpartProfile[] {
+    return this.db.prepare("SELECT body FROM counterparts ORDER BY rowid").all()
+      .map((row) => counterpartProfileSchema.parse(decode(row)));
+  }
+
+  createCounterpart(profile: CounterpartProfile): void {
+    this.db.prepare("INSERT INTO counterparts (id, body) VALUES (?, ?)")
+      .run(profile.id, JSON.stringify(counterpartProfileSchema.parse(profile)));
+  }
+
+  updateCounterpart(profile: CounterpartProfile): boolean {
+    const result = this.db.prepare(`
+      UPDATE counterparts SET body = ? WHERE id = ? AND json_extract(body, '$.revision') = ?
+    `).run(JSON.stringify(counterpartProfileSchema.parse(profile)), profile.id, profile.revision - 1);
+    return result.changes === 1;
+  }
+
+  listConversations(counterpartId?: string): Conversation[] {
+    if (counterpartId !== undefined) {
+      return this.db.prepare("SELECT body FROM conversations WHERE counterpart_id = ? ORDER BY rowid DESC")
+        .all(counterpartId).map(decode<Conversation>);
+    }
     return this.db.prepare("SELECT body FROM conversations ORDER BY rowid DESC").all().map(decode<Conversation>);
   }
 
