@@ -24,7 +24,11 @@ const errorMessage = (error: unknown) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : "Could not complete the request.";
 const savedSeen = (): Record<string, number> => {
-  try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}") as Record<string, number>; } catch { return {}; }
+  try {
+    const marks: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}");
+    return marks && typeof marks === "object" && !Array.isArray(marks)
+      ? Object.fromEntries(Object.entries(marks).filter((entry): entry is [string, number] => typeof entry[1] === "number")) : {};
+  } catch { return {}; }
 };
 /** Work that finished before this window opened counts as seen until the owner has looked at a counterpart once. */
 const openedAt = Date.now();
