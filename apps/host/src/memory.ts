@@ -5,7 +5,7 @@ import { untilAborted } from "@opendual/core/guards";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
-import { meetingSchema, type Meeting, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, meetingSchema, type Meeting, type MemoryChange, type SavedFact, type Settings } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -29,25 +29,72 @@ export class MemoryStore {
     this.db = db;
   }
 
-  remember(fact: string): void {
-    const count = Number(this.db.prepare("SELECT count(*) AS n FROM memory_facts").get()!.n);
+  remember(fact: string, owner = DEFAULT_COUNTERPART_ID): void {
+    const count = Number(this.db.prepare("SELECT count(*) AS n FROM memory_facts WHERE owner = ?").get(owner)!.n);
     if (count >= MAX_FACTS) throw new Error(`Memory holds ${MAX_FACTS} facts already. Forget some before remembering more.`);
-    this.db.prepare("INSERT OR IGNORE INTO memory_facts (search_text, fact) VALUES (?, ?)").run(searchText(fact), fact);
+    this.db.prepare("INSERT OR IGNORE INTO memory_facts (owner, search_text, fact) VALUES (?, ?, ?)").run(owner, searchText(fact), fact);
     this.changed?.();
   }
 
-  forget(fact: string): boolean {
-    const key = searchText(fact);
-    if (!Number(this.db.prepare("DELETE FROM memory_facts WHERE search_text = ?").run(key).changes)) return false;
+  facts(scope: string): SavedFact[] {
+    return this.db.prepare(`
+      SELECT id, owner, fact, (SELECT json_group_array(recipient) FROM memory_shares WHERE fact_id = id) AS recipients
+      FROM memory_facts WHERE id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'fact')
+      ORDER BY rowid DESC
+    `).all(scope).map((row) => ({
+      id: String(row.id), owner: String(row.owner), text: String(row.fact), recipients: JSON.parse(String(row.recipients)) as string[],
+    }));
+  }
+
+  forget(fact: string, owner = DEFAULT_COUNTERPART_ID): boolean {
+    const row = this.db.prepare("SELECT id FROM memory_facts WHERE owner = ? AND search_text = ?").get(owner, searchText(fact));
+    return !!row && this.change(owner, { action: "forget", factId: String(row.id) });
+  }
+
+  change(owner: string, change: MemoryChange): boolean {
+    const row = this.db.prepare("SELECT search_text FROM memory_facts WHERE id = ? AND owner = ?").get(change.factId, owner);
+    if (!row) return false;
+    if (change.action === "share") {
+      if (change.recipient === owner) return false;
+      this.db.prepare("INSERT OR IGNORE INTO memory_shares VALUES (?, ?)").run(change.factId, change.recipient);
+      return true;
+    }
+    this.db.exec("SAVEPOINT change_memory");
+    try {
+      if (change.action === "forget") {
+        this.db.prepare("DELETE FROM memory_facts WHERE id = ?").run(change.factId);
+      } else {
+        this.db.prepare("DELETE FROM memory_shares WHERE fact_id = ? AND recipient = ?").run(change.factId, change.recipient);
+      }
+      this.clearCachedFact(String(row.search_text));
+      this.db.exec("RELEASE change_memory");
+      return true;
+    } catch (error) {
+      this.db.exec("ROLLBACK TO change_memory; RELEASE change_memory");
+      throw error;
+    }
+  }
+
+  conversationScope(conversationId: string): string {
+    const row = this.db.prepare("SELECT counterpart_id FROM conversations WHERE id = ?").get(conversationId);
+    if (!row) throw new Error("Missing conversation.");
+    return String(row.counterpart_id);
+  }
+
+  private clearCachedFact(key: string): void {
     // A forgotten fact also leaves every meeting prep that copied it, so live turns stop seeing it at once.
     // ponytail: reads every conversation's prep, one row each; index notes by fact if conversations number thousands.
     for (const row of this.db.prepare("SELECT conversation_id FROM meeting_preps").all()) {
       const conversationId = String(row.conversation_id);
       const prep = this.meetingPrep(conversationId);
       if (!prep?.notes.some((note) => note.kind === "fact" && searchText(note.text) === key)) continue;
+      const visible = this.db.prepare(`
+        SELECT 1 FROM memory_facts WHERE search_text = ? AND id IN
+          (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'fact')
+      `).get(key, this.conversationScope(conversationId));
+      if (visible) continue;
       this.saveMeetingPrep(conversationId, { ...prep, notes: prep.notes.filter((note) => note.kind !== "fact" || searchText(note.text) !== key) });
     }
-    return true;
   }
 
   /**
@@ -55,7 +102,7 @@ export class MemoryStore {
    * embedding is given. Each list is ranked on its own, then merged by reciprocal rank (a hit near the top of either
    * list ranks high). Rows not yet embedded with this model are still found by keyword.
    */
-  recall(query: string, semantic?: QueryVector): Memory[] {
+  recall(query: string, semantic?: QueryVector, scope = DEFAULT_COUNTERPART_ID): Memory[] {
     const ranked = new Map<string, { memory: Memory; score: number }>();
     // Only kind and text leave recall: no ref, and no similarity score from the meaning search.
     const add = (hits: Array<Memory & { ref: string }>) => hits.forEach(({ kind, ref, text }, rank) => {
@@ -68,17 +115,21 @@ export class MemoryStore {
     // Combining marks stay inside a word, so a Devanagari or Thai word is searched whole, not letter by letter.
     const words = searchText(query).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
     if (words.length) {
-      add(this.db.prepare(`SELECT kind, ref, text FROM memory_search WHERE memory_search MATCH ? ORDER BY rank LIMIT ${CANDIDATES}`)
-        .all(words.map((word) => `"${word}"*`).join(" OR ")).map(memoryRow));
+      add(this.db.prepare(`SELECT kind, ref, text FROM memory_search WHERE memory_search MATCH ?
+        AND (kind, ref) IN (SELECT kind, ref FROM visible_memories WHERE scope = ?)
+        ORDER BY rank LIMIT ${CANDIDATES}`)
+        .all(words.map((word) => `"${word}"*`).join(" OR "), scope).map(memoryRow));
     }
     if (semantic) {
       // ponytail: a full scan of every stored vector, fine for the fact cap and summaries; sqlite-vec once transcripts
       // and documents are indexed.
       const scored = this.db.prepare(`
-        SELECT 'fact' AS kind, search_text AS ref, fact AS text, vector FROM memory_facts WHERE vector_model = ? AND vector IS NOT NULL
+        SELECT 'fact' AS kind, id AS ref, fact AS text, vector FROM memory_facts WHERE vector_model = ? AND vector IS NOT NULL
+          AND id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'fact')
         UNION ALL
         SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ? AND vector IS NOT NULL
-      `).all(semantic.model, semantic.model).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
+          AND through_run_id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'summary')
+      `).all(semantic.model, scope, semantic.model, scope).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
       // Only memories close enough in meaning: without a floor, every query would return the nearest ten, however far.
       const best = Math.max(...scored.map(({ score }) => score));
       add(scored.filter(({ score }) => score >= MIN_SIMILARITY && score >= best - SIMILARITY_BAND)
@@ -90,7 +141,7 @@ export class MemoryStore {
   /** Facts and summaries with no embedding from this model yet, oldest first. */
   unembedded(model: string, limit: number): Array<Memory & { ref: string }> {
     return this.db.prepare(`
-      SELECT 'fact' AS kind, search_text AS ref, fact AS text FROM memory_facts WHERE vector_model IS NOT ?
+      SELECT 'fact' AS kind, id AS ref, fact AS text FROM memory_facts WHERE vector_model IS NOT ?
       UNION ALL
       SELECT 'summary', through_run_id, json_extract(body, '$.summary') FROM history_compactions WHERE vector_model IS NOT ?
       LIMIT ?
@@ -102,7 +153,7 @@ export class MemoryStore {
    * blocks the rows behind it. A row forgotten while it was being embedded stays forgotten.
    */
   saveEmbeddings(model: string, rows: ReadonlyArray<{ kind: Memory["kind"]; ref: string }>, vectors: ReadonlyArray<Float32Array | null>): void {
-    const fact = this.db.prepare("UPDATE memory_facts SET vector = ?, vector_model = ? WHERE search_text = ?");
+    const fact = this.db.prepare("UPDATE memory_facts SET vector = ?, vector_model = ? WHERE id = ?");
     const summary = this.db.prepare("UPDATE history_compactions SET vector = ?, vector_model = ? WHERE through_run_id = ?");
     rows.forEach(({ kind, ref }, index) => {
       const vector = vectors[index];
@@ -184,12 +235,13 @@ export async function prepareMeeting(
   let vectors: Float32Array[] | undefined;
   if (embedder) vectors = await embedder.embed(queries, AbortSignal.any([signal, AbortSignal.timeout(QUERY_TIMEOUT_MS)])).catch(() => undefined);
   const notes: Memory[] = [];
+  const scope = store.conversationScope(conversationId);
   const seen = new Set<string>();
   let size = 0;
   for (const [at, query] of queries.entries()) {
     signal.throwIfAborted();
     const vector = vectors?.[at];
-    for (const memory of store.recall(query, vector && embedder && { model: embedder.model, vector })) {
+    for (const memory of store.recall(query, vector && embedder && { model: embedder.model, vector }, scope)) {
       const note = { ...memory, text: memory.text.slice(0, SUMMARY_CHARS) };
       const key = `${note.kind}\0${note.text}`;
       if (seen.has(key) || size + note.text.length > PREP_CHARS) continue;
@@ -354,7 +406,7 @@ async function queryVector(embedder: Embedder | undefined, query: string, signal
 /** A long summary is cut in recall results; the conversation it came from keeps the whole of it. */
 const SUMMARY_CHARS = 2_000;
 
-export function memoryTools(store: MemoryStore, embedder?: () => Embedder | undefined) {
+export function memoryTools(store: MemoryStore, embedder?: () => Embedder | undefined, scope = DEFAULT_COUNTERPART_ID) {
   return [
     defineTool({
       name: "remember", actionClass: "write",
@@ -362,7 +414,7 @@ export function memoryTools(store: MemoryStore, embedder?: () => Embedder | unde
       input: z.object({ fact: z.string().trim().min(1).max(1_000) }),
       run: ({ fact }, { signal }) => {
         signal.throwIfAborted();
-        store.remember(fact);
+        store.remember(fact, scope);
         return "Remembered.";
       },
     }),
@@ -370,7 +422,7 @@ export function memoryTools(store: MemoryStore, embedder?: () => Embedder | unde
       name: "forget", actionClass: "write",
       description: "Delete one saved fact. Give its exact text, as recall returned it.",
       input: z.object({ fact: z.string().trim().min(1).max(1_000) }),
-      run: ({ fact }) => store.forget(fact) ? "Forgotten." : "No saved fact has that exact text.",
+      run: ({ fact }) => store.forget(fact, scope) ? "Forgotten." : "No private fact has that exact text.",
     }),
     defineTool({
       name: "recall", actionClass: "read",
@@ -378,7 +430,7 @@ export function memoryTools(store: MemoryStore, embedder?: () => Embedder | unde
       input: z.object({ query: z.string().trim().min(1).max(200) }),
       run: async ({ query }, { signal }) => {
         const semantic = await queryVector(embedder?.(), query, signal);
-        const found = store.recall(query, semantic);
+        const found = store.recall(query, semantic, scope);
         return JSON.stringify({
           searched: semantic ? "meaning and keywords" : "keywords",
           facts: found.flatMap(({ kind, text }) => kind === "fact" ? [text] : []),
