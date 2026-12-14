@@ -87,7 +87,7 @@ it("sets a broken routine aside for an hour and still fires the routines behind 
   expect(store.schedule.list(conversationId)).toMatchObject([{ prompt: "broken", dueAt: now + 3_600_000 }]);
 });
 
-it("holds an archived counterpart's routines: a recurring one skips, a one-off one waits", async () => {
+it("holds an archived counterpart's routines: a recurring one skips, a one-off one checks again shortly", async () => {
   const { store, conversationId } = await storeWithConversation();
   const now = Date.parse("2026-12-03T09:00:00Z");
   store.schedule.save({ id: randomUUID(), conversationId, kind: "cron", cron: "0 9 * * *", timeZone: "UTC", dueAt: now - 1, prompt: "daily" });
@@ -100,7 +100,7 @@ it("holds an archived counterpart's routines: a recurring one skips, a one-off o
   stop();
   expect(queued).toEqual([]);
   expect(store.schedule.list(conversationId).map(({ prompt, dueAt }) => [prompt, dueAt])).toEqual(expect.arrayContaining([
-    ["daily", Date.parse("2026-12-04T09:00:00Z")], ["once", now + 3_600_000],
+    ["daily", Date.parse("2026-12-04T09:00:00Z")], ["once", now + 300_000],
   ]));
 });
 

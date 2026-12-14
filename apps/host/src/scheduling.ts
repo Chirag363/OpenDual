@@ -9,6 +9,8 @@ import type { SqliteStore } from "./sqlite-store.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+/** How often a one-off routine of an archived counterpart checks again, so it is at most this late after a restore. */
+const PAUSED_RECHECK_MS = 5 * 60_000;
 /** Per conversation. Reminders come from the model, so they get a tighter cap than owner routines. */
 export const MAX_ROUTINES = 100;
 export const MAX_PENDING_REMINDERS = 20;
@@ -135,7 +137,7 @@ export function startScheduler(
   store: ScheduleStore,
   clock: SchedulerClock,
   enqueue: (trigger: Trigger, onQueued: (run: Run) => void) => Run | undefined,
-  /** An archived counterpart's routines wait: a recurring one skips the occurrence, a one-off one waits an hour. */
+  /** An archived counterpart's routines wait: a recurring one skips the occurrence, a one-off one checks again shortly. */
   paused: (conversationId: string) => boolean = () => false,
 ): () => void {
   const tick = () => {
@@ -148,7 +150,7 @@ export function startScheduler(
         const routine = JSON.parse(row.body) as OwnerRoutine;
         if (paused(routine.conversationId)) {
           if (routine.kind === "cron") store.skip(routine, now);
-          else store.postpone(routine.id, now + HOUR_MS);
+          else store.postpone(routine.id, now + PAUSED_RECHECK_MS);
           continue;
         }
         if (routine.kind === "cron" && store.stillRunning(routine)) {
