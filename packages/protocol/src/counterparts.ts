@@ -45,8 +45,15 @@ export const counterpartProfileSchema = z.strictObject({
   ...identity,
   model: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("inherit") }),
-    z.strictObject({ kind: z.literal("configured"), modelId: z.string().trim().min(1).max(200) }),
+    z.strictObject({
+      kind: z.literal("configured"), modelId: z.string().trim().min(1).max(200),
+      provider: z.enum(["anthropic", "openai-compatible"]).optional(),
+    }),
   ]),
+  workspace: z.strictObject({
+    root: z.string().min(1).max(4096),
+    access: z.enum(["read", "write"]),
+  }).nullable().optional(),
   mode: z.enum(["copilot", "supervised", "autonomous"]),
   status: z.enum(["active", "archived"]),
 });
@@ -64,6 +71,7 @@ export const createCounterpartSchema = editable.extend({
   id: z.uuid(), templateId, templateVersion: version, name: label,
 });
 export const updateCounterpartSchema = editable.extend({
+  workspace: counterpartProfileSchema.shape.workspace,
   revision: version,
   status: counterpartProfileSchema.shape.status.optional(),
 }).refine((input) => Object.keys(input).some((key) => key !== "revision"));
