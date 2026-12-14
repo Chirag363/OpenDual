@@ -449,11 +449,23 @@ export function App({ api }: { api: DesktopApi }) {
 function ActivityMenu({ showSteps, toggleSteps, history }: { showSteps: boolean; toggleSteps: () => void; history: () => void }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus(); }, [open]);
-  const pick = (action: () => void) => () => { action(); setOpen(false); };
+  // Closing from inside the menu puts focus back on its button instead of losing it.
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const pick = (action: () => void) => () => { action(); close(); };
+  const move = (step: number) => {
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + step + items.length) % items.length]?.focus();
+  };
   return <div className="menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
-    onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
-    <button type="button" className="icon-button" aria-label="Chat activity" title="Chat activity" aria-haspopup="menu" aria-expanded={open}
+    onKeyDown={(event) => {
+      if (!open) return;
+      if (event.key === "Escape") { event.stopPropagation(); close(); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); move(event.key === "ArrowDown" ? 1 : -1); }
+    }}>
+    <button type="button" ref={trigger} className="icon-button" aria-label="Chat activity" title="Chat activity" aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen((shown) => !shown)}><ListChecks aria-hidden="true" /></button>
     {open && <div className="menu" role="menu" ref={menu} aria-label="Chat activity">
       <button type="button" role="menuitemcheckbox" aria-checked={showSteps} onClick={pick(toggleSteps)}>Show work steps in replies</button>
