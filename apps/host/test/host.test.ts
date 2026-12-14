@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { on } from "node:events";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID,
+  counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -102,7 +102,7 @@ it("creates profiles once, checks revisions and restores archived chat history a
   expect(chat.counterpartId).toBe(input.id);
   expect(await app.json("/v1/conversations", conversationsSchema)).toEqual([legacy]);
   expect((await app.raw("/v1/conversations", "POST", { counterpartId: randomUUID() })).status).toBe(404);
-  const message = asOwner({ type: "owner.message", conversationId: chat.id, text: "Hello" });
+  const message = asOwner({ type: "owner.speech", conversationId: chat.id, text: "Hello" });
   expect((await app.raw("/v1/presence/events", "POST", message)).status).toBe(409);
   expect((await app.raw(`/v1/conversations/${chat.id}/routines`, "POST", {})).status).toBe(409);
   const archive = { revision: 1, status: "archived" };
@@ -117,6 +117,117 @@ it("creates profiles once, checks revisions and restores archived chat history a
   const restored = await reopened.json(path, counterpartProfileSchema, "PUT", { revision: 2, status: "active" });
   expect(restored).toMatchObject({ status: "active", revision: 3 });
   expect((await reopened.raw("/v1/conversations", "POST", { counterpartId: input.id })).status).toBe(201);
+}, 20_000);
+
+it("recalls approved facts across scoped chats and shares only through owner operations", async () => {
+  const provider = scriptedProvider([
+    call({ name: "remember", input: { fact: "Use cobalt" } }), say("Saved"),
+    call({ name: "recall", input: { query: "cobalt" } }), say("Found"),
+  ]);
+  const app = await fixture({ provider });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "custom", templateVersion: 1, name: "Design",
+  });
+  const chat = () => app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const first = await chat();
+  const stream = app.stream(first.id);
+  const run = await app.send(first.id, "Remember this color");
+  const pending = await stream.until((event) => event.data.type === "approval.updated");
+  if (pending.data.type !== "approval.updated") throw new Error("Expected memory approval");
+  await app.json("/v1/presence/events", approvalSchema, "POST",
+    asOwner({ type: "approval.answer", approvalId: pending.data.approval.id, decision: "approve" }));
+  await stream.until(finished(run.id));
+  const second = await chat();
+  const query = await app.send(second.id, "Which color?");
+  await app.stream(second.id).until(finished(query.id));
+  expect(JSON.stringify(provider.requests[3]?.messages)).toContain("Use cobalt");
+  const path = `/v1/counterparts/${id}/memory`;
+  const personal = `/v1/counterparts/${DEFAULT_COUNTERPART_ID}/memory`;
+  expect(await app.json(personal, savedFactsSchema)).toEqual([]);
+  const factId = (await app.json(path, savedFactsSchema))[0]!.id;
+  await app.json(path, savedFactsSchema, "PUT", { action: "share", factId, recipient: DEFAULT_COUNTERPART_ID });
+  expect(await app.json(personal, savedFactsSchema)).toMatchObject([{ owner: id, text: "Use cobalt" }]);
+  expect((await app.raw(personal, "PUT", { action: "forget", factId })).status).toBe(404);
+  await app.json(path, savedFactsSchema, "PUT", { action: "forget", factId });
+  expect(await app.json(personal, savedFactsSchema)).toEqual([]);
+});
+
+it("requires an explicit native model for scoped work under a Codex default", async () => {
+  const provider = scriptedProvider([say("Hello")]);
+  const app = await fixture({ provider });
+  const settings = await app.json("/v1/settings", settingsSchema);
+  await app.json("/v1/settings", settingsSchema, "PUT", { ...settings, provider: "codex", model: "default" });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "custom", templateVersion: 1, name: "Research",
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const message = asOwner({ type: "owner.message", conversationId: chat.id, text: "Hello" });
+  expect((await app.raw("/v1/presence/events", "POST", message)).status).toBe(409);
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", {
+    revision: 1, model: { kind: "configured", provider: "anthropic", modelId: "native" },
+  });
+  const run = await app.send(chat.id, "Hello");
+  const result = await app.stream(chat.id).until(finished(run.id));
+  expect(result.data).toMatchObject({ run: {
+    outcome: "done", counterpart: { provider: "anthropic", model: "native", runner: "agent" },
+  } });
+  expect((await app.json("/v1/settings", settingsSchema)).provider).toBe("codex");
+});
+
+it("limits scoped requests to granted workspace files and cancels a pending write on revocation", async () => {
+  const write = (path: string) => call({ name: "write_file", input: { path, content: "Reviewed" } });
+  const provider = scriptedProvider([
+    say("Ready"), call({ name: "read_file", input: { path: "diff.txt" } }), say("Read"),
+    write("review.txt"), say("Saved"), write("cancelled.txt"),
+  ]);
+  const app = await fixture({ provider, system: "Personal secret" });
+  const id = randomUUID();
+  const path = `/v1/counterparts/${id}`;
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev",
+    model: { kind: "configured", modelId: "review-model" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const stream = app.stream(chat.id);
+  const initial = await app.send(chat.id, "Hello");
+  const first = await stream.until(finished(initial.id));
+  expect(first.data).toMatchObject({ run: { counterpart: { id, revision: 1, model: "review-model", runner: "agent" } } });
+  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["remember", "forget", "recall"]);
+  expect(provider.requests[0]?.system).toContain("Senior Developer");
+  expect(provider.requests[0]?.system).not.toContain("Personal secret");
+  const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
+  writeFileSync(join(root, "diff.txt"), "changed line");
+  const grant = (revision: number, access: "read" | "write") =>
+    app.json(path, counterpartProfileSchema, "PUT", { revision, workspace: { root, access } });
+  expect((await app.raw(path, "PUT", { revision: 1, workspace: { root: app.dataDir, access: "read" } })).status).toBe(400);
+  await grant(1, "read");
+  const read = await app.send(chat.id, "Read diff.txt");
+  await stream.until(finished(read.id));
+  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["remember", "forget", "recall", "read_file", "list_files"]);
+  expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
+  await grant(2, "write");
+  const pending = async (runId: string) => {
+    const event = await stream.until((item) => item.runId === runId && item.data.type === "approval.updated");
+    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
+    return event.data.approval;
+  };
+  const save = await app.send(chat.id, "Save review");
+  const approval = await pending(save.id);
+  expect(approval.counterpart).toEqual({ id, name: "Dev", workspace: root });
+  expect(existsSync(join(root, "review.txt"))).toBe(false);
+  const approve = (approvalId: string) => app.raw("/v1/presence/events", "POST",
+    asOwner({ type: "approval.answer", approvalId, decision: "approve" }));
+  expect((await approve(approval.id)).status).toBe(200);
+  await stream.until(finished(save.id));
+  expect(readFileSync(join(root, "review.txt"), "utf8")).toBe("Reviewed");
+  const cancelled = await app.send(chat.id, "Save another");
+  const stale = await pending(cancelled.id);
+  await app.json(path, counterpartProfileSchema, "PUT", { revision: 3, workspace: null });
+  await stream.until(finished(cancelled.id));
+  expect((await approve(stale.id)).status).toBe(409);
+  expect(existsSync(join(root, "cancelled.txt"))).toBe(false);
 }, 20_000);
 
 function testTool(run = vi.fn(() => "Saved.")) {
