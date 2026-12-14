@@ -525,3 +525,16 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .wizard-preview h3 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
 .wizard-sample { font-size: 13px; line-height: 1.55; color: var(--text-2); white-space: pre-line; padding-top: 12px; border-top: 1px solid var(--line); }
 @media (max-width: 860px) { .wizard-persona { grid-template-columns: 1fr; } }
+
+/* Managing a counterpart: edit, archive, restore, folder access. */
+.confirm-dialog { width: min(480px, calc(100% - 48px)); height: auto; }
+.archive-preview { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; color: var(--text-2); font-size: 13px; line-height: 1.5; list-style: disc; }
+.panel-identity > div { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.panel-identity > div h2 { flex-basis: 100%; }
+.panel-edit { margin-left: auto; align-self: flex-start; }
+.panel-manage { align-items: flex-start; padding-top: 16px; border-top: 1px solid var(--line); }
+.panel-manage button { display: inline-flex; align-items: center; gap: 6px; }
+.grant select { margin-left: auto; min-height: 28px; padding: 0 6px; font-size: 12px; }
+.archived-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--text-2); font-size: 13px; }
+.archived-bar strong { color: var(--text); font-weight: 600; }
+.archived-bar .button { display: inline-flex; align-items: center; gap: 6px; flex: none; }

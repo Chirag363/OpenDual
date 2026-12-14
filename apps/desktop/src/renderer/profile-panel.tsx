@@ -1,12 +1,13 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { FolderOpen, Plug, SquareTerminal, X } from "lucide-react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Archive, FolderOpen, Pencil, Plug, RotateCcw, SquareTerminal, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type SavedFact, type Settings } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
+import { errorText } from "../shared/model-setup.ts";
 import { Avatar, colorOf } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
-type Tab = "profile" | "activity" | "memory";
+export type Tab = "profile" | "activity" | "memory";
 const dials = [
   { key: "tone", left: "Gentle", right: "Direct" },
   { key: "detail", left: "Brief", right: "Thorough" },
@@ -19,16 +20,24 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return settings?.provider === "codex" ? "Codex" : settings?.model ?? "Default model";
 }
 
-export function ProfilePanel({ api, profile, profiles, settings, thread, close }: {
+export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed }: {
   api: DesktopApi;
   profile: CounterpartProfile | undefined;
   profiles: CounterpartProfile[];
   settings: Settings | undefined;
   thread: Thread;
+  /** The project folder OpenDual is set up with, the only one a counterpart can be granted. */
+  folder: string | null;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
   close: () => void;
+  edit: () => void;
+  archive: () => void;
+  restore: () => void;
+  changed: (profile: CounterpartProfile) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("profile");
   const [facts, setFacts] = useState<SavedFact[]>();
+  const [problem, setProblem] = useState("");
   const id = profile?.id;
   useEffect(() => {
     if (tab !== "memory" || !id) return;
@@ -39,6 +48,16 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, close }
   }, [api, id, tab]);
 
   const scoped = id !== DEFAULT_COUNTERPART_ID;
+  const granted = profile?.workspace && profile.workspace.root === folder ? profile.workspace.access : "none";
+  async function grant(access: "none" | "read" | "write") {
+    if (!profile || !folder) return;
+    setProblem("");
+    try {
+      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, workspace: access === "none" ? null : { root: folder, access } }));
+    } catch (error) {
+      setProblem(errorText(error, "Could not change its folder access."));
+    }
+  }
   const nameOf = (owner: string) => profiles.find((item) => item.id === owner)?.name ?? "another counterpart";
   return (
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
@@ -54,7 +73,8 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, close }
       {tab === "profile" && profile && <div className="panel-body">
         <div className="panel-identity">
           <Avatar profile={profile} size={52} />
-          <div><h2>{profile.name}</h2><span className="role-chip">{profile.role}</span></div>
+          <div><h2>{profile.name}</h2><span className="role-chip">{profile.role}</span>{profile.status === "archived" && <span className="chip">Archived</span>}</div>
+          <button type="button" className="icon-button panel-edit" aria-label={`Edit ${profile.name}`} title="Edit name and personality" onClick={edit}><Pencil aria-hidden="true" /></button>
         </div>
         <p className="panel-voice">{profile.style}</p>
 
@@ -76,13 +96,23 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, close }
         <section>
           <h3>Can use</h3>
           {scoped ? <>
-            <Grant icon={FolderOpen} on={!!profile.workspace} name="Project folder"
-              detail={profile.workspace?.root ?? "Not granted"} level={profile.workspace ? (profile.workspace.access === "write" ? "Read + write" : "Read") : "Off"} />
+            <Grant icon={FolderOpen} on={granted !== "none"} name="Project folder"
+              detail={folder ?? "No project folder is set up for OpenDual"} level={folder ? <select aria-label={`${profile.name}'s access to the project folder`}
+                value={granted} onChange={(event) => void grant(event.target.value as typeof granted)}>
+                <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>
+              </select> : "Off"} />
             <Grant icon={Plug} on={false} name="Connected apps" detail="Not available to counterparts yet" level="Off" />
             <Grant icon={SquareTerminal} on={false} name="Shell" detail="Not available to counterparts yet" level="Off" />
           </> : <Grant icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and the apps you connected" level="Asks before writes" />}
-          <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
+          {problem && <p role="alert" className="inline-error">{problem}</p>}
+          <p className="panel-note">{scoped ? "Every file it writes and every fact it saves waits for your approval. " : ""}Model: <span className="mono">{modelOf(profile, settings)}</span></p>
         </section>
+
+        {scoped && <section className="panel-manage">
+          {profile.status === "archived"
+            ? <button type="button" className="button button-green" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
+            : <button type="button" className="quiet-button" onClick={archive}><Archive aria-hidden="true" />Archive {profile.name}</button>}
+        </section>}
       </div>}
 
       {tab === "activity" && <Timeline thread={thread} />}
@@ -100,7 +130,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, close }
   );
 }
 
-function Grant({ icon: Icon, on, name, detail, level }: { icon: typeof Plug; on: boolean; name: string; detail: string; level: string }) {
+function Grant({ icon: Icon, on, name, detail, level }: { icon: typeof Plug; on: boolean; name: string; detail: string; level: ReactNode }) {
   return <div className="grant">
     <Icon aria-hidden="true" data-on={on ? "" : undefined} />
     <span><strong>{name}</strong><span title={detail}>{detail}</span></span>

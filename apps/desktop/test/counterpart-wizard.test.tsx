@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import type { CounterpartTemplate, Settings } from "@opendual/protocol";
+import type { CounterpartProfile, CounterpartTemplate, Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
-import { CounterpartWizard, creationInput, sampleReply, type Draft } from "../src/renderer/counterpart-wizard.tsx";
+import { CounterpartWizard, creationInput, type Draft } from "../src/renderer/counterpart-wizard.tsx";
+import { sampleReply } from "../src/renderer/persona.tsx";
+import { ArchiveCounterpart, EditCounterpart } from "../src/renderer/manage.tsx";
 
 const template: CounterpartTemplate = {
   id: "senior-developer", version: 1, role: "Senior Developer", style: "Be concrete.", description: "Review code.",
@@ -46,4 +48,30 @@ it("rewrites the sample reply as the personality dials move", () => {
   expect(direct).toContain("Approve and I'll write them");
   expect(gentle).toContain("Nice work overall");
   expect(gentle.split("\n").length).toBeGreaterThan(direct.split("\n").length);
+});
+
+const profile: CounterpartProfile = {
+  id, templateId: "senior-developer", templateVersion: 1, revision: 3, name: "Atlas", role: "Senior Developer", style: "Be concrete.",
+  responsibilities: ["Review code"], model: { kind: "inherit" }, mode: "copilot", status: "active",
+};
+
+it("says what archiving stops before it happens", () => {
+  const activity = [
+    { counterpartId: id, conversationId: "a", title: "Review", state: "working" },
+    { counterpartId: id, conversationId: "b", title: "Write", state: "waiting" },
+    { counterpartId: "other", conversationId: "c", title: "Plan", state: "working" },
+  ] as const;
+  const html = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[...activity]} dismiss={() => {}} saved={() => {}} />);
+  expect(html).toContain("1 chat in progress stop now.");
+  expect(html).toContain("1 chat waiting for your approval is cancelled.");
+  expect(html).toContain("routines and reminders pause");
+  const idle = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[]} dismiss={() => {}} saved={() => {}} />);
+  expect(idle).toContain("no work stops");
+});
+
+it("edits from the saved profile and warns that saving stops current work", () => {
+  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} working dismiss={() => {}} saved={() => {}} />);
+  expect(html).toContain('value="Atlas"');
+  expect(html).toContain('value="Senior Developer"');
+  expect(html).toContain("Saving stops what Atlas is working on now.");
 });

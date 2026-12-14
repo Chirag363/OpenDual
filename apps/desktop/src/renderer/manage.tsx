@@ -1,0 +1,104 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import type { Activity, CounterpartProfile } from "@opendual/protocol";
+import type { DesktopApi } from "../shared/bridge.ts";
+import { errorText } from "../shared/model-setup.ts";
+import { colorKey } from "./identity.tsx";
+import { lines, PersonaFields, type Persona } from "./persona.tsx";
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+function Frame({ title, dismiss, footer, wide, children }: { title: string; dismiss: () => void; footer: ReactNode; wide?: boolean; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className={`settings ${wide ? "counterpart-wizard" : "confirm-dialog"}`} aria-labelledby={id} onCancel={dismiss}>
+    <header className="settings-heading">
+      <h2 id={id}>{title}</h2>
+      <button type="button" className="icon-button" aria-label="Close" onClick={dismiss}><X aria-hidden="true" /></button>
+    </header>
+    <div className="settings-body">{children}</div>
+    <footer className="settings-footer">{footer}</footer>
+  </dialog>;
+}
+
+/** Change a counterpart's name, role and personality. A request in progress stops, since it started under the old profile. */
+export function EditCounterpart({ api, profile, working, dismiss, saved }: {
+  api: DesktopApi;
+  profile: CounterpartProfile;
+  working: boolean;
+  dismiss: () => void;
+  saved: (profile: CounterpartProfile) => void;
+}) {
+  const [persona, setPersona] = useState<Persona>(() => ({
+    name: profile.name, style: profile.style, responsibilities: profile.responsibilities.join("\n"),
+    color: colorKey(profile), traits: profile.traits ?? { tone: 50, detail: 50, initiative: 30 },
+  }));
+  const [role, setRole] = useState(profile.role);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const valid = !!persona.name.trim() && !!persona.style.trim() && !!role.trim();
+
+  async function save() {
+    setBusy(true);
+    setProblem("");
+    try {
+      saved(await api.updateCounterpart(profile.id, {
+        revision: profile.revision, name: persona.name.trim(), role: role.trim(), style: persona.style.trim(),
+        responsibilities: lines(persona.responsibilities), color: persona.color, traits: persona.traits,
+      }));
+    } catch (error) {
+      setProblem(errorText(error, "Could not save the changes."));
+      setBusy(false);
+    }
+  }
+
+  return <Frame title={`Edit ${profile.name}`} dismiss={dismiss} wide footer={<>
+    {problem ? <p role="alert" className="inline-error">{problem}</p> : working && <p>Saving stops what {profile.name} is working on now.</p>}
+    <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
+    <button type="button" className="button button-green" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
+  </>}>
+    <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} role={role.trim()} templateId={profile.templateId}>
+      <label className="wizard-wide">Role<input value={role} maxLength={80} onChange={(event) => setRole(event.target.value)} /></label>
+    </PersonaFields>
+  </Frame>;
+}
+
+/** Says what archiving stops before it happens. Everything it keeps comes back on restore. */
+export function ArchiveCounterpart({ api, profile, activity, dismiss, saved }: {
+  api: DesktopApi;
+  profile: CounterpartProfile;
+  activity: Activity[];
+  dismiss: () => void;
+  saved: (profile: CounterpartProfile) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const mine = activity.filter((item) => item.counterpartId === profile.id);
+  const working = mine.filter((item) => item.state === "working").length;
+  const waiting = mine.length - working;
+
+  async function archive() {
+    setBusy(true);
+    setProblem("");
+    try {
+      saved(await api.updateCounterpart(profile.id, { revision: profile.revision, status: "archived" }));
+    } catch (error) {
+      setProblem(errorText(error, "Could not archive it."));
+      setBusy(false);
+    }
+  }
+
+  return <Frame title={`Archive ${profile.name}?`} dismiss={dismiss} footer={<>
+    {problem && <p role="alert" className="inline-error">{problem}</p>}
+    <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
+    <button type="button" className="button button-line" disabled={busy} onClick={() => void archive()}>{busy ? "Archiving" : "Archive"}</button>
+  </>}>
+    <ul className="archive-preview">
+      <li>{working ? `${plural(working, "chat")} in progress stop now.` : "Nothing is in progress, so no work stops."}</li>
+      {waiting > 0 && <li>{plural(waiting, "chat")} waiting for your approval {waiting === 1 ? "is" : "are"} cancelled.</li>}
+      <li>Its routines and reminders pause until you restore it.</li>
+      <li>Its chats, memory and folder access are kept. You can read the chats and restore {profile.name} at any time.</li>
+    </ul>
+  </Frame>;
+}

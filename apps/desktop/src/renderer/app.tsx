@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, RotateCcw, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, colorOf, startersFor } from "./identity.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { modelOf, ProfilePanel } from "./profile-panel.tsx";
+import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
+import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
@@ -33,6 +34,9 @@ export function App({ api }: { api: DesktopApi }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
   const [panel, setPanel] = useState(() => window.innerWidth >= 1100);
+  const [tab, setTab] = useState<Tab>("profile");
+  /** The counterpart being edited or archived. */
+  const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -69,8 +73,8 @@ export function App({ api }: { api: DesktopApi }) {
     void api.counterparts().then((items) => {
       if (!current) return;
       setProfiles(items);
-      // A remembered counterpart that was archived or removed falls back to the default Dual.
-      if (!items.some((item) => item.id === who && item.status === "active")) setWho(DEFAULT_COUNTERPART_ID);
+      // A remembered counterpart that was removed falls back to the default Dual. An archived one opens read-only.
+      if (!items.some((item) => item.id === who)) setWho(DEFAULT_COUNTERPART_ID);
     }).catch(() => {});
     return () => { current = false; };
   }, [api, attempt, who]);
@@ -231,6 +235,21 @@ export function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  function changed(profile: CounterpartProfile) {
+    setProfiles((items) => items.map((item) => item.id === profile.id ? profile : item));
+    setManaging(undefined);
+    void api.inbox().then(setInbox).catch(() => {});
+  }
+
+  async function restore(profile: CounterpartProfile) {
+    try {
+      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, status: "active" }));
+    } catch (error) {
+      setProblem(errorMessage(error));
+      retry((count) => count + 1); // a stale revision is refused; reload the profiles
+    }
+  }
+
   const openLink = useCallback((url: string) => {
     void api.openLink(url).catch((error: unknown) => setProblem(errorMessage(error)));
   }, [api]);
@@ -260,6 +279,8 @@ export function App({ api }: { api: DesktopApi }) {
   }
 
   const isDefault = who === DEFAULT_COUNTERPART_ID;
+  const archived = me?.status === "archived";
+  const managed = profiles.find(({ id }) => id === managing?.id);
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       <Rail profiles={profiles} who={who} activity={activity} conversations={conversations} selected={selected} connection={connection}
@@ -289,9 +310,9 @@ export function App({ api }: { api: DesktopApi }) {
             <Avatar profile={me} size={56} />
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
-            <div className="starters">
+            {!archived && <div className="starters">
               {startersFor(me).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
-            </div>
+            </div>}
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
               const messages = current.messages.filter((message) => message.runId === run.id);
@@ -340,7 +361,10 @@ export function App({ api }: { api: DesktopApi }) {
               <option value="workspace-write">Allow workspace edits</option>
             </select>
           </div>}
-          <form className="composer" onSubmit={(event) => void send(event)}>
+          {archived && me ? <div className="archived-bar" role="status">
+            <span><strong>{name} is archived.</strong> Its chats are read-only, and its routines are paused.</span>
+            <button type="button" className="button button-green" onClick={() => void restore(me)}><RotateCcw aria-hidden="true" />Restore</button>
+          </div> : <form className="composer" onSubmit={(event) => void send(event)}>
             <textarea ref={composer} aria-label={`Message ${name}`} aria-describedby="compose-hint" placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -356,11 +380,17 @@ export function App({ api }: { api: DesktopApi }) {
                 <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
-          </form>
+          </form>}
         </div>
       </main>
 
-      {panel && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current} close={() => setPanel(false)} />}
+      {panel && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
+        folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(false)} changed={changed}
+        edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
+      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
+        dismiss={() => setManaging(undefined)} saved={changed} />}
+      {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
+        dismiss={() => setManaging(undefined)} saved={changed} />}
       {settingsOpen && <SettingsDialog api={api} dismiss={() => setSettingsOpen(false)} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);
