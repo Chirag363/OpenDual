@@ -156,6 +156,24 @@ it("recalls approved facts across scoped chats and shares only through owner ope
   expect(await app.json(personal, savedFactsSchema)).toEqual([]);
 });
 
+it("archiving stops queued work, cancels a waiting approval and keeps the chat readable", async () => {
+  const app = await fixture({ provider: scriptedProvider([call({ name: "remember", input: { fact: "Use cobalt" } })]) });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id, templateId: "custom", templateVersion: 1, name: "Design" });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const stream = app.stream(chat.id);
+  const first = await app.send(chat.id, "Remember this color");
+  await stream.until((event) => event.data.type === "approval.updated");
+  const second = await app.send(chat.id, "And this one");
+  expect(second.status).toBe("queued");
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, status: "archived" });
+  await stream.until(finished(first.id));
+  const runs = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
+  expect(runs.map(({ status, outcome }) => [status, outcome])).toEqual([["finished", "stopped"], ["finished", "stopped"]]);
+  expect((await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).map(({ status }) => status)).toEqual(["cancelled"]);
+  expect(await app.json(`/v1/conversations?counterpartId=${id}`, conversationsSchema)).toEqual([chat]);
+});
+
 it("requires an explicit native model for scoped work under a Codex default", async () => {
   const provider = scriptedProvider([say("Hello")]);
   const app = await fixture({ provider });

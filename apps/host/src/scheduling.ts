@@ -135,6 +135,8 @@ export function startScheduler(
   store: ScheduleStore,
   clock: SchedulerClock,
   enqueue: (trigger: Trigger, onQueued: (run: Run) => void) => Run | undefined,
+  /** An archived counterpart's routines wait: a recurring one skips the occurrence, a one-off one waits an hour. */
+  paused: (conversationId: string) => boolean = () => false,
 ): () => void {
   const tick = () => {
     const now = clock.now();
@@ -144,6 +146,11 @@ export function startScheduler(
       if (!row) return;
       try {
         const routine = JSON.parse(row.body) as OwnerRoutine;
+        if (paused(routine.conversationId)) {
+          if (routine.kind === "cron") store.skip(routine, now);
+          else store.postpone(routine.id, now + HOUR_MS);
+          continue;
+        }
         if (routine.kind === "cron" && store.stillRunning(routine)) {
           store.skip(routine, now);
           continue;

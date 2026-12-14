@@ -574,7 +574,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     port = address.port;
     manager.start();
     indexer.kick();
-    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued));
+    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
+      (conversationId) => store.getCounterpart(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID)?.status === "archived");
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();

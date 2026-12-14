@@ -87,6 +87,23 @@ it("sets a broken routine aside for an hour and still fires the routines behind 
   expect(store.schedule.list(conversationId)).toMatchObject([{ prompt: "broken", dueAt: now + 3_600_000 }]);
 });
 
+it("holds an archived counterpart's routines: a recurring one skips, a one-off one waits", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  const now = Date.parse("2026-12-03T09:00:00Z");
+  store.schedule.save({ id: randomUUID(), conversationId, kind: "cron", cron: "0 9 * * *", timeZone: "UTC", dueAt: now - 1, prompt: "daily" });
+  store.schedule.save({ id: randomUUID(), conversationId, kind: "reminder", dueAt: now - 1, prompt: "once" });
+  const queued: string[] = [];
+  const stop = startScheduler(store.schedule, { now: () => now, poll: () => () => {} }, ({ text }) => {
+    queued.push(text);
+    return undefined;
+  }, (id) => id === conversationId);
+  stop();
+  expect(queued).toEqual([]);
+  expect(store.schedule.list(conversationId).map(({ prompt, dueAt }) => [prompt, dueAt])).toEqual(expect.arrayContaining([
+    ["daily", Date.parse("2026-12-04T09:00:00Z")], ["once", now + 3_600_000],
+  ]));
+});
+
 it("prepares a meeting shortly before it starts, and live turns read the prep until a while after", async () => {
   const { store, conversationId } = await storeWithConversation();
   store.memory.remember("Sam owns the Q3 budget");
