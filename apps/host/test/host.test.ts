@@ -181,25 +181,34 @@ it("archiving stops queued work, cancels a waiting approval and keeps the chat r
 });
 
 it("saves the owner's notes and shares them, not the default Dual's prompt, with every counterpart", async () => {
-  const provider = scriptedProvider([say("Hi")]);
+  const provider = scriptedProvider([say("Hi"), say("Hi again")]);
   const app = await fixture({ provider, system: "Personal secret" });
   const notes = z.object({ text: z.string() });
-  expect(await app.json("/v1/owner-profile", notes)).toEqual({ text: "" });
+  writeFileSync(join(app.dataDir, "owner.md"), "Written by hand before notes were shared.");
+  expect(await app.json("/v1/owner-profile", notes)).toEqual({ text: "Written by hand before notes were shared." });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const before = await app.send(chat.id, "Hello");
+  await app.stream(chat.id).until(finished(before.id));
+  expect(provider.requests[0]?.system).not.toContain("Written by hand");
+  const current = await app.json("/v1/settings", settingsSchema);
+  expect((await app.json("/v1/settings", settingsSchema, "PUT", { ...current, ownerNotesShared: true })).ownerNotesShared).toBeUndefined();
   expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units.\n" })).toEqual({ text: "Prefers metric units." });
   expect((await app.raw("/v1/owner-profile", "PUT", { text: "é".repeat(20_000) })).status).toBe(400);
   writeFileSync(join(app.dataDir, "owner.md"), "x".repeat(33 * 1024));
   const unreadable = await app.raw("/v1/owner-profile");
   expect([unreadable.status, (await unreadable.json()).error]).toEqual([409, expect.stringContaining("Saving new notes replaces it.")]);
   expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units." })).toEqual({ text: "Prefers metric units." });
-  const id = randomUUID();
-  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
-    id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },
-  });
-  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
-  const run = await app.send(chat.id, "Hello");
+  const settled = await app.json("/v1/settings", settingsSchema);
+  expect(settled.ownerNotesShared).toBe(true);
+  expect((await app.json("/v1/settings", settingsSchema, "PUT", { ...settled, ownerNotesShared: undefined })).ownerNotesShared).toBe(true);
+  const run = await app.send(chat.id, "Hello again");
   await app.stream(chat.id).until(finished(run.id));
-  expect(provider.requests[0]?.system).toMatch(/^You are Dev[\s\S]*# Owner profile\nPrefers metric units\.$/);
-  expect(provider.requests[0]?.system).not.toContain("Personal secret");
+  expect(provider.requests[1]?.system).toMatch(/^You are Dev[\s\S]*# Owner profile\nPrefers metric units\.$/);
+  expect(provider.requests[1]?.system).not.toContain("Personal secret");
 });
 
 it("requires an explicit native model for scoped work under a Codex default", async () => {

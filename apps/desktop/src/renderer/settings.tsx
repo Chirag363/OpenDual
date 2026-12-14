@@ -191,9 +191,13 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
       setSettings(next);
       setSaved(next);
-      if (notes && notes.text !== notes.saved) {
+      // Notes written before the app could edit them reach every counterpart only once saved here, from this section.
+      if (notes && (notes.text !== notes.saved || (tab === "you" && !next.ownerNotesShared && notes.text.trim()))) {
         const text = await api.saveOwnerProfile(notes.text);
         setNotes({ text, saved: text });
+        const shared = { ...next, ownerNotesShared: true };
+        setSettings(shared);
+        setSaved(shared);
       }
       setFeedback({ text: "Settings saved." });
     } catch (error) {
@@ -298,6 +302,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               <legend>Shared with every counterpart</legend>
               <p className="settings-note">How you like to work, people they should know, and rules every counterpart follows.
                 Each counterpart reads this with every request. Keep private details out.</p>
+              {!saved?.ownerNotesShared && notes?.saved.trim() && <p className="settings-note">Right now only your default Dual reads these notes.
+                Save changes here to share them with every counterpart.</p>}
               <textarea className="owner-notes" aria-label="Notes shared with every counterpart" rows={10} maxLength={32 * 1024}
                 placeholder={"I prefer short updates in the morning.\nNever email a customer without asking me first."}
                 value={notes?.text ?? ""} onChange={(event) => setNotes((current) => current && { ...current, text: event.target.value })} />

@@ -158,6 +158,8 @@ export const settingsSchema = z.strictObject({
   owner: z.strictObject({ name: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Use one line of plain text."), timeZone: timeZoneSchema }).optional(),
   /** False while first-run setup is unfinished. Settings saved before setup existed count as set up. */
   setupDone: z.boolean().optional(),
+  /** The owner saved their notes in the app, so every counterpart reads them; before that only the default Dual did. Set by the host. */
+  ownerNotesShared: z.boolean().optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);

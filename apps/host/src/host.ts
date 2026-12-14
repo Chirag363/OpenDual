@@ -200,7 +200,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, tools: options.tools,
     // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
-    ownerContext: (system) => withOwnerProfile(withOwner(system, settings().owner), options.dataDir),
+    ownerContext: (system) => {
+      const current = settings();
+      const withName = withOwner(system, current.owner);
+      return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
+    },
     system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
@@ -411,6 +415,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const { text } = await readJson(request, ownerProfileSchema);
         if (Buffer.byteLength(text) > 32 * 1024) throw new RequestError(400, "Keep this under 32 KB.");
         saveOwnerProfile(options.dataDir, text);
+        if (!settings().ownerNotesShared) store.saveSettings({ ...settings(), ownerNotesShared: true });
         return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
       }
     }
@@ -544,8 +549,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "settings" && id === undefined) {
       if (method === "GET") return respond(response, 200, settings());
       if (method === "PUT") {
-        const updated = await readJson(request, settingsSchema);
         const previous = settings();
+        // Only saving the notes themselves shares them, so this mark is the host's to set.
+        const { ownerNotesShared: _, ...input } = await readJson(request, settingsSchema);
+        const updated = previous.ownerNotesShared ? { ...input, ownerNotesShared: true } : input;
         store.saveSettings(updated);
         if (!isDeepStrictEqual(previous.policy, updated.policy)) {
           for (const run of store.unfinishedRuns()) {
