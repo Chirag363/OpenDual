@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ProviderError } from "@opendual/core/types";
-import { settingsSchema } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { embedderFor } from "../src/host.ts";
 import { MAX_FACTS, MEETING_PREP_MS, meetingPrepText, memoryIndexer, memoryTools, prepareMeeting, type Embedder, type QueryVector } from "../src/memory.ts";
@@ -54,6 +54,48 @@ function topicEmbedder(model = "topics") {
 
 const facts = (store: SqliteStore, query: string, semantic?: QueryVector) =>
   store.memory.recall(query, semantic).flatMap(({ kind, text }) => kind === "fact" ? [text] : []);
+
+it("scopes facts, summaries, vectors and meeting notes across restart and revocation", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "opendual-sharing-"));
+  const path = join(dir, "memory.sqlite");
+  let store = new SqliteStore(path);
+  cleanup.push(async () => { store.close(); await rm(dir, { recursive: true, force: true }); });
+  const dev = randomUUID();
+  const owner = DEFAULT_COUNTERPART_ID;
+  store.createCounterpart({ ...store.getCounterpart(owner)!, id: dev, name: "Dev" });
+  const chat = store.createConversation({ id: randomUUID(), title: "Dev", createdAt: 1, counterpartId: dev });
+  const runId = randomUUID();
+  store.saveRun({ id: runId, conversationId: chat.id, status: "finished", lane: "normal", origin: { type: "message" },
+    createdAt: 1, startedAt: 1, finishedAt: 2, outcome: "done", error: null });
+  store.memory.saveCompaction({ throughRunId: runId, summary: "Private invoice review" });
+  store.memory.remember("Oat milk");
+  const factId = store.memory.facts(owner)[0]!.id;
+  store.memory.remember("Dog walks", dev);
+  const rows = store.memory.unembedded("test", 10);
+  const vector = new Float32Array([1]);
+  store.memory.saveEmbeddings("test", rows, rows.map(() => vector));
+  const semantic = { model: "test", vector };
+  expect(store.memory.recall("invoice")).toEqual([]);
+  expect(store.memory.recall("", semantic)).toEqual([{ kind: "fact", text: "Oat milk" }]);
+  expect(store.memory.recall("", semantic, dev)).toHaveLength(2);
+  expect(store.memory.recall("invoice", undefined, dev)).toEqual([{ kind: "summary", text: "Private invoice review" }]);
+  expect(store.memory.recall("milk", undefined, dev)).toEqual([]);
+  store.memory.change(owner, { action: "share", factId, recipient: dev });
+  store.close();
+  store = new SqliteStore(path);
+  expect(store.memory.recall("", semantic, dev)).toHaveLength(3);
+  expect(store.memory.forget("Oat milk", dev)).toBe(false);
+  await prepareMeeting(store.memory, undefined, chat.id, { title: "Milk", startsAt: 1, participants: [] }, AbortSignal.timeout(1000), 0);
+  expect(store.memory.meetingPrep(chat.id)?.notes).toHaveLength(1);
+  store.memory.change(owner, { action: "revoke", factId, recipient: dev });
+  expect(store.memory.meetingPrep(chat.id)?.notes).toEqual([]);
+  expect(store.memory.recall("milk", undefined, dev)).toEqual([]);
+  expect(store.memory.recall("", semantic, dev)).toHaveLength(2);
+  store.memory.remember("Oat milk", dev);
+  store.memory.forget("Oat milk");
+  expect(store.memory.recall("milk", undefined, dev)).toHaveLength(1);
+  expect(store.memory.recall("milk")).toEqual([]);
+});
 
 it("finds facts by keyword prefix, ranked, and treats search syntax in the query as text", async () => {
   const { store } = await storeWithConversation();
