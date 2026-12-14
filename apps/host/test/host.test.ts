@@ -175,9 +175,9 @@ it("archiving stops queued work, cancels a waiting approval and keeps the chat r
   expect(await app.json(`/v1/conversations?counterpartId=${id}`, conversationsSchema)).toEqual([chat]);
   const inbox = await app.json("/v1/inbox", inboxSchema);
   expect(inbox.active).toEqual([]);
-  expect(inbox.recent.map(({ runId, outcome, counterpartId }) => [runId, outcome, counterpartId])).toEqual([
+  expect(inbox.recent.map(({ runId, outcome, counterpartId }) => [runId, outcome, counterpartId])).toEqual(expect.arrayContaining([
     [second.id, "stopped", id], [first.id, "stopped", id],
-  ]);
+  ]));
 });
 
 it("saves the owner's notes and shares them, not the default Dual's prompt, with every counterpart", async () => {

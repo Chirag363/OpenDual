@@ -123,10 +123,11 @@ export class SqliteStore implements Store {
   }
 
   /** The latest finished runs across every conversation, each with its conversation. */
+  // ponytail: sorts every finished run's JSON on each Inbox poll; add an indexed finished_at column if runs pile up.
   recentRuns(limit: number): Array<{ run: Run; conversation: Conversation }> {
     return this.db.prepare(`
       SELECT runs.body AS run, conversations.body AS conversation FROM runs JOIN conversations ON conversations.id = runs.conversation_id
-      WHERE runs.status = 'finished' ORDER BY runs.rowid DESC LIMIT ?
+      WHERE runs.status = 'finished' ORDER BY json_extract(runs.body, '$.finishedAt') DESC, runs.rowid DESC LIMIT ?
     `).all(limit).map((row) => ({ run: JSON.parse(String(row.run)) as Run, conversation: JSON.parse(String(row.conversation)) as Conversation }));
   }
 
