@@ -2,6 +2,17 @@ import { z } from "zod";
 
 export const DEFAULT_COUNTERPART_ID = "c2486a01-9465-4430-a372-265a564698de";
 
+const factId = z.string().regex(/^[0-9a-f]{32}$/);
+export const memoryChangeSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("forget"), factId }),
+  z.strictObject({ action: z.enum(["share", "revoke"]), factId, recipient: z.uuid() }),
+]);
+export type MemoryChange = z.infer<typeof memoryChangeSchema>;
+export const savedFactsSchema = z.array(z.object({
+  id: factId, owner: z.uuid(), text: z.string(), recipients: z.array(z.uuid()),
+}));
+export type SavedFact = z.infer<typeof savedFactsSchema>[number];
+
 const label = z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
 const description = z.string().trim().min(1).max(500);
 const identity = {
