@@ -168,6 +168,13 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!settings) return;
+    // The name field's own check is only on the page while About you is open; Save works from every section.
+    const you = settings.owner;
+    if (you && !you.name.trim() && you.timeZone !== (saved?.owner?.timeZone ?? localZone)) {
+      setTab("you");
+      setFeedback({ text: "Add your name to save your time zone.", error: true });
+      return;
+    }
     setBusy(true);
     setFeedback(undefined);
     try {
