@@ -69,7 +69,9 @@ const editable = counterpartProfileSchema.pick({
 // Reuse the same client-generated id when retrying a create after a lost response.
 export const createCounterpartSchema = editable.extend({
   id: z.uuid(), templateId, templateVersion: version, name: label,
+  workspace: counterpartProfileSchema.shape.workspace,
 });
+export type CreateCounterpart = z.input<typeof createCounterpartSchema>;
 export const updateCounterpartSchema = editable.extend({
   workspace: counterpartProfileSchema.shape.workspace,
   revision: version,

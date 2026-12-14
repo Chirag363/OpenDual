@@ -230,6 +230,21 @@ it("limits scoped requests to granted workspace files and cancels a pending writ
   expect(existsSync(join(root, "cancelled.txt"))).toBe(false);
 }, 20_000);
 
+it("grants the configured workspace when a counterpart is created, and refuses any other folder", async () => {
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
+  const create = (id: string, folder: string) => ({
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev",
+    model: { kind: "configured", modelId: "review-model" }, workspace: { root: folder, access: "write" },
+  });
+  expect((await app.raw("/v1/counterparts", "POST", create(randomUUID(), app.dataDir))).status).toBe(400);
+  const id = randomUUID();
+  const profile = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", create(id, root));
+  expect(profile).toMatchObject({ revision: 1, workspace: { root, access: "write" } });
+  // A retry after a lost response gets the same profile back.
+  expect(await app.json("/v1/counterparts", counterpartProfileSchema, "POST", create(id, root))).toEqual(profile);
+});
+
 function testTool(run = vi.fn(() => "Saved.")) {
   return { run, tool: defineTool({
     name: "save", description: "Save a test value.", actionClass: "write",

@@ -376,6 +376,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema);
+        if (input.workspace && input.workspace.root !== options.workspace?.root) {
+          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+        }
         const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
         if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
         const profile = counterpartProfileSchema.parse({
