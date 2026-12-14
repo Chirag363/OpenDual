@@ -1,33 +1,44 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Plus, Settings as SettingsIcon, Square, X } from "lucide-react";
-import type { ApprovalDecision, Conversation, Run, Settings, TranscriptMessage, WorkspaceStatus } from "@opendual/protocol";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Square, X } from "lucide-react";
+import { DEFAULT_COUNTERPART_ID, type Activity, type ApprovalDecision, type Conversation, type CounterpartProfile, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
+import { CounterpartWizard } from "./counterpart-wizard.tsx";
+import { Avatar, colorOf, startersFor } from "./identity.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
+import { modelOf, ProfilePanel } from "./profile-panel.tsx";
+import { Rail } from "./rail.tsx";
 import { SettingsDialog } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
+import { WorkSteps } from "./work-steps.tsx";
 import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
-import { Timeline } from "./timeline.tsx";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const starters = ["What time is it?","Save a note to follow up tomorrow"];
+const WHO_KEY = "opendual.counterpart";
+/** ponytail: polls every few seconds for other counterparts' status; push it over the event stream if this gets busy. */
+const ACTIVITY_MS = 4_000;
 const errorMessage = (error: unknown) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : "Could not complete the request.";
+const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_COUNTERPART_ID; } catch { return DEFAULT_COUNTERPART_ID; } };
 
 export function App({ api }: { api: DesktopApi }) {
+  const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
+  const [who, setWho] = useState(savedWho);
+  const [activity, setActivity] = useState<Activity[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selection, select] = useState<string | null>();
   const selected = selection ?? null;
   const [thread, setThread] = useState(() => emptyThread(null));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
-  const [timeline, setTimeline] = useState(() => window.innerWidth >= 1000);
-  const [settings, setSettings] = useState(false);
+  const [panel, setPanel] = useState(() => window.innerWidth >= 1100);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState("");
   const [workspace, setWorkspace] = useState<WorkspaceStatus>();
+  const [settings, setSettings] = useState<Settings>();
   const [changingAccess, setChangingAccess] = useState(false);
   const [attempt, retry] = useState(0);
   /** Settings while first-run setup is unfinished. */
@@ -42,22 +53,42 @@ export function App({ api }: { api: DesktopApi }) {
     api.ready();
   }, [api]);
   useEffect(() => {
+    if (settingsOpen) return;
     let current = true;
-    void api.settings().then((value) => { if (current && !value.setupDone) setSetup(value); }).catch(() => {});
-    return () => { current = false; };
-  }, [api, attempt]);
-  useEffect(() => {
-    if (settings) return;
-    let current = true;
+    void api.settings().then((value) => {
+      if (!current) return;
+      setSettings(value);
+      if (!value.setupDone) setSetup(value);
+    }).catch(() => {});
     void api.workspace().then((value) => { if (current) setWorkspace(value); }).catch(() => {});
     return () => { current = false; };
-  }, [api, attempt, settings]);
+  }, [api, attempt, settingsOpen]);
+  useEffect(() => {
+    let current = true;
+    void api.counterparts().then((items) => {
+      if (!current) return;
+      setProfiles(items);
+      // A remembered counterpart that was archived or removed falls back to the default Dual.
+      if (!items.some((item) => item.id === who && item.status === "active")) setWho(DEFAULT_COUNTERPART_ID);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [api, attempt, who]);
+  useEffect(() => {
+    try { localStorage.setItem(WHO_KEY, who); } catch { /* the default Dual opens next time */ }
+  }, [who]);
+  useEffect(() => {
+    let current = true;
+    const poll = () => void api.activity().then((items) => { if (current) setActivity(items); }).catch(() => {});
+    poll();
+    const timer = setInterval(poll, ACTIVITY_MS);
+    return () => { current = false; clearInterval(timer); };
+  }, [api]);
   useEffect(() => {
     let current = true;
     setConnection("connecting");
-    void api.list().then((items) => {
+    void api.list(who).then((items) => {
       if (!current) return;
-      setConversations((existing) => mergeConversations(existing, items));
+      setConversations((existing) => mergeConversations(existing.filter((item) => item.counterpartId === who), items));
       select((id) => id === undefined ? items[0]?.id ?? null : id);
       setConnection("live");
     }).catch((error: unknown) => {
@@ -67,7 +98,7 @@ export function App({ api }: { api: DesktopApi }) {
       }
     });
     return () => { current = false; };
-  }, [api, attempt]);
+  }, [api, attempt, who]);
   useEffect(() => {
     setThread(emptyThread(selected));
     following.current = true;
@@ -113,9 +144,11 @@ export function App({ api }: { api: DesktopApi }) {
     return () => observer.disconnect();
   }, [setup]); // setup replaces the transcript, so a new one is observed after it
 
+  const me = profiles.find(({ id }) => id === who);
+  const name = me?.name ?? "OpenDual";
   const current = thread.id === selected ? thread : emptyThread(selected);
   const selectedTitle = conversations.find(({ id }) => id === selected)?.title;
-  const draftKey = selected ?? "new";
+  const draftKey = selected ?? `new:${who}`;
   const draft = drafts[draftKey] ?? "";
   // Stop targets the typed request first; a real-time turn is short and ends on its own.
   const pick = (lane: Run["lane"], status: Run["status"]) => current.runs.find((run) => run.lane === lane && run.status === status);
@@ -128,11 +161,23 @@ export function App({ api }: { api: DesktopApi }) {
     setDrafts((existing) => ({ ...existing, [draftKey]: text }));
   }
 
-  function open(id: string | null) {
+  function openChat(counterpartId: string, id: string | null) {
+    if (counterpartId !== who) {
+      setConversations([]);
+      setWho(counterpartId);
+    }
     if (!id) void api.watch(null).catch(() => {});
     select(id);
     setProblem("");
     composer.current?.focus();
+  }
+
+  function switchTo(counterpartId: string) {
+    if (counterpartId === who) return;
+    setConversations([]);
+    setWho(counterpartId);
+    select(undefined); // the list load opens its latest chat
+    setProblem("");
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
@@ -144,9 +189,9 @@ export function App({ api }: { api: DesktopApi }) {
       let id = selected;
       if (!id) {
         const title = draft.trim().replace(/\s+/g, " ").slice(0, 72);
-        const created = await api.create(title);
+        const created = await api.create(title, who);
         setConversations((items) => mergeConversations(items, [created]));
-        setDrafts((items) => ({ ...items, [created.id]: draft, new: items.new === draft ? "" : items.new ?? "" }));
+        setDrafts((items) => ({ ...items, [created.id]: draft, [draftKey]: items[draftKey] === draft ? "" : items[draftKey] ?? "" }));
         id = created.id;
         select((currentId) => currentId ?? created.id);
       }
@@ -179,6 +224,7 @@ export function App({ api }: { api: DesktopApi }) {
     try {
       const approval = await api.decide(id, decision);
       setThread((state) => recordApproval(state, approval));
+      void api.activity().then(setActivity).catch(() => {});
     } catch (error) {
       throw new Error(errorMessage(error));
     }
@@ -204,52 +250,46 @@ export function App({ api }: { api: DesktopApi }) {
       setSetup(undefined);
       retry((count) => count + 1); // the provider may have changed, and the Codex workspace bar with it
       if (!draft) return;
+      setWho(DEFAULT_COUNTERPART_ID);
       select(null);
-      setDrafts((items) => ({ ...items, new: draft }));
-      setTimeline(true);
+      setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: draft }));
+      setPanel(true);
       setTip(saved.provider);
     }} />;
   }
 
+  const isDefault = who === DEFAULT_COUNTERPART_ID;
   return (
-    <div className={`workspace ${timeline ? "workspace-with-timeline" : ""}`}>
-      <aside className="sidebar" aria-label="Conversations">
-        <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
-        <button type="button" className="new-chat" onClick={() => open(null)}><Plus aria-hidden="true" />New conversation</button>
-        <div className="sidebar-label">Conversations</div>
-        <nav className="conversation-list" aria-label="Conversation history">
-          {conversations.map((conversation) => (
-            <button type="button" key={conversation.id} className="conversation-link" aria-current={selected === conversation.id ? "page" : undefined} onClick={() => open(conversation.id)}>
-              <span title={conversation.title}>{conversation.title}</span><time dateTime={new Date(conversation.createdAt).toISOString()}>{dateFormat.format(conversation.createdAt)}</time>
-            </button>
-          ))}
-        </nav>
-        <footer className="sidebar-footer">
-          <button type="button" className="settings-button" onClick={() => setSettings(true)}><SettingsIcon aria-hidden="true" />Settings</button>
-          <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
-            {connection === "live" ? "Running on this computer" : connection === "connecting" ? "Starting the local host" : "Reconnecting to the local host"}
-          </span>
-        </footer>
-      </aside>
+    <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
+      <Rail profiles={profiles} who={who} activity={activity} conversations={conversations} selected={selected} connection={connection}
+        switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)} settings={() => setSettingsOpen(true)} />
 
       <main className="chat">
         <header className="chat-heading">
-          <h1 title={selectedTitle}>{selectedTitle ?? "New conversation"}</h1>
-          <button type="button" className="icon-button" aria-label="Run timeline" title="Run timeline" aria-pressed={timeline}
-            aria-controls={timeline ? "run-timeline" : undefined} onClick={() => setTimeline((open) => !open)}>
-            <PanelRight aria-hidden="true" />
-          </button>
+          <Avatar profile={me} size={38} />
+          <div className="chat-who">
+            <div><h1>{name}</h1>{me && <span className="role-chip">{me.role}</span>}</div>
+            <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>
+          </div>
+          <div className="chat-chips">
+            <span className="chip mono" title="Model">{modelOf(me, settings)}</span>
+            {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
+            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel}
+              aria-controls={panel ? "profile-panel" : undefined} onClick={() => setPanel((open) => !open)}>
+              <PanelRight aria-hidden="true" />
+            </button>
+          </div>
         </header>
         <div className="transcript" ref={scroll} onScroll={(event) => {
           const box = event.currentTarget;
           following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
         }}>
           {empty ? <div className="empty-view">
-            <span className="brand-mark empty-mark" aria-hidden="true" />
-            <h2>What are we working on?</h2>
-            <p>It works on this computer, remembers what matters and asks before it acts</p>
+            <Avatar profile={me} size={56} />
+            <h2>What should {name} work on?</h2>
+            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
             <div className="starters">
-              {starters.map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
+              {startersFor(me).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
@@ -259,18 +299,22 @@ export function App({ api }: { api: DesktopApi }) {
               const live = run.status !== "finished" ? current.drafts[run.id] : undefined;
               const answers = live ? [] : saved;
               const partial = live ?? (!saved.length ? current.drafts[run.id] : undefined);
+              const approvals = current.approvals.filter(({ runId }) => runId === run.id);
+              const waiting = approvals.some(({ status }) => status === "pending");
               return <section className="turn" key={run.id}>
                 {messages.filter(({ role }) => role === "user").map((message) => {
                   const automated = automatedRequest(run.origin, message.text);
-                  return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <Message key={message.id} message={message} openLink={openLink} />;
+                  return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} />;
                 })}
-                {current.approvals.filter(({ runId }) => runId === run.id).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} />)}
-                {answers.map((message) => <Message key={message.id} message={message} openLink={openLink} />)}
-                {partial && <Message message={{ role: "assistant", text: partial }} openLink={openLink} />}
-                {run.status === "queued" && <p className="turn-status">Queued</p>}
-                {run.status === "running" && !partial && !current.approvals.some((approval) => approval.runId === run.id && approval.status === "pending")
-                  && <p className="turn-status"><span className="dot dot-green" />Working…</p>}
-                {run.status === "finished" && run.outcome !== "done" && <p className="turn-status"><strong>{words(run.outcome ?? "Finished")}</strong>{run.error ? ` · ${run.error}` : ""}</p>}
+                <Reply profile={me} name={name}>
+                  <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />
+                  {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
+                  {partial && <MessageMarkdown text={partial} openLink={openLink} />}
+                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} />)}
+                  {run.status === "queued" && <p className="turn-status">Queued</p>}
+                  {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
+                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen(true)} />}
+                </Reply>
               </section>;
             })}
           </div>}
@@ -281,11 +325,11 @@ export function App({ api }: { api: DesktopApi }) {
             <button type="button" className="quiet-button" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Retry</button>
           </div>}
           {tip && <div className="first-tip" role="note">
-            <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The timeline on the right shows what happened."
-              : "Send it. OpenDual asks before it saves anything: choose Approve on the card that appears. The timeline on the right shows each step."}</p>
+            <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
+              : "Send it. OpenDual asks before it saves anything: choose Approve on the card that appears. Each step shows inside the reply."}</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(undefined)}><X aria-hidden="true" /></button>
           </div>}
-          {workspace?.provider === "codex" && <div className="workspace-access">
+          {isDefault && workspace?.provider === "codex" && <div className="workspace-access">
             {workspace.path ? <button type="button" className="workspace-folder" title={workspace.path} onClick={() => {
               void api.openWorkspace().catch((error: unknown) => setProblem(errorMessage(error)));
             }}><FolderOpen aria-hidden="true" /><span>Open workspace</span></button> : <span>No workspace configured</span>}
@@ -296,7 +340,7 @@ export function App({ api }: { api: DesktopApi }) {
             </select>
           </div>}
           <form className="composer" onSubmit={(event) => void send(event)}>
-            <textarea ref={composer} aria-label="Message" aria-describedby="compose-hint" placeholder="Message OpenDual" rows={1} maxLength={16000} value={draft}
+            <textarea ref={composer} aria-label={`Message ${name}`} aria-describedby="compose-hint" placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -305,7 +349,7 @@ export function App({ api }: { api: DesktopApi }) {
                 }
               }} />
             <div className="composer-toolbar">
-              <span id="compose-hint" className="compose-hint"><kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
+              <span id="compose-hint" className="compose-hint">{name} asks before it writes · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
                 <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
@@ -315,18 +359,41 @@ export function App({ api }: { api: DesktopApi }) {
         </div>
       </main>
 
-      {timeline && <Timeline key={selected ?? "empty"} thread={current} close={() => setTimeline(false)} />}
-      {settings && <SettingsDialog api={api} dismiss={() => setSettings(false)} />}
+      {panel && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current} close={() => setPanel(false)} />}
+      {settingsOpen && <SettingsDialog api={api} dismiss={() => setSettingsOpen(false)} />}
+      {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
+        setCreating(false);
+        retry((count) => count + 1); // picks up the new profile
+        const id = conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;
+        setConversations([conversation]);
+        setWho(id);
+        setDrafts((items) => ({ ...items, [conversation.id]: firstTask }));
+        select(conversation.id);
+      }} />}
     </div>
   );
 }
 
-function Message({ message, openLink }: { message: Pick<TranscriptMessage, "role" | "text">; openLink: (url: string) => void }) {
-  if (message.role === "user") {
-    return <article className="message message-user" aria-label="You"><p className="message-text" dir="auto">{message.text}</p></article>;
-  }
-  return <article className="message message-assistant" aria-label="Assistant">
-    <p className="message-author"><span className="brand-mark reply-mark" aria-hidden="true" />OpenDual</p>
-    <MessageMarkdown text={message.text} openLink={openLink} />
+function UserMessage({ text }: { text: string }) {
+  return <article className="message message-user" aria-label="You"><p className="message-text" dir="auto">{text}</p></article>;
+}
+
+function Reply({ profile, name, children }: { profile: CounterpartProfile | undefined; name: string; children: ReactNode }) {
+  return <article className="message message-assistant" aria-label={name}>
+    <Avatar profile={profile} size={28} />
+    <div className="reply-body">
+      <p className="message-author">{name}</p>
+      {children}
+    </div>
   </article>;
+}
+
+/** A failed run says what went wrong and, where it can, how to fix it. */
+function RunProblem({ outcome, error, openSettings }: { outcome: Run["outcome"]; error: string | null; openSettings: () => void }) {
+  const key = /\b(401|403)\b|api key|unauthori[sz]ed/i.test(error ?? "");
+  return <div className="run-problem" role="status">
+    <strong>{key ? "The model rejected the API key" : words(outcome ?? "Finished")}</strong>
+    {error && <span>{error}</span>}
+    {key && <button type="button" className="button button-line" onClick={openSettings}>Fix in Settings</button>}
+  </div>;
 }
