@@ -23,13 +23,15 @@ function Frame({ title, dismiss, footer, wide, children }: { title: string; dism
 }
 
 /** Change a counterpart's name, role and personality. A request in progress stops, since it started under the old profile. */
-export function EditCounterpart({ api, profile, settings, working, dismiss, saved }: {
+export function EditCounterpart({ api, profile, settings, working, dismiss, saved, reload }: {
   api: DesktopApi;
   profile: CounterpartProfile;
   settings: Settings | undefined;
   working: boolean;
   dismiss: () => void;
   saved: (profile: CounterpartProfile) => void;
+  /** Loads the profiles again, so a retry after a refused change uses the latest revision. */
+  reload: () => void;
 }) {
   const [persona, setPersona] = useState<Persona>(() => ({
     name: profile.name, style: profile.style, responsibilities: profile.responsibilities.join("\n"),
@@ -56,6 +58,7 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
     } catch (error) {
       setProblem(errorText(error, "Could not save the changes."));
       setBusy(false);
+      reload();
     }
   }
 
@@ -82,12 +85,14 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
 }
 
 /** Says what archiving stops before it happens. Everything it keeps comes back on restore. */
-export function ArchiveCounterpart({ api, profile, activity, dismiss, saved }: {
+export function ArchiveCounterpart({ api, profile, activity, dismiss, saved, reload }: {
   api: DesktopApi;
   profile: CounterpartProfile;
   activity: Activity[];
   dismiss: () => void;
   saved: (profile: CounterpartProfile) => void;
+  /** Loads the profiles again, so a retry after a refused change uses the latest revision. */
+  reload: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -103,6 +108,7 @@ export function ArchiveCounterpart({ api, profile, activity, dismiss, saved }: {
     } catch (error) {
       setProblem(errorText(error, "Could not archive it."));
       setBusy(false);
+      reload();
     }
   }
 

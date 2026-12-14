@@ -262,12 +262,14 @@ export function App({ api }: { api: DesktopApi }) {
     void api.inbox().then(setInbox).catch(() => {});
   }
 
+  const reload = () => retry((count) => count + 1);
+
   async function restore(profile: CounterpartProfile) {
     try {
       changed(await api.updateCounterpart(profile.id, { revision: profile.revision, status: "active" }));
     } catch (error) {
       setProblem(errorMessage(error));
-      retry((count) => count + 1); // a stale revision is refused; reload the profiles
+      reload(); // a stale revision is refused; reload the profiles
     }
   }
 
@@ -423,12 +425,12 @@ export function App({ api }: { api: DesktopApi }) {
 
       {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
-        folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed}
+        folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
-        dismiss={() => setManaging(undefined)} saved={changed} />}
+        dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
-        dismiss={() => setManaging(undefined)} saved={changed} />}
+        dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);

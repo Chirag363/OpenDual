@@ -62,22 +62,22 @@ it("says what archiving stops before it happens", () => {
     { counterpartId: id, conversationId: "b", title: "Write", state: "waiting" },
     { counterpartId: "other", conversationId: "c", title: "Plan", state: "working" },
   ] as const;
-  const html = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[...activity]} dismiss={() => {}} saved={() => {}} />);
+  const html = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[...activity]} dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(html).toContain("1 chat in progress stop now.");
   expect(html).toContain("1 chat waiting for your approval is cancelled.");
   expect(html).toContain("routines and reminders pause");
-  const idle = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[]} dismiss={() => {}} saved={() => {}} />);
+  const idle = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[]} dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(idle).toContain("no work stops");
 });
 
 it("edits from the saved profile and warns that saving stops current work", () => {
-  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={settings} working dismiss={() => {}} saved={() => {}} />);
+  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={settings} working dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(html).toContain('value="Atlas"');
   expect(html).toContain('value="Senior Developer"');
   expect(html).toContain("Saving stops what Atlas is working on now.");
   expect(html).not.toContain("Its model");
   const codex = { ...settings, provider: "codex" } as Settings;
-  expect(renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={codex} working={false} dismiss={() => {}} saved={() => {}} />))
+  expect(renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={codex} working={false} dismiss={() => {}} saved={() => {}} reload={() => {}} />))
     .toContain("Codex cannot ask before it acts");
 });
 

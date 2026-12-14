@@ -27,7 +27,7 @@ export function accessSummary(profile: CounterpartProfile | undefined, folder: s
   return access === "write" ? "Reads your project · asks before writing" : access === "read" ? "Reads your project · cannot write" : "No file access";
 }
 
-export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed }: {
+export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload }: {
   api: DesktopApi;
   profile: CounterpartProfile | undefined;
   profiles: CounterpartProfile[];
@@ -42,9 +42,11 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   archive: () => void;
   restore: () => void;
   changed: (profile: CounterpartProfile) => void;
+  reload: () => void;
 }) {
   const [facts, setFacts] = useState<SavedFact[]>();
   const [problem, setProblem] = useState("");
+  const [granting, setGranting] = useState(false);
   const id = profile?.id;
   useEffect(() => {
     if (tab !== "memory" || !id) return;
@@ -59,10 +61,14 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   async function grant(access: "none" | "read" | "write") {
     if (!profile || !folder) return;
     setProblem("");
+    setGranting(true);
     try {
       changed(await api.updateCounterpart(profile.id, { revision: profile.revision, workspace: access === "none" ? null : { root: folder, access } }));
     } catch (error) {
       setProblem(errorText(error, "Could not change its folder access."));
+      reload();
+    } finally {
+      setGranting(false);
     }
   }
   const nameOf = (owner: string) => profiles.find((item) => item.id === owner)?.name ?? "another counterpart";
@@ -105,7 +111,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           {scoped ? <>
             <Grant icon={FolderOpen} on={granted !== "none"} name="Project folder"
               detail={folder ?? "No project folder is set up for OpenDual"} level={folder ? <select aria-label={`${profile.name}'s access to the project folder`}
-                value={granted} onChange={(event) => void grant(event.target.value as typeof granted)}>
+                value={granted} disabled={granting} onChange={(event) => void grant(event.target.value as typeof granted)}>
                 <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>
               </select> : "Off"} />
             <Grant icon={Plug} on={false} name="Connected apps" detail="Not available to counterparts yet" level="Off" />
