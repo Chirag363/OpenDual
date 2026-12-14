@@ -49,6 +49,13 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
       assert.equal((await service.settings()).effort, "low");
       await mcpSmoke(service, host);
     }
+    const templates = await service.templates();
+    const developer = templates.find((template) => template.id === "senior-developer");
+    assert.ok(developer);
+    const profile = await service.createCounterpart({
+      id: crypto.randomUUID(), templateId: developer.id, templateVersion: developer.version, name: "Smoke Dev",
+    });
+    assert.equal((await service.create("Smoke Dev", profile.id)).counterpartId, profile.id);
     await phoneSmoke(phone, conversation.id);
   } finally {
     controller.abort();
