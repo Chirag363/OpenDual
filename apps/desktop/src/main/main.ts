@@ -92,7 +92,7 @@ async function start() {
     [channels.conversation]: service.conversation, [channels.send]: service.send,
     [channels.stop]: service.stop, [channels.decide]: service.decide,
     [channels.workspace]: service.workspace, [channels.setWorkspaceAccess]: service.setWorkspaceAccess,
-    [channels.counterparts]: service.counterparts, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
+    [channels.counterparts]: service.counterparts, [channels.templates]: service.templates, [channels.activity]: service.activity, [channels.createCounterpart]: service.createCounterpart, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
     [channels.openWorkspace]: async () => {
       const { path } = await service.workspace();
       if (!path || !(await stat(path).catch(() => undefined))?.isDirectory() || await shell.openPath(path)) {

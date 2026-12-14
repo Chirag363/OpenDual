@@ -1,6 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  counterpartProfilesSchema, memoryChangeSchema, savedFactsSchema,
+  activitySchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, memoryChangeSchema, savedFactsSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
@@ -48,11 +48,15 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     }
   };
   return {
-    async list() {
-      return (await supervisor.client()).request("/v1/conversations", conversationsSchema);
+    async list(counterpartId?: unknown) {
+      const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
+      return (await supervisor.client()).request(`/v1/conversations${query}`, conversationsSchema);
     },
-    async create(title: unknown) {
-      return (await supervisor.client()).request("/v1/conversations", conversationSchema, createConversationSchema.parse({ title }));
+    async activity() {
+      return (await supervisor.client()).request("/v1/activity", activitySchema);
+    },
+    async create(title: unknown, counterpartId?: unknown) {
+      return (await supervisor.client()).request("/v1/conversations", conversationSchema, createConversationSchema.parse({ title, counterpartId }));
     },
     async conversation(id: unknown) {
       const base = `/v1/conversations/${idSchema.parse(id)}`;
@@ -80,6 +84,12 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async counterparts() {
       return (await supervisor.client()).request("/v1/counterparts", counterpartProfilesSchema);
+    },
+    async templates() {
+      return (await supervisor.client()).request("/v1/counterpart-templates", counterpartTemplatesSchema);
+    },
+    async createCounterpart(input: unknown) {
+      return (await supervisor.client()).request("/v1/counterparts", counterpartProfileSchema, createCounterpartSchema.parse(input), "POST");
     },
     async facts(id: unknown) {
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/memory`, savedFactsSchema);

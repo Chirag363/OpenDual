@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { CounterpartProfile, MemoryChange, SavedFact } from "@opendual/protocol";
+import type { Activity, CounterpartProfile, CounterpartTemplate, CreateCounterpart, MemoryChange, SavedFact } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -65,8 +65,9 @@ export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
 export interface DesktopApi {
-  list(): Promise<Conversation[]>;
-  create(title: string): Promise<Conversation>;
+  list(counterpartId?: string): Promise<Conversation[]>;
+  activity(): Promise<Activity[]>;
+  create(title: string, counterpartId?: string): Promise<Conversation>;
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
   stop(id: string): Promise<Run>;
@@ -74,6 +75,8 @@ export interface DesktopApi {
   openLink(url: string): Promise<void>;
   workspace(): Promise<WorkspaceStatus>;
   counterparts(): Promise<CounterpartProfile[]>;
+  templates(): Promise<CounterpartTemplate[]>;
+  createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
   facts(id: string): Promise<SavedFact[]>;
   changeFact(id: string, change: MemoryChange): Promise<SavedFact[]>;
   setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<WorkspaceStatus>;
@@ -122,6 +125,9 @@ export const channels = {
   openLink: "opendual:open-link",
   workspace: "opendual:workspace",
   counterparts: "opendual:counterparts",
+  templates: "opendual:templates",
+  activity: "opendual:activity",
+  createCounterpart: "opendual:create-counterpart",
   facts: "opendual:facts",
   changeFact: "opendual:change-fact",
   setWorkspaceAccess: "opendual:set-workspace-access",
