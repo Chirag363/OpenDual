@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Square, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type ApprovalDecision, type Conversation, type CounterpartProfile, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
@@ -24,7 +24,8 @@ const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_C
 export function App({ api }: { api: DesktopApi }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [who, setWho] = useState(savedWho);
-  const [activity, setActivity] = useState<Activity[]>([]);
+  const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
+  const activity = inbox.active;
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selection, select] = useState<string | null>();
   const selected = selection ?? null;
@@ -78,7 +79,7 @@ export function App({ api }: { api: DesktopApi }) {
   }, [who]);
   useEffect(() => {
     let current = true;
-    const poll = () => void api.activity().then((items) => { if (current) setActivity(items); }).catch(() => {});
+    const poll = () => void api.inbox().then((items) => { if (current) setInbox(items); }).catch(() => {});
     poll();
     const timer = setInterval(poll, ACTIVITY_MS);
     return () => { current = false; clearInterval(timer); };
@@ -224,7 +225,7 @@ export function App({ api }: { api: DesktopApi }) {
     try {
       const approval = await api.decide(id, decision);
       setThread((state) => recordApproval(state, approval));
-      void api.activity().then(setActivity).catch(() => {});
+      void api.inbox().then(setInbox).catch(() => {});
     } catch (error) {
       throw new Error(errorMessage(error));
     }
