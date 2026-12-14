@@ -1,38 +1,57 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, Square, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type ApprovalDecision, type Conversation, type CounterpartProfile, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
+import { ArrowUp, ArrowUpRight, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
+import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, colorOf, startersFor } from "./identity.tsx";
+import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { modelOf, ProfilePanel } from "./profile-panel.tsx";
+import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
+import { accessSummary, modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { Rail } from "./rail.tsx";
-import { SettingsDialog } from "./settings.tsx";
+import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
-import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
+const SEEN_KEY = "opendual.seen";
+const STEPS_KEY = "opendual.steps";
 /** ponytail: polls every few seconds for other counterparts' status; push it over the event stream if this gets busy. */
 const ACTIVITY_MS = 4_000;
 const errorMessage = (error: unknown) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : "Could not complete the request.";
+const savedSeen = (): Record<string, number> => {
+  try {
+    const marks: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}");
+    return marks && typeof marks === "object" && !Array.isArray(marks)
+      ? Object.fromEntries(Object.entries(marks).filter((entry): entry is [string, number] => typeof entry[1] === "number")) : {};
+  } catch { return {}; }
+};
+/** Work that finished before this window opened counts as seen until the owner has looked at a counterpart once. */
+const openedAt = Date.now();
 const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_COUNTERPART_ID; } catch { return DEFAULT_COUNTERPART_ID; } };
 
 export function App({ api }: { api: DesktopApi }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [who, setWho] = useState(savedWho);
-  const [activity, setActivity] = useState<Activity[]>([]);
+  const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
+  const activity = inbox.active;
+  const [seen, setSeen] = useState(savedSeen);
+  const [showSteps, setShowSteps] = useState(() => { try { return localStorage.getItem(STEPS_KEY) !== "hidden"; } catch { return true; } });
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selection, select] = useState<string | null>();
   const selected = selection ?? null;
   const [thread, setThread] = useState(() => emptyThread(null));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
-  const [panel, setPanel] = useState(() => window.innerWidth >= 1100);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
+  const [tab, setTab] = useState<Tab>("profile");
+  /** The counterpart being edited or archived. */
+  const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
+  const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -68,17 +87,28 @@ export function App({ api }: { api: DesktopApi }) {
     void api.counterparts().then((items) => {
       if (!current) return;
       setProfiles(items);
-      // A remembered counterpart that was archived or removed falls back to the default Dual.
-      if (!items.some((item) => item.id === who && item.status === "active")) setWho(DEFAULT_COUNTERPART_ID);
+      // A remembered counterpart that was removed falls back to the default Dual. An archived one opens read-only.
+      if (!items.some((item) => item.id === who)) setWho(DEFAULT_COUNTERPART_ID);
     }).catch(() => {});
     return () => { current = false; };
   }, [api, attempt, who]);
   useEffect(() => {
     try { localStorage.setItem(WHO_KEY, who); } catch { /* the default Dual opens next time */ }
   }, [who]);
+  // The open counterpart's finished work is seen as it arrives.
+  useEffect(() => {
+    const latest = Math.max(openedAt, ...inbox.recent.filter((item) => item.counterpartId === who).map((item) => item.finishedAt));
+    setSeen((marks) => (marks[who] ?? 0) >= latest ? marks : { ...marks, [who]: latest });
+  }, [who, inbox.recent]);
+  useEffect(() => {
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* everything counts as seen next time */ }
+  }, [seen]);
+  useEffect(() => {
+    try { localStorage.setItem(STEPS_KEY, showSteps ? "shown" : "hidden"); } catch { /* shown again next time */ }
+  }, [showSteps]);
   useEffect(() => {
     let current = true;
-    const poll = () => void api.activity().then((items) => { if (current) setActivity(items); }).catch(() => {});
+    const poll = () => void api.inbox().then((items) => { if (current) setInbox(items); }).catch(() => {});
     poll();
     const timer = setInterval(poll, ACTIVITY_MS);
     return () => { current = false; clearInterval(timer); };
@@ -88,7 +118,7 @@ export function App({ api }: { api: DesktopApi }) {
     setConnection("connecting");
     void api.list(who).then((items) => {
       if (!current) return;
-      setConversations((existing) => mergeConversations(existing.filter((item) => item.counterpartId === who), items));
+      setConversations((existing) => chatsFor(who, existing, items));
       select((id) => id === undefined ? items[0]?.id ?? null : id);
       setConnection("live");
     }).catch((error: unknown) => {
@@ -182,7 +212,7 @@ export function App({ api }: { api: DesktopApi }) {
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || changingAccess || !draft.trim()) return;
+    if (sending || changingAccess || needsModel || !draft.trim()) return;
     setProblem("");
     setSending(true);
     try {
@@ -224,9 +254,26 @@ export function App({ api }: { api: DesktopApi }) {
     try {
       const approval = await api.decide(id, decision);
       setThread((state) => recordApproval(state, approval));
-      void api.activity().then(setActivity).catch(() => {});
+      void api.inbox().then(setInbox).catch(() => {});
     } catch (error) {
       throw new Error(errorMessage(error));
+    }
+  }
+
+  function changed(profile: CounterpartProfile) {
+    setProfiles((items) => items.map((item) => item.id === profile.id ? profile : item));
+    setManaging(undefined);
+    void api.inbox().then(setInbox).catch(() => {});
+  }
+
+  const reload = () => retry((count) => count + 1);
+
+  async function restore(profile: CounterpartProfile) {
+    try {
+      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, status: "active" }));
+    } catch (error) {
+      setProblem(errorMessage(error));
+      reload(); // a stale revision is refused; reload the profiles
     }
   }
 
@@ -253,16 +300,22 @@ export function App({ api }: { api: DesktopApi }) {
       setWho(DEFAULT_COUNTERPART_ID);
       select(null);
       setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: draft }));
-      setPanel(true);
+      setPanel("profile");
       setTip(saved.provider);
     }} />;
   }
 
   const isDefault = who === DEFAULT_COUNTERPART_ID;
+  const archived = me?.status === "archived";
+  const managed = profiles.find(({ id }) => id === managing?.id);
+  const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
+  // Codex cannot ask before it acts, so a scoped counterpart under a Codex default needs its own model to run.
+  const needsModel = !isDefault && !archived && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
-      <Rail profiles={profiles} who={who} activity={activity} conversations={conversations} selected={selected} connection={connection}
-        switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)} settings={() => setSettingsOpen(true)} />
+      <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
+        edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 
       <main className="chat">
         <header className="chat-heading">
@@ -274,8 +327,9 @@ export function App({ api }: { api: DesktopApi }) {
           <div className="chat-chips">
             <span className="chip mono" title="Model">{modelOf(me, settings)}</span>
             {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
-            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel}
-              aria-controls={panel ? "profile-panel" : undefined} onClick={() => setPanel((open) => !open)}>
+            <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
+            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel === "profile"}
+              aria-controls={panel === "profile" ? "profile-panel" : undefined} onClick={() => setPanel((open) => open === "profile" ? null : "profile")}>
               <PanelRight aria-hidden="true" />
             </button>
           </div>
@@ -288,9 +342,9 @@ export function App({ api }: { api: DesktopApi }) {
             <Avatar profile={me} size={56} />
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
-            <div className="starters">
+            {!archived && <div className="starters">
               {startersFor(me).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
-            </div>
+            </div>}
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
               const messages = current.messages.filter((message) => message.runId === run.id);
@@ -307,13 +361,13 @@ export function App({ api }: { api: DesktopApi }) {
                   return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} />;
                 })}
                 <Reply profile={me} name={name}>
-                  <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />
+                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
                   {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
-                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen(true)} />}
+                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}
                 </Reply>
               </section>;
             })}
@@ -323,6 +377,14 @@ export function App({ api }: { api: DesktopApi }) {
         <div className="compose-region">
           {problem && <div className="error-banner" role="alert"><span>{problem}</span>
             <button type="button" className="quiet-button" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Retry</button>
+          </div>}
+          {connection === "reconnecting" && <div className="state-notice" role="status">
+            <span><strong>Can't reach OpenDual on this computer.</strong> It is trying again. Your message is kept.</span>
+            <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
+          </div>}
+          {needsModel && me && <div className="state-notice" role="status">
+            <span><strong>{name} needs its own model.</strong> Codex can't ask before it acts, so {name} uses an API model instead.</span>
+            <button type="button" className="button button-line" onClick={() => setManaging({ kind: "edit", id: me.id })}>Choose a model</button>
           </div>}
           {tip && <div className="first-tip" role="note">
             <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
@@ -339,7 +401,10 @@ export function App({ api }: { api: DesktopApi }) {
               <option value="workspace-write">Allow workspace edits</option>
             </select>
           </div>}
-          <form className="composer" onSubmit={(event) => void send(event)}>
+          {archived && me ? <div className="archived-bar" role="status">
+            <span><strong>{name} is archived.</strong> Its chats are read-only, and its routines are paused.</span>
+            <button type="button" className="button button-green" onClick={() => void restore(me)}><RotateCcw aria-hidden="true" />Restore</button>
+          </div> : <form className="composer" onSubmit={(event) => void send(event)}>
             <textarea ref={composer} aria-label={`Message ${name}`} aria-describedby="compose-hint" placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -349,18 +414,28 @@ export function App({ api }: { api: DesktopApi }) {
                 }
               }} />
             <div className="composer-toolbar">
-              <span id="compose-hint" className="compose-hint">{name} asks before it writes · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
+              <span id="compose-hint" className="compose-hint">
+                <button type="button" className="access-link" title={`What ${name} may do`} onClick={() => openPanel("profile")}>
+                  <ShieldCheck aria-hidden="true" />{accessSummary(me, workspace?.path ?? null)}</button>
+                <span className="compose-keys"> · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span></span>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
-                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
+                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess || needsModel}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
-          </form>
+          </form>}
         </div>
       </main>
 
-      {panel && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current} close={() => setPanel(false)} />}
-      {settingsOpen && <SettingsDialog api={api} dismiss={() => setSettingsOpen(false)} />}
+      {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
+      {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
+        folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
+        edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
+      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
+        dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
+      {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
+        dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
+      {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);
         retry((count) => count + 1); // picks up the new profile
@@ -372,6 +447,35 @@ export function App({ api }: { api: DesktopApi }) {
       }} />}
     </div>
   );
+}
+
+/** Chat display choices and the way to the run history. */
+function ActivityMenu({ showSteps, toggleSteps, history }: { showSteps: boolean; toggleSteps: () => void; history: () => void }) {
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus(); }, [open]);
+  // Closing from inside the menu puts focus back on its button instead of losing it.
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const pick = (action: () => void) => () => { action(); close(); };
+  const move = (step: number) => {
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + step + items.length) % items.length]?.focus();
+  };
+  return <div className="menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={(event) => {
+      if (!open) return;
+      if (event.key === "Escape") { event.stopPropagation(); close(); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); move(event.key === "ArrowDown" ? 1 : -1); }
+    }}>
+    <button type="button" ref={trigger} className="icon-button" aria-label="Chat activity" title="Chat activity" aria-haspopup="menu" aria-expanded={open}
+      onClick={() => setOpen((shown) => !shown)}><ListChecks aria-hidden="true" /></button>
+    {open && <div className="menu" role="menu" ref={menu} aria-label="Chat activity">
+      <button type="button" role="menuitemcheckbox" aria-checked={showSteps} onClick={pick(toggleSteps)}>Show work steps in replies</button>
+      <button type="button" role="menuitem" onClick={pick(history)}>Open run history</button>
+    </div>}
+  </div>;
 }
 
 function UserMessage({ text }: { text: string }) {

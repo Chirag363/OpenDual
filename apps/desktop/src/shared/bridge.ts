@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Activity, CounterpartProfile, CounterpartTemplate, CreateCounterpart, MemoryChange, SavedFact } from "@opendual/protocol";
+import type { CounterpartProfile, CounterpartTemplate, CreateCounterpart, Inbox, MemoryChange, SavedFact, UpdateCounterpart } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -66,7 +66,7 @@ export interface FeedStatus { conversationId: string; state: FeedState }
 
 export interface DesktopApi {
   list(counterpartId?: string): Promise<Conversation[]>;
-  activity(): Promise<Activity[]>;
+  inbox(): Promise<Inbox>;
   create(title: string, counterpartId?: string): Promise<Conversation>;
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
@@ -77,6 +77,10 @@ export interface DesktopApi {
   counterparts(): Promise<CounterpartProfile[]>;
   templates(): Promise<CounterpartTemplate[]>;
   createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
+  updateCounterpart(id: string, changes: UpdateCounterpart): Promise<CounterpartProfile>;
+  /** The notes about the owner shared with every counterpart. */
+  ownerProfile(): Promise<string>;
+  saveOwnerProfile(text: string): Promise<string>;
   facts(id: string): Promise<SavedFact[]>;
   changeFact(id: string, change: MemoryChange): Promise<SavedFact[]>;
   setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<WorkspaceStatus>;
@@ -126,8 +130,11 @@ export const channels = {
   workspace: "opendual:workspace",
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
-  activity: "opendual:activity",
+  inbox: "opendual:inbox",
   createCounterpart: "opendual:create-counterpart",
+  updateCounterpart: "opendual:update-counterpart",
+  ownerProfile: "opendual:owner-profile",
+  saveOwnerProfile: "opendual:save-owner-profile",
   facts: "opendual:facts",
   changeFact: "opendual:change-fact",
   setWorkspaceAccess: "opendual:set-workspace-access",

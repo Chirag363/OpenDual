@@ -1,3 +1,4 @@
+import { activitySchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./counterparts.ts";
 
@@ -157,13 +158,29 @@ export const settingsSchema = z.strictObject({
   owner: z.strictObject({ name: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Use one line of plain text."), timeZone: timeZoneSchema }).optional(),
   /** False while first-run setup is unfinished. Settings saved before setup existed count as set up. */
   setupDone: z.boolean().optional(),
+  /** The owner saved their notes in the app, so every counterpart reads them; before that only the default Dual did. Set by the host. */
+  ownerNotesShared: z.boolean().optional(),
 });
 
 export const conversationsSchema = z.array(conversationSchema);
 export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
-export const errorSchema = z.object({ error: z.string() });
+/** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
+export const errorCodes = ["counterpart-archived", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
+export type ErrorCode = (typeof errorCodes)[number];
+/** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
+export const inboxSchema = z.object({
+  active: activitySchema,
+  recent: z.array(z.object({
+    counterpartId: z.uuid(), conversationId: z.uuid(), runId: z.uuid(), title: z.string(),
+    outcome: hostOutcomeSchema.nullable(), finishedAt: timestamp,
+  })),
+});
+export type Inbox = z.infer<typeof inboxSchema>;
+/** Notes about the owner shared with every counterpart (the host's owner.md). */
+export const ownerProfileSchema = z.strictObject({ text: z.string().max(32 * 1024) });
+export const errorSchema = z.object({ error: z.string(), code: z.string().max(64).optional() });
 export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKinds), baseUrl: settingsSchema.shape.baseUrl });
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
 export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });

@@ -103,3 +103,4 @@ export const updateCounterpartSchema = editable.extend({
   revision: version,
   status: counterpartProfileSchema.shape.status.optional(),
 }).refine((input) => Object.keys(input).some((key) => key !== "revision"));
+export type UpdateCounterpart = z.input<typeof updateCounterpartSchema>;

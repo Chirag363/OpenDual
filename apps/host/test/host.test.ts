@@ -10,7 +10,7 @@ import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  activitySchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
+  activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -108,8 +108,11 @@ it("creates profiles once, checks revisions and restores archived chat history a
   const archive = { revision: 1, status: "archived" };
   expect((await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", archive)).status).toBe(409);
   expect((await app.raw(path, "PUT", { ...archive, name: "Engineer" })).status).toBe(200);
-  expect((await app.raw(path, "PUT", { revision: 1, name: "Stale" })).status).toBe(409);
-  expect((await app.raw("/v1/conversations", "POST", { counterpartId: input.id })).status).toBe(409);
+  const stale = await app.raw(path, "PUT", { revision: 1, name: "Stale" });
+  expect([stale.status, await stale.json()]).toEqual([409, { error: "Reload the counterpart before editing.", code: "revision-conflict" }]);
+  const closed = await app.raw("/v1/conversations", "POST", { counterpartId: input.id });
+  expect([closed.status, (await closed.json()).code]).toEqual([409, "counterpart-archived"]);
+  expect((await (await app.raw(path, "PUT", { revision: 2, workspace: { root: "/elsewhere", access: "read" } })).json()).code).toBe("workspace-not-allowed");
   await app.host.close();
   const reopened = await fixture({ provider: scriptedProvider([]) }, app.dataDir);
   expect(await reopened.json(path, counterpartProfileSchema)).toMatchObject({ name: "Engineer", status: "archived", revision: 2 });
@@ -151,6 +154,61 @@ it("recalls approved facts across scoped chats and shares only through owner ope
   expect((await app.raw(personal, "PUT", { action: "forget", factId })).status).toBe(404);
   await app.json(path, savedFactsSchema, "PUT", { action: "forget", factId });
   expect(await app.json(personal, savedFactsSchema)).toEqual([]);
+});
+
+it("archiving stops queued work, cancels a waiting approval and keeps the chat readable", async () => {
+  const app = await fixture({ provider: scriptedProvider([call({ name: "remember", input: { fact: "Use cobalt" } })]) });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id, templateId: "custom", templateVersion: 1, name: "Design" });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const stream = app.stream(chat.id);
+  const first = await app.send(chat.id, "Remember this color");
+  await stream.until((event) => event.data.type === "approval.updated");
+  const second = await app.send(chat.id, "And this one");
+  expect(second.status).toBe("queued");
+  expect((await app.json("/v1/inbox", inboxSchema)).active).toEqual([{ counterpartId: id, conversationId: chat.id, title: chat.title, state: "waiting" }]);
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, status: "archived" });
+  await stream.until(finished(first.id));
+  const runs = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
+  expect(runs.map(({ status, outcome }) => [status, outcome])).toEqual([["finished", "stopped"], ["finished", "stopped"]]);
+  expect((await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).map(({ status }) => status)).toEqual(["cancelled"]);
+  expect(await app.json(`/v1/conversations?counterpartId=${id}`, conversationsSchema)).toEqual([chat]);
+  const inbox = await app.json("/v1/inbox", inboxSchema);
+  expect(inbox.active).toEqual([]);
+  expect(inbox.recent.map(({ runId, outcome, counterpartId }) => [runId, outcome, counterpartId])).toEqual(expect.arrayContaining([
+    [second.id, "stopped", id], [first.id, "stopped", id],
+  ]));
+});
+
+it("saves the owner's notes and shares them, not the default Dual's prompt, with every counterpart", async () => {
+  const provider = scriptedProvider([say("Hi"), say("Hi again")]);
+  const app = await fixture({ provider, system: "Personal secret" });
+  const notes = z.object({ text: z.string() });
+  writeFileSync(join(app.dataDir, "owner.md"), "Written by hand before notes were shared.");
+  expect(await app.json("/v1/owner-profile", notes)).toEqual({ text: "Written by hand before notes were shared." });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const before = await app.send(chat.id, "Hello");
+  await app.stream(chat.id).until(finished(before.id));
+  expect(provider.requests[0]?.system).not.toContain("Written by hand");
+  const current = await app.json("/v1/settings", settingsSchema);
+  expect((await app.json("/v1/settings", settingsSchema, "PUT", { ...current, ownerNotesShared: true })).ownerNotesShared).toBeUndefined();
+  expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units.\n" })).toEqual({ text: "Prefers metric units." });
+  expect((await app.raw("/v1/owner-profile", "PUT", { text: "é".repeat(20_000) })).status).toBe(400);
+  writeFileSync(join(app.dataDir, "owner.md"), "x".repeat(33 * 1024));
+  const unreadable = await app.raw("/v1/owner-profile");
+  expect([unreadable.status, (await unreadable.json()).error]).toEqual([409, expect.stringContaining("Saving new notes replaces it.")]);
+  expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units." })).toEqual({ text: "Prefers metric units." });
+  const settled = await app.json("/v1/settings", settingsSchema);
+  expect(settled.ownerNotesShared).toBe(true);
+  expect((await app.json("/v1/settings", settingsSchema, "PUT", { ...settled, ownerNotesShared: undefined })).ownerNotesShared).toBe(true);
+  const run = await app.send(chat.id, "Hello again");
+  await app.stream(chat.id).until(finished(run.id));
+  expect(provider.requests[1]?.system).toMatch(/^You are Dev[\s\S]*# Owner profile\nPrefers metric units\.$/);
+  expect(provider.requests[1]?.system).not.toContain("Personal secret");
 });
 
 it("requires an explicit native model for scoped work under a Codex default", async () => {

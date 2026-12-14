@@ -70,3 +70,21 @@ test("upgrade and reopen preserve chat history and Codex links under one Persona
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("the Inbox lists finished work by when it finished, not when it started", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    const chat = store.createConversation({ id: randomUUID(), title: "Chat", createdAt: 1 });
+    const run = (createdAt: number, finishedAt: number) => ({
+      id: randomUUID(), conversationId: chat.id, lane: "normal", origin: { type: "message" }, status: "finished",
+      createdAt, startedAt: createdAt, finishedAt, outcome: "done", error: null,
+    } as const);
+    const long = run(1, 50), short = run(2, 10);
+    store.saveRun(long);
+    store.saveRun(short);
+    expect(store.recentRuns(10).map(({ run: item }) => item.id)).toEqual([long.id, short.id]);
+    expect(store.recentRuns(1)).toHaveLength(1);
+  } finally {
+    store.close();
+  }
+});

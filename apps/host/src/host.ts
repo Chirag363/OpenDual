@@ -17,15 +17,15 @@ import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
-  settingsSchema, workspaceAccessSchema, memoryChangeSchema,
-  type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  settingsSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
+  type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
-import { memoryIndexer, memoryTools, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
+import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -66,12 +66,16 @@ interface Subscription {
 }
 
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
+/** How much finished work the Inbox lists. */
+const RECENT_RUNS = 50;
 
 class RequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code: ErrorCode | undefined;
+  constructor(status: number, message: string, code?: ErrorCode) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -194,7 +198,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const manager = runManager({
     workspace: options.workspace,
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
-    store, settings, system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir), tools: options.tools,
+    store, settings, tools: options.tools,
+    // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
+    ownerContext: (system) => {
+      const current = settings();
+      const withName = withOwner(system, current.owner);
+      return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
+    },
+    system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -225,7 +236,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         return;
       }
       request.resume();
-      if (error instanceof RequestError) respond(response, error.status, { error: error.message });
+      if (error instanceof RequestError) respond(response, error.status, { error: error.message, ...(error.code && { code: error.code }) });
       else respond(response, 500, { error: "The host could not complete the request." });
     });
   });
@@ -304,9 +315,24 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     subscribe(subscription);
   }
 
+  /** What each conversation with unfinished work is doing: waiting on the owner beats working. */
+  function activity(): Activity[] {
+    // ponytail: scans unfinished runs on each poll; fine while runs are few, push over the event stream if not.
+    const items = new Map<string, Activity>();
+    for (const run of store.unfinishedRuns()) {
+      const conversation = store.getConversation(run.conversationId);
+      if (!conversation || items.get(conversation.id)?.state === "waiting") continue;
+      items.set(conversation.id, {
+        counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id,
+        title: conversation.title, state: store.pendingApprovals(run.id).length > 0 ? "waiting" : "working",
+      });
+    }
+    return [...items.values()];
+  }
+
   function activeCounterpart(id: string) {
     const profile = found(store.getCounterpart(id));
-    if (profile.status === "archived") throw new RequestError(409, "Restore this counterpart first.");
+    if (profile.status === "archived") throw new RequestError(409, "Restore this counterpart first.", "counterpart-archived");
     return profile;
   }
 
@@ -315,7 +341,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
     if (profile.id === DEFAULT_COUNTERPART_ID) return;
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
-    if (!nativeSettings(profile, settings())) throw new RequestError(409, "Choose a native model for this counterpart.");
+    if (!nativeSettings(profile, settings())) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -346,7 +372,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         }
         case "approval.answer": {
           const approval = manager.answer(found(store.getApproval(event.approvalId)), event.decision);
-          if (!approval) throw new RequestError(409, "This approval is no longer pending.");
+          if (!approval) throw new RequestError(409, "This approval is no longer pending.", "approval-closed");
           return respond(response, 200, approval);
         }
         case "meeting.started":
@@ -369,21 +395,29 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
-    if (collection === "activity" && id === undefined && method === "GET") {
-      // ponytail: scans unfinished runs on each poll; fine while runs are few, push over the event stream if not.
-      const items = new Map<string, { counterpartId: string; conversationId: string; title: string; state: "waiting" | "working" }>();
-      for (const run of store.unfinishedRuns()) {
-        const conversation = store.getConversation(run.conversationId);
-        if (!conversation) continue;
-        const waiting = store.pendingApprovals(run.id).length > 0;
-        const existing = items.get(conversation.id);
-        if (existing?.state === "waiting") continue;
-        items.set(conversation.id, {
-          counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id,
-          title: conversation.title, state: waiting ? "waiting" : "working",
-        });
+    if (collection === "activity" && id === undefined && method === "GET") return respond(response, 200, activity());
+    if (collection === "inbox" && id === undefined && method === "GET") {
+      const recent = store.recentRuns(RECENT_RUNS).map(({ run, conversation }) => ({
+        counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id, runId: run.id,
+        title: conversation.title, outcome: run.outcome, finishedAt: run.finishedAt ?? run.createdAt,
+      }));
+      return respond(response, 200, { active: activity(), recent });
+    }
+    if (collection === "owner-profile" && id === undefined) {
+      if (method === "GET") {
+        try {
+          return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
+        } catch (error) {
+          throw new RequestError(409, `${error instanceof Error ? error.message : "The owner profile cannot be read."} Saving new notes replaces it.`);
+        }
       }
-      return respond(response, 200, [...items.values()]);
+      if (method === "PUT") {
+        const { text } = await readJson(request, ownerProfileSchema);
+        if (Buffer.byteLength(text) > 32 * 1024) throw new RequestError(400, "Keep this under 32 KB.");
+        saveOwnerProfile(options.dataDir, text);
+        if (!settings().ownerNotesShared) store.saveSettings({ ...settings(), ownerNotesShared: true });
+        return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
+      }
     }
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);
@@ -393,7 +427,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema);
         if (input.workspace && input.workspace.root !== options.workspace?.root) {
-          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
         }
         const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
         if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
@@ -417,14 +451,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           const changes = await readJson(request, updateCounterpartSchema);
           const current = found(store.getCounterpart(id));
           if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== options.workspace?.root)) {
-            throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+            throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
           }
           if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
             throw new RequestError(409, "The default Dual must stay active.");
           }
           const updated = { ...current, ...changes, revision: changes.revision + 1 };
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
-            throw new RequestError(409, "Reload the counterpart before editing.");
+            throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");
           }
           if (id !== DEFAULT_COUNTERPART_ID) {
             const chats = new Set(store.listConversations(id).map((chat) => chat.id));
@@ -515,8 +549,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "settings" && id === undefined) {
       if (method === "GET") return respond(response, 200, settings());
       if (method === "PUT") {
-        const updated = await readJson(request, settingsSchema);
         const previous = settings();
+        // Only saving the notes themselves shares them, so this mark is the host's to set.
+        const { ownerNotesShared: _, ...input } = await readJson(request, settingsSchema);
+        const updated = previous.ownerNotesShared ? { ...input, ownerNotesShared: true } : input;
         store.saveSettings(updated);
         if (!isDeepStrictEqual(previous.policy, updated.policy)) {
           for (const run of store.unfinishedRuns()) {
@@ -572,7 +608,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     port = address.port;
     manager.start();
     indexer.kick();
-    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued));
+    stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
+      (conversationId) => store.getCounterpart(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID)?.status === "archived");
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();

@@ -9,7 +9,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: DesktopApi = {
   list: (counterpartId) => ipcRenderer.invoke(channels.list, counterpartId),
-  activity: () => ipcRenderer.invoke(channels.activity),
+  inbox: () => ipcRenderer.invoke(channels.inbox),
   create: (title, counterpartId) => ipcRenderer.invoke(channels.create, title, counterpartId),
   conversation: (id) => ipcRenderer.invoke(channels.conversation, id),
   send: (id, text) => ipcRenderer.invoke(channels.send, id, text),
@@ -20,6 +20,9 @@ const api: DesktopApi = {
   counterparts: () => ipcRenderer.invoke(channels.counterparts),
   templates: () => ipcRenderer.invoke(channels.templates),
   createCounterpart: (input) => ipcRenderer.invoke(channels.createCounterpart, input),
+  updateCounterpart: (id, changes) => ipcRenderer.invoke(channels.updateCounterpart, id, changes),
+  ownerProfile: () => ipcRenderer.invoke(channels.ownerProfile),
+  saveOwnerProfile: (text) => ipcRenderer.invoke(channels.saveOwnerProfile, text),
   facts: (id) => ipcRenderer.invoke(channels.facts, id),
   changeFact: (id, change) => ipcRenderer.invoke(channels.changeFact, id, change),
   setWorkspaceAccess: (mode) => ipcRenderer.invoke(channels.setWorkspaceAccess, mode),

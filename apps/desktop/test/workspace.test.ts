@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
-import type { Approval, StreamEvent } from "@opendual/protocol";
+import type { Approval, CounterpartProfile, StreamEvent } from "@opendual/protocol";
 import { traitLines } from "@opendual/protocol";
 import { approvalPreview, approvalTitle } from "../src/renderer/approval.tsx";
-import { statusOf } from "../src/renderer/rail.tsx";
+import { accessSummary } from "../src/renderer/profile-panel.tsx";
+import { statusOf, unread } from "../src/renderer/rail.tsx";
+import { matching } from "../src/renderer/settings.tsx";
 import { workSteps } from "../src/renderer/work-steps.tsx";
 
 const harness = (seq: number, event: Record<string, unknown>): StreamEvent => ({
@@ -54,4 +56,26 @@ it("turns the personality dials into instructions", () => {
   expect(traitLines({ tone: 90, detail: 10, initiative: 50 })).toEqual([
     "Be direct. Lead with the problem.", "Keep answers short.", "Suggest next steps and wait for a yes.",
   ]);
+});
+
+it("marks a counterpart unread only for work finished after the owner last looked", () => {
+  const recent = [{ counterpartId: "a", conversationId: "1", runId: "r", title: "Review", outcome: "done", finishedAt: 200 }] as const;
+  expect(unread("a", [...recent], 100)).toBe(true);
+  expect(unread("a", [...recent], 200)).toBe(false);
+  expect(unread("b", [...recent], 0)).toBe(false);
+});
+
+it("sums up a counterpart's access for the composer in plain words", () => {
+  const scoped = { id: "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10", workspace: { root: "/work", access: "write" } } as CounterpartProfile;
+  expect(accessSummary(undefined, null)).toBe("Asks before it writes");
+  expect(accessSummary(scoped, "/work")).toBe("Reads your project · asks before writing");
+  expect(accessSummary({ ...scoped, workspace: { root: "/work", access: "read" } }, "/work")).toBe("Reads your project · cannot write");
+  expect(accessSummary(scoped, "/moved")).toBe("No file access");
+});
+
+it("finds settings by name or keyword, within their group", () => {
+  expect(matching("").map(({ label }) => label)).toEqual(["This computer", "You", "This app"]);
+  expect(matching("theme").flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["appearance"]);
+  expect(matching("you rules").flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["you", "approvals"]);
+  expect(matching("nothing like this")).toEqual([]);
 });

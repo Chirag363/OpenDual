@@ -420,15 +420,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .presence-waiting { background: var(--warn-dot); }
 .presence-working { background: var(--live); }
 .dot-quiet { background: var(--text-3); }
-.needs-you { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; }
-.needs-you-on { border-color: var(--warn-line); background: var(--warn-surface); }
-.needs-you h2 { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
 .needs-count { margin-left: auto; font: 500 11px var(--font-mono); color: var(--text-3); }
-.needs-you-on .needs-count { color: var(--warn); }
-.needs-you button { display: flex; flex-direction: column; align-items: flex-start; padding: 6px 8px; margin: 0 -4px; border-radius: 8px; text-align: left; font-size: 12px; color: var(--text-2); min-width: 0; }
-.needs-you button:hover { background: var(--raised); color: var(--text); }
-.needs-you button strong { font-weight: 600; color: var(--text); }
-.needs-you button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .sidebar-label-row { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
 .small-icon { width: 26px; height: 26px; }
 .counterpart-list { display: flex; flex-direction: column; gap: 2px; }
@@ -525,3 +517,70 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .wizard-preview h3 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
 .wizard-sample { font-size: 13px; line-height: 1.55; color: var(--text-2); white-space: pre-line; padding-top: 12px; border-top: 1px solid var(--line); }
 @media (max-width: 860px) { .wizard-persona { grid-template-columns: 1fr; } }
+
+/* Managing a counterpart: edit, archive, restore, folder access. */
+.confirm-dialog { width: min(480px, calc(100% - 48px)); height: auto; }
+.archive-preview { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; color: var(--text-2); font-size: 13px; line-height: 1.5; list-style: disc; }
+.panel-identity > div { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.panel-identity > div h2 { flex-basis: 100%; }
+.panel-edit { margin-left: auto; align-self: flex-start; }
+.panel-manage { align-items: flex-start; padding-top: 16px; border-top: 1px solid var(--line); }
+.panel-manage button { display: inline-flex; align-items: center; gap: 6px; }
+.grant select { margin-left: auto; min-height: 28px; padding: 0 6px; font-size: 12px; }
+.archived-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--text-2); font-size: 13px; }
+.archived-bar strong { color: var(--text); font-weight: 600; }
+.archived-bar .button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+
+/* Counterpart rows: actions show on hover or keyboard focus; archived ones fold away. */
+.counterpart-row { position: relative; }
+.counterpart-row .counterpart-link { width: 100%; }
+.row-actions { position: absolute; inset-block: 0; right: 6px; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; }
+.counterpart-row:hover .row-actions, .counterpart-row:focus-within .row-actions { opacity: 1; pointer-events: auto; }
+.row-actions .icon-button { background: var(--raised); }
+.unread-dot { width: 7px; height: 7px; flex: none; align-self: center; border-radius: 50%; background: var(--accent-ink); }
+.archived-group { margin-top: 8px; }
+.archived-group summary { cursor: pointer; padding: 6px 10px; border-radius: 8px; color: var(--text-3); font-size: 12px; font-weight: 500; }
+.archived-group summary:hover { color: var(--text); }
+.archived-group summary span { margin-inline-start: 4px; }
+.archived-group .counterpart-link { min-height: 40px; width: 100%; opacity: .8; }
+
+/* Inbox: a sidebar entry and a right panel listing what waits on the owner and what finished. */
+.inbox-link { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--text); }
+.inbox-link:hover, .inbox-link[aria-pressed="true"] { background: var(--raised); }
+.inbox-link svg { color: var(--text-3); }
+.inbox-link .needs-count { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.inbox-link-on { border-color: var(--warn-line); background: var(--warn-surface); }
+.inbox-link-on svg, .inbox-link-on .needs-count { color: var(--warn); }
+.panel-title { flex: 1; font-size: 14px; font-weight: 600; }
+.panel-tabs select { min-height: 30px; max-width: 140px; padding: 0 6px; font-size: 12px; }
+.inbox-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; min-width: 0; }
+.inbox-row:hover { background: var(--raised); }
+.inbox-row > span { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 13px; line-height: 1.35; }
+.inbox-row > span > span { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-row em { font-style: normal; font-size: 11px; color: var(--text-2); white-space: nowrap; flex: none; }
+
+/* Chat activity menu and the composer's access link. */
+.menu-wrap { position: relative; }
+.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-float); }
+.menu button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 6px; font-size: 13px; text-align: left; color: var(--text); }
+.menu button:hover, .menu button:focus-visible { background: var(--raised); }
+.menu [role="menuitemcheckbox"]::before { content: ""; width: 14px; height: 14px; flex: none; border: 1px solid var(--line-strong); border-radius: 4px; }
+.menu [role="menuitemcheckbox"][aria-checked="true"]::before { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--surface); }
+.access-link { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); border-radius: 4px; }
+.access-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
+.access-link svg { width: 13px; height: 13px; }
+@media (max-width: 920px) { .compose-keys { display: none; } }
+
+/* App states above the composer: the host is unreachable, or the counterpart needs a model. */
+.state-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-surface); color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.state-notice strong { color: var(--warn); font-weight: 600; }
+.state-notice .button { flex: none; }
+.edit-model { margin-top: 24px; }
+
+/* Settings: grouped sections with a search box. */
+.settings-search { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); color: var(--text-3); }
+.settings-search input { flex: 1; min-width: 0; min-height: 30px; border: 0; background: transparent; font-size: 13px; outline: none; }
+.settings-search:focus-within { border-color: var(--accent-ink); }
+.settings-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.settings-group h3 { padding: 4px 10px; font-size: 11px; font-weight: 500; color: var(--text-3); }
+.owner-notes { width: 100%; margin-top: 12px; resize: vertical; font: inherit; font-size: 13px; line-height: 1.5; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); color: var(--text); }

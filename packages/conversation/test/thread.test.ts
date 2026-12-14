@@ -1,6 +1,6 @@
-import type { Approval, Run, StreamEvent } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Approval, type Run, type StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent } from "../src/index.ts";
+import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval } from "../src/index.ts";
 
 const running: Run = {
   id: "run", conversationId: "thread", lane: "normal", origin: { type: "message" }, createdAt: 0, startedAt: 1, finishedAt: null, status: "running", outcome: null, error: null,
@@ -51,6 +51,32 @@ it("keeps a newly created conversation when an older list response arrives", () 
   const created = { id: "new", title: "New message", createdAt: 20 };
   const retained = { id: "previous", title: "Previous conversation", createdAt: 10 };
   expect(mergeConversations([created, retained], [retained])).toEqual([created, retained]);
+});
+
+it("keeps each counterpart's chats apart when the owner switches quickly and lists arrive late", () => {
+  const dev = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";
+  const personal = { id: "p", title: "Groceries", createdAt: 5 };
+  const review = { id: "d", title: "Review", createdAt: 6, counterpartId: dev };
+  // Switched to Dev, then a slow Personal Dual list answers.
+  expect(chatsFor(dev, [], [personal])).toEqual([]);
+  expect(chatsFor(dev, [review], [personal, review])).toEqual([review]);
+  // And back: Dev's chats drop, legacy chats without a counterpart belong to Personal Dual.
+  expect(chatsFor(DEFAULT_COUNTERPART_ID, [review], [personal])).toEqual([personal]);
+});
+
+it("catches up on an approval answered elsewhere while the desktop was reconnecting", () => {
+  const waiting = recordApproval(receiveEvent(emptyThread("thread"), event(1, { type: "run.updated", run: running })), approval);
+  expect(waiting.approvals[0]?.status).toBe("pending");
+  const approved = { ...approval, status: "approved" as const, resolvedAt: 9 };
+  const finished: Run = { ...running, status: "finished", outcome: "done", finishedAt: 10 };
+  const reconnected = mergeThread(waiting, "thread", { runs: [finished], approvals: [approved], messages: [] });
+  expect(reconnected.approvals).toEqual([approved]);
+  expect(reconnected.runs).toEqual([finished]);
+  // The stream then replays from the old cursor: the earlier pending state cannot bring the card back.
+  const replayed = receiveEvent(reconnected, event(2, { type: "approval.updated", approval }));
+  expect(replayed.approvals).toEqual([approved]);
+  // A snapshot for the chat the owner already left changes nothing.
+  expect(mergeThread(reconnected, "other", { runs: [], approvals: [], messages: [] })).toBe(reconnected);
 });
 
 it("shows scheduled and handed-off requests as notes, not as words the owner typed", () => {

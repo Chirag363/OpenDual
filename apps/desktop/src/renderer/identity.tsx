@@ -8,9 +8,10 @@ export const palette: Record<Color, string> = {
 const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", custom: "amber" };
 
 /** The counterpart's signature colour: chosen, else its template's, so older profiles still get one. */
-export function colorOf(profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): string {
-  return palette[profile?.color ?? byTemplate[profile?.templateId ?? ""] ?? "lilac"];
+export function colorKey(profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): Color {
+  return profile?.color ?? byTemplate[profile?.templateId ?? ""] ?? "lilac";
 }
+export const colorOf = (profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): string => palette[colorKey(profile)];
 
 export function Avatar({ profile, size = 32 }: { profile: CounterpartProfile | undefined; size?: number }) {
   const style = { "--cp": colorOf(profile), width: size, height: size, fontSize: Math.round(size * 0.42) } as CSSProperties;

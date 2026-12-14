@@ -1,6 +1,7 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  activitySchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, memoryChangeSchema, savedFactsSchema,
+  inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
+  memoryChangeSchema, ownerProfileSchema, savedFactsSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
@@ -52,8 +53,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
       return (await supervisor.client()).request(`/v1/conversations${query}`, conversationsSchema);
     },
-    async activity() {
-      return (await supervisor.client()).request("/v1/activity", activitySchema);
+    async inbox() {
+      return (await supervisor.client()).request("/v1/inbox", inboxSchema);
     },
     async create(title: unknown, counterpartId?: unknown) {
       return (await supervisor.client()).request("/v1/conversations", conversationSchema, createConversationSchema.parse({ title, counterpartId }));
@@ -90,6 +91,16 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async createCounterpart(input: unknown) {
       return (await supervisor.client()).request("/v1/counterparts", counterpartProfileSchema, createCounterpartSchema.parse(input), "POST");
+    },
+    async updateCounterpart(id: unknown, changes: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}`, counterpartProfileSchema,
+        updateCounterpartSchema.parse(changes), "PUT");
+    },
+    async ownerProfile() {
+      return (await (await supervisor.client()).request("/v1/owner-profile", ownerProfileSchema)).text;
+    },
+    async saveOwnerProfile(text: unknown) {
+      return (await (await supervisor.client()).request("/v1/owner-profile", ownerProfileSchema, ownerProfileSchema.parse({ text }), "PUT")).text;
     },
     async facts(id: unknown) {
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/memory`, savedFactsSchema);
