@@ -108,8 +108,11 @@ it("creates profiles once, checks revisions and restores archived chat history a
   const archive = { revision: 1, status: "archived" };
   expect((await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", archive)).status).toBe(409);
   expect((await app.raw(path, "PUT", { ...archive, name: "Engineer" })).status).toBe(200);
-  expect((await app.raw(path, "PUT", { revision: 1, name: "Stale" })).status).toBe(409);
-  expect((await app.raw("/v1/conversations", "POST", { counterpartId: input.id })).status).toBe(409);
+  const stale = await app.raw(path, "PUT", { revision: 1, name: "Stale" });
+  expect([stale.status, await stale.json()]).toEqual([409, { error: "Reload the counterpart before editing.", code: "revision-conflict" }]);
+  const closed = await app.raw("/v1/conversations", "POST", { counterpartId: input.id });
+  expect([closed.status, (await closed.json()).code]).toEqual([409, "counterpart-archived"]);
+  expect((await (await app.raw(path, "PUT", { revision: 2, workspace: { root: "/elsewhere", access: "read" } })).json()).code).toBe("workspace-not-allowed");
   await app.host.close();
   const reopened = await fixture({ provider: scriptedProvider([]) }, app.dataDir);
   expect(await reopened.json(path, counterpartProfileSchema)).toMatchObject({ name: "Engineer", status: "archived", revision: 2 });

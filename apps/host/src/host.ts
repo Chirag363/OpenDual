@@ -18,7 +18,7 @@ import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, workspaceAccessSchema, memoryChangeSchema,
-  type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
@@ -69,9 +69,11 @@ const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 
 class RequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code: ErrorCode | undefined;
+  constructor(status: number, message: string, code?: ErrorCode) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -225,7 +227,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         return;
       }
       request.resume();
-      if (error instanceof RequestError) respond(response, error.status, { error: error.message });
+      if (error instanceof RequestError) respond(response, error.status, { error: error.message, ...(error.code && { code: error.code }) });
       else respond(response, 500, { error: "The host could not complete the request." });
     });
   });
@@ -306,7 +308,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
 
   function activeCounterpart(id: string) {
     const profile = found(store.getCounterpart(id));
-    if (profile.status === "archived") throw new RequestError(409, "Restore this counterpart first.");
+    if (profile.status === "archived") throw new RequestError(409, "Restore this counterpart first.", "counterpart-archived");
     return profile;
   }
 
@@ -315,7 +317,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
     if (profile.id === DEFAULT_COUNTERPART_ID) return;
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
-    if (!nativeSettings(profile, settings())) throw new RequestError(409, "Choose a native model for this counterpart.");
+    if (!nativeSettings(profile, settings())) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -346,7 +348,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         }
         case "approval.answer": {
           const approval = manager.answer(found(store.getApproval(event.approvalId)), event.decision);
-          if (!approval) throw new RequestError(409, "This approval is no longer pending.");
+          if (!approval) throw new RequestError(409, "This approval is no longer pending.", "approval-closed");
           return respond(response, 200, approval);
         }
         case "meeting.started":
@@ -393,7 +395,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema);
         if (input.workspace && input.workspace.root !== options.workspace?.root) {
-          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
         }
         const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
         if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
@@ -417,14 +419,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           const changes = await readJson(request, updateCounterpartSchema);
           const current = found(store.getCounterpart(id));
           if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== options.workspace?.root)) {
-            throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+            throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
           }
           if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
             throw new RequestError(409, "The default Dual must stay active.");
           }
           const updated = { ...current, ...changes, revision: changes.revision + 1 };
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
-            throw new RequestError(409, "Reload the counterpart before editing.");
+            throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");
           }
           if (id !== DEFAULT_COUNTERPART_ID) {
             const chats = new Set(store.listConversations(id).map((chat) => chat.id));

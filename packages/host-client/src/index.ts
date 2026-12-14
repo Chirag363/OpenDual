@@ -9,9 +9,11 @@ import type { z, ZodType } from "zod";
 
 export class HostError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code: string | undefined;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -91,7 +93,7 @@ export function hostClient(port: number, token: string, verifyError = "Could not
         const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method });
         if (status < 200 || status >= 300) {
           const error = errorSchema.safeParse(value);
-          throw new HostError(status, error.success ? error.data.error : "OpenDual host request failed.");
+          throw new HostError(status, error.success ? error.data.error : "OpenDual host request failed.", error.data?.code);
         }
         return schema.parse(value);
       } finally {

@@ -163,7 +163,10 @@ export const conversationsSchema = z.array(conversationSchema);
 export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
-export const errorSchema = z.object({ error: z.string() });
+/** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
+export const errorCodes = ["counterpart-archived", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
+export type ErrorCode = (typeof errorCodes)[number];
+export const errorSchema = z.object({ error: z.string(), code: z.string().max(64).optional() });
 export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKinds), baseUrl: settingsSchema.shape.baseUrl });
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
 export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });
