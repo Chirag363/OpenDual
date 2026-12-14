@@ -39,7 +39,8 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
   }));
   const [role, setRole] = useState(profile.role);
   // Codex cannot ask before it acts, so under a Codex default a counterpart names its own API model.
-  const codex = settings?.provider === "codex" && profile.id !== DEFAULT_COUNTERPART_ID;
+  const isDefault = profile.id === DEFAULT_COUNTERPART_ID;
+  const codex = settings?.provider === "codex" && !isDefault;
   const [model, setModel] = useState(() => profile.model.kind === "configured"
     ? { provider: profile.model.provider ?? "anthropic", modelId: profile.model.modelId } : { provider: "anthropic" as const, modelId: "" });
   const [busy, setBusy] = useState(false);
@@ -50,7 +51,7 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
     setBusy(true);
     setProblem("");
     try {
-      saved(await api.updateCounterpart(profile.id, {
+      saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color } : {
         revision: profile.revision, name: persona.name.trim(), role: role.trim(), style: persona.style.trim(),
         responsibilities: lines(persona.responsibilities), color: persona.color, traits: persona.traits,
         ...(codex && { model: { kind: "configured", provider: model.provider, modelId: model.modelId.trim() } }),
@@ -62,12 +63,13 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
     }
   }
 
-  return <Frame title={`Edit ${profile.name}`} dismiss={dismiss} wide footer={<>
+  return <Frame title={`Edit ${profile.name}`} dismiss={dismiss} wide={!isDefault} footer={<>
     {problem ? <p role="alert" className="inline-error">{problem}</p> : working && <p>Saving stops what {profile.name} is working on now.</p>}
     <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
     <button type="button" className="button button-green" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
   </>}>
-    <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} role={role.trim()} templateId={profile.templateId}>
+    <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} role={role.trim()} templateId={profile.templateId}
+      nameOnly={isDefault}>
       <label className="wizard-wide">Role<input value={role} maxLength={80} onChange={(event) => setRole(event.target.value)} /></label>
     </PersonaFields>
     {codex && <fieldset className="edit-model">

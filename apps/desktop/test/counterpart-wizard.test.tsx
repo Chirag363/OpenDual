@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import type { CounterpartProfile, CounterpartTemplate, Inbox, Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type CounterpartTemplate, type Inbox, type Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { CounterpartWizard, creationInput, type Draft } from "../src/renderer/counterpart-wizard.tsx";
 import { sampleReply } from "../src/renderer/persona.tsx";
@@ -93,4 +93,13 @@ it("lists waiting work before finished work in the Inbox, each under the counter
   expect(html).toMatch(/Max steps · (2 Jan|Jan 2)/);
   expect(html).toContain("Atlas");
   expect(renderToStaticMarkup(<InboxPanel inbox={{ active: [], recent: [] }} profiles={[]} open={() => {}} close={() => {}} />)).toContain("Nothing is waiting for you.");
+});
+
+it("offers only a name and colour for the default Dual, whose replies follow its own prompt", () => {
+  const dual = { ...profile, id: DEFAULT_COUNTERPART_ID, templateId: "personal", name: "Dual" };
+  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={dual} settings={settings} working={false}
+    dismiss={() => {}} saved={() => {}} reload={() => {}} />);
+  expect(html).toContain("Name and colour");
+  expect(html).not.toContain("type=\"range\"");
+  expect(html).not.toContain("How it should communicate");
 });

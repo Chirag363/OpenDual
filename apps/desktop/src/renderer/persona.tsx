@@ -39,24 +39,35 @@ export function sampleReply(templateId: string | undefined, { tone, detail, init
 export const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
 
 /** Name, colour, personality dials and instructions, with a sample reply written from them. */
-export function PersonaFields({ persona, set, role, templateId, children }: {
+export function PersonaFields({ persona, set, role, templateId, nameOnly, children }: {
   persona: Persona;
   set: (change: Partial<Persona>) => void;
   role: string | undefined;
   templateId: string | undefined;
+  /** Only the name and colour: the default Dual's replies follow its own prompt, not these fields. */
+  nameOnly?: boolean;
   /** More fields, after the name. */
   children?: ReactNode;
 }) {
   const name = persona.name.trim() || "This counterpart";
+  const nameAndColor = <>
+    <label>Name<input value={persona.name} maxLength={80} autoFocus onChange={(event) => set({ name: event.target.value })} /></label>
+    <div className="wizard-colors" role="radiogroup" aria-label="Signature colour">Signature colour
+      <div>{(Object.keys(palette) as Color[]).map((color) => <button type="button" role="radio" key={color} aria-checked={persona.color === color}
+        aria-label={color} className="swatch" style={{ "--cp": palette[color] } as CSSProperties} onClick={() => set({ color })} />)}</div>
+    </div>
+  </>;
+  if (nameOnly) {
+    return <fieldset>
+      <legend>Name and colour</legend>
+      <div className="settings-grid wizard-grid">{nameAndColor}</div>
+    </fieldset>;
+  }
   return <div className="wizard-persona">
     <fieldset>
       <legend>Give it a personality</legend>
       <div className="settings-grid wizard-grid">
-        <label>Name<input value={persona.name} maxLength={80} autoFocus onChange={(event) => set({ name: event.target.value })} /></label>
-        <div className="wizard-colors" role="radiogroup" aria-label="Signature colour">Signature colour
-          <div>{(Object.keys(palette) as Color[]).map((color) => <button type="button" role="radio" key={color} aria-checked={persona.color === color}
-            aria-label={color} className="swatch" style={{ "--cp": palette[color] } as CSSProperties} onClick={() => set({ color })} />)}</div>
-        </div>
+        {nameAndColor}
         {children}
       </div>
       {dials.map(({ key, title, left, right }) => <label className="wizard-dial" key={key}>
