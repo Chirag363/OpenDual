@@ -12,7 +12,8 @@ import { PhoneSection } from "./phone.tsx";
 import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-type Tab = "model" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
+export type SettingsTab = "model" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
+type Tab = SettingsTab;
 const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "model", label: "Model", icon: Cpu },
   { id: "memory", label: "Memory", icon: Brain },
@@ -52,7 +53,7 @@ const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () => void }) {
+export function SettingsDialog({ api, dismiss, initial = "model" }: { api: DesktopApi; dismiss: () => void; initial?: SettingsTab }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
   const [settings, setSettings] = useState<Settings>();
@@ -69,7 +70,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
   const [codex, setCodex] = useState<CodexStatus>();
   const [codexChecks, recheckCodex] = useState(0);
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
-  const [tab, setTab] = useState<Tab>("model");
+  const [tab, setTab] = useState<Tab>(initial);
   const saves = tab === "model" || tab === "approvals";
 
   useEffect(() => {

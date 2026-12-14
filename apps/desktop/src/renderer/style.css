@@ -570,3 +570,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .access-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
 .access-link svg { width: 13px; height: 13px; }
 @media (max-width: 920px) { .compose-keys { display: none; } }
+
+/* App states above the composer: the host is unreachable, or the counterpart needs a model. */
+.state-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-surface); color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.state-notice strong { color: var(--warn); font-weight: 600; }
+.state-notice .button { flex: none; }
+.edit-model { margin-top: 24px; }

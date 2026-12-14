@@ -71,10 +71,14 @@ it("says what archiving stops before it happens", () => {
 });
 
 it("edits from the saved profile and warns that saving stops current work", () => {
-  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} working dismiss={() => {}} saved={() => {}} />);
+  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={settings} working dismiss={() => {}} saved={() => {}} />);
   expect(html).toContain('value="Atlas"');
   expect(html).toContain('value="Senior Developer"');
   expect(html).toContain("Saving stops what Atlas is working on now.");
+  expect(html).not.toContain("Its model");
+  const codex = { ...settings, provider: "codex" } as Settings;
+  expect(renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={codex} working={false} dismiss={() => {}} saved={() => {}} />))
+    .toContain("Codex cannot ask before it acts");
 });
 
 it("lists waiting work before finished work in the Inbox, each under the counterpart that did it", () => {

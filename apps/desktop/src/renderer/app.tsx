@@ -10,7 +10,7 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { accessSummary, modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { Rail } from "./rail.tsx";
-import { SettingsDialog } from "./settings.tsx";
+import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
@@ -47,7 +47,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -303,11 +303,13 @@ export function App({ api }: { api: DesktopApi }) {
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
+  // Codex cannot ask before it acts, so a scoped counterpart under a Codex default needs its own model to run.
+  const needsModel = !isDefault && !archived && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
-        edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen(true)} />
+        edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 
       <main className="chat">
         <header className="chat-heading">
@@ -359,7 +361,7 @@ export function App({ api }: { api: DesktopApi }) {
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
-                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen(true)} />}
+                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}
                 </Reply>
               </section>;
             })}
@@ -369,6 +371,14 @@ export function App({ api }: { api: DesktopApi }) {
         <div className="compose-region">
           {problem && <div className="error-banner" role="alert"><span>{problem}</span>
             <button type="button" className="quiet-button" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Retry</button>
+          </div>}
+          {connection === "reconnecting" && <div className="state-notice" role="status">
+            <span><strong>Can't reach OpenDual on this computer.</strong> It is trying again. Your message is kept.</span>
+            <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
+          </div>}
+          {needsModel && me && <div className="state-notice" role="status">
+            <span><strong>{name} needs its own model.</strong> Codex can't ask before it acts, so {name} uses an API model instead.</span>
+            <button type="button" className="button button-line" onClick={() => setManaging({ kind: "edit", id: me.id })}>Choose a model</button>
           </div>}
           {tip && <div className="first-tip" role="note">
             <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
@@ -404,7 +414,7 @@ export function App({ api }: { api: DesktopApi }) {
                 <span className="compose-keys"> · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span></span>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
-                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
+                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess || needsModel}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
           </form>}
@@ -415,11 +425,11 @@ export function App({ api }: { api: DesktopApi }) {
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
-      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
+      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} />}
-      {settingsOpen && <SettingsDialog api={api} dismiss={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);
         retry((count) => count + 1); // picks up the new profile
