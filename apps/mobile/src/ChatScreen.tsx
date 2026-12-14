@@ -272,6 +272,7 @@ function ApprovalCard({ approval, decide }: { approval: Approval; decide: (appro
         <Text style={styles.tag}>{words(approval.actionClass)}</Text>
       </View>
       <Text style={styles.approvalTool}>{words(approval.tool)}</Text>
+      {approval.counterpart && <Text>{approval.counterpart.name}{approval.counterpart.workspace && ` · ${approval.counterpart.workspace}`}</Text>}
       <Text style={styles.code}>{approvalInput(approval.input)}</Text>
       {pending && (
         <View style={styles.approvalActions}>
