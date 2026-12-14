@@ -1,4 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { CounterpartProfile, MemoryChange, SavedFact } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -72,6 +73,9 @@ export interface DesktopApi {
   decide(id: string, decision: ApprovalDecision): Promise<Approval>;
   openLink(url: string): Promise<void>;
   workspace(): Promise<WorkspaceStatus>;
+  counterparts(): Promise<CounterpartProfile[]>;
+  facts(id: string): Promise<SavedFact[]>;
+  changeFact(id: string, change: MemoryChange): Promise<SavedFact[]>;
   setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<WorkspaceStatus>;
   openWorkspace(): Promise<void>;
   settings(): Promise<Settings>;
@@ -117,6 +121,9 @@ export const channels = {
   decide: "opendual:decide",
   openLink: "opendual:open-link",
   workspace: "opendual:workspace",
+  counterparts: "opendual:counterparts",
+  facts: "opendual:facts",
+  changeFact: "opendual:change-fact",
   setWorkspaceAccess: "opendual:set-workspace-access",
   openWorkspace: "opendual:open-workspace",
   settings: "opendual:settings",

@@ -3,6 +3,8 @@ import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smart
 import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
+import { MemorySection } from "./memory.tsx";
+import { Brain } from "lucide-react";
 import { words } from "./approval.tsx";
 import { McpSection } from "./mcp.tsx";
 import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
@@ -10,9 +12,10 @@ import { PhoneSection } from "./phone.tsx";
 import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-type Tab = "model" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
+type Tab = "model" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
 const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "model", label: "Model", icon: Cpu },
+  { id: "memory", label: "Memory", icon: Brain },
   { id: "approvals", label: "Approvals", icon: ShieldCheck },
   { id: "apps", label: "Apps", icon: Blocks },
   { id: "mcp", label: "MCP servers", icon: Plug },
@@ -206,6 +209,7 @@ export function SettingsDialog({ api, dismiss }: { api: DesktopApi; dismiss: () 
       </nav>
       <div className="settings-body">
         {tab === "appearance" && <AppearanceSection />}
+        {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
           <AppsSection api={api} />
           {settings && <fieldset disabled={busy}>

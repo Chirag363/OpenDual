@@ -1,5 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  counterpartProfilesSchema, memoryChangeSchema, savedFactsSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
@@ -76,6 +77,16 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async settings() {
       return (await supervisor.client()).request("/v1/settings", settingsSchema);
+    },
+    async counterparts() {
+      return (await supervisor.client()).request("/v1/counterparts", counterpartProfilesSchema);
+    },
+    async facts(id: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/memory`, savedFactsSchema);
+    },
+    async changeFact(id: unknown, change: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/memory`,
+        savedFactsSchema, memoryChangeSchema.parse(change), "PUT");
     },
     async workspace() {
       return (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema);
