@@ -538,3 +538,16 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .archived-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--text-2); font-size: 13px; }
 .archived-bar strong { color: var(--text); font-weight: 600; }
 .archived-bar .button { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+
+/* Counterpart rows: actions show on hover or keyboard focus; archived ones fold away. */
+.counterpart-row { position: relative; }
+.counterpart-row .counterpart-link { width: 100%; }
+.row-actions { position: absolute; inset-block: 0; right: 6px; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; }
+.counterpart-row:hover .row-actions, .counterpart-row:focus-within .row-actions { opacity: 1; pointer-events: auto; }
+.row-actions .icon-button { background: var(--raised); }
+.unread-dot { width: 7px; height: 7px; flex: none; align-self: center; border-radius: 50%; background: var(--accent-ink); }
+.archived-group { margin-top: 8px; }
+.archived-group summary { cursor: pointer; padding: 6px 10px; border-radius: 8px; color: var(--text-3); font-size: 12px; font-weight: 500; }
+.archived-group summary:hover { color: var(--text); }
+.archived-group summary span { margin-inline-start: 4px; }
+.archived-group .counterpart-link { min-height: 40px; width: 100%; opacity: .8; }

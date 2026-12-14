@@ -15,11 +15,17 @@ import { WorkSteps } from "./work-steps.tsx";
 import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
+const SEEN_KEY = "opendual.seen";
 /** ponytail: polls every few seconds for other counterparts' status; push it over the event stream if this gets busy. */
 const ACTIVITY_MS = 4_000;
 const errorMessage = (error: unknown) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : "Could not complete the request.";
+const savedSeen = (): Record<string, number> => {
+  try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}") as Record<string, number>; } catch { return {}; }
+};
+/** Work that finished before this window opened counts as seen until the owner has looked at a counterpart once. */
+const openedAt = Date.now();
 const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_COUNTERPART_ID; } catch { return DEFAULT_COUNTERPART_ID; } };
 
 export function App({ api }: { api: DesktopApi }) {
@@ -27,6 +33,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [who, setWho] = useState(savedWho);
   const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
   const activity = inbox.active;
+  const [seen, setSeen] = useState(savedSeen);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selection, select] = useState<string | null>();
   const selected = selection ?? null;
@@ -81,6 +88,14 @@ export function App({ api }: { api: DesktopApi }) {
   useEffect(() => {
     try { localStorage.setItem(WHO_KEY, who); } catch { /* the default Dual opens next time */ }
   }, [who]);
+  // The open counterpart's finished work is seen as it arrives.
+  useEffect(() => {
+    const latest = Math.max(openedAt, ...inbox.recent.filter((item) => item.counterpartId === who).map((item) => item.finishedAt));
+    setSeen((marks) => (marks[who] ?? 0) >= latest ? marks : { ...marks, [who]: latest });
+  }, [who, inbox.recent]);
+  useEffect(() => {
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* everything counts as seen next time */ }
+  }, [seen]);
   useEffect(() => {
     let current = true;
     const poll = () => void api.inbox().then((items) => { if (current) setInbox(items); }).catch(() => {});
@@ -283,8 +298,9 @@ export function App({ api }: { api: DesktopApi }) {
   const managed = profiles.find(({ id }) => id === managing?.id);
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
-      <Rail profiles={profiles} who={who} activity={activity} conversations={conversations} selected={selected} connection={connection}
-        switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)} settings={() => setSettingsOpen(true)} />
+      <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+        connection={connection} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
+        edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen(true)} />
 
       <main className="chat">
         <header className="chat-heading">
