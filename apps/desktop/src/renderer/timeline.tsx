@@ -6,7 +6,7 @@ import { describeEvent, words, type Thread } from "@opendual/conversation";
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 
-export function Timeline({ thread, close }: { thread: Thread; close: () => void }) {
+export function Timeline({ thread, close }: { thread: Thread; close?: () => void }) {
   const [selection, select] = useState<string | null>(null);
   const run = thread.runs.find(({ id }) => id === selection) ?? thread.runs.at(-1);
   const rows = thread.events.flatMap((event) => {
@@ -15,8 +15,8 @@ export function Timeline({ thread, close }: { thread: Thread; close: () => void 
     return row ? [{ ...row, seq: event.seq, at: event.at }] : [];
   });
   return (
-    <aside id="run-timeline" className="timeline" aria-label="Run timeline">
-      <header className="timeline-heading"><h2>Run timeline</h2><button type="button" className="icon-button" aria-label="Hide run timeline" onClick={close}><X aria-hidden="true" /></button></header>
+    <div className="timeline">
+      {close && <header className="timeline-heading"><h2>Run timeline</h2><button type="button" className="icon-button" aria-label="Hide run timeline" onClick={close}><X aria-hidden="true" /></button></header>}
       {run ? <>
         <label className="run-select"><span className="sr-only">Run</span>
           <select value={selection ?? ""} onChange={(event) => select(event.target.value || null)}>
@@ -32,7 +32,7 @@ export function Timeline({ thread, close }: { thread: Thread; close: () => void 
           </li>)}
         </ol>
       </> : <p className="timeline-empty">No runs yet</p>}
-    </aside>
+    </div>
   );
 }
 
