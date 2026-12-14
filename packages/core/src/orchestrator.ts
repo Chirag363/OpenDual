@@ -5,6 +5,7 @@ import type { Approval, ApprovalDecision, Lane, Meeting, OwnerRoutine, Run, RunO
 import type { HistoryRequest, RunResult } from "./loop.ts";
 import { handOffPolicy, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
+import type { Tool } from "./tools.ts";
 import type { EventSink, MessageParam, Provider } from "./types.ts";
 
 /** What the model and the owner read for a request the host could not finish. */
@@ -62,6 +63,7 @@ export interface Memory {
 
 /** What a runner gets for one run. */
 export interface RunnerContext {
+  scopedTools?: readonly Tool[];
   run: Run;
   settings: Settings;
   kind: ScheduledKind | undefined;
@@ -104,6 +106,16 @@ export function chooseRunner(settings: Pick<Settings, "provider">, run: Pick<Run
 }
 
 export interface OrchestratorOptions {
+  /** Resolve at dispatch so queued work sees the latest grants. */
+  resolveRun?: (run: Run, settings: Settings) => {
+    id: string;
+    name: string;
+    revision: number;
+    settings: Settings;
+    system?: string;
+    tools?: readonly Tool[];
+    workspace?: string;
+  };
   store: RunStore;
   clock: Clock;
   newId: () => string;
@@ -250,6 +262,23 @@ export class Orchestrator {
       return;
     }
     const run: Run = { ...queued, status: "running", startedAt: this.now() };
+    let scope;
+    let chosen: Settings;
+    try {
+      chosen = this.options.settings();
+      scope = this.options.resolveRun?.(run, chosen);
+      if (scope) {
+        chosen = scope.settings;
+        const runner = chooseRunner(chosen, run);
+        run.counterpart = {
+          id: scope.id, name: scope.name, revision: scope.revision,
+          provider: chosen.provider, model: runner === "realtime" ? chosen.fastModel ?? chosen.model : chosen.model, runner,
+        };
+      }
+    } catch {
+      this.finish(queued, "host_error", "The host could not complete this run.");
+      return;
+    }
     const started = this.store.transaction(() => {
       this.store.saveRun(run);
       return this.append(run, { type: "run.updated", run });
@@ -268,7 +297,7 @@ export class Orchestrator {
     };
     let system: string;
     try {
-      system = this.options.memory.system();
+      system = scope?.system ?? this.options.memory.system();
     } catch (error) {
       // A broken owner profile stops runs (it may hold instructions the owner relies on), with a message that says why.
       this.finish(run, "host_error", error instanceof Error ? error.message : "The system prompt could not be built.");
@@ -286,14 +315,7 @@ export class Orchestrator {
     // Work nobody asked for in this conversation (a hand-off, or an app event that carries someone else's text) asks
     // the owner before anything beyond a read, so it needs a runner that can ask.
     const unasked = run.origin.type === "hand_off" || run.origin.type === "connector";
-    let settings: Settings;
-    try {
-      const chosen = this.options.settings();
-      settings = unasked ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
-    } catch {
-      this.finish(run, "host_error", "The host could not complete this run.");
-      return;
-    }
+    const settings = unasked ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
     if (unasked && settings.provider === "codex") {
       this.finish(run, "provider_unavailable", run.origin.type === "hand_off"
         ? "Handed-off work needs an API model provider, because it must ask before acting; Codex cannot ask."
@@ -304,10 +326,10 @@ export class Orchestrator {
     try {
       const kind = scheduledKind(run.origin);
       result = await this.options.runners[chooseRunner(settings, run)]({
-        run, settings, kind, system, signal: controller.signal, onMessage,
+        run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
-        approve: (request) => this.ask(run, request, settings.policy.approvalTimeoutMs, controller),
+        approve: (request) => this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace),
         handOff: (task) => {
           if (controller.signal.aborted) return undefined;
           const request = this.store.listMessages(run.conversationId).find((stored) => stored.runId === run.id)?.message.content;
@@ -325,10 +347,14 @@ export class Orchestrator {
     else this.finish(run, result.outcome, result.error);
   }
 
-  private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController): Promise<boolean> {
+  private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController, workspace?: string): Promise<boolean> {
     if (request.signal.aborted) return Promise.resolve(false);
     const at = this.now();
     const approval: Approval = {
+      ...(run.counterpart && { counterpart: {
+        id: run.counterpart.id, name: run.counterpart.name,
+        workspace: ["read_file", "list_files", "write_file"].includes(request.tool) ? workspace : undefined,
+      } }),
       id: this.options.newId(), runId: run.id, conversationId: run.conversationId,
       tool: request.tool, actionClass: request.actionClass, input: request.input,
       status: "pending", createdAt: at, expiresAt: at + timeout, resolvedAt: null,

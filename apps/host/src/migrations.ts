@@ -7,6 +7,7 @@ import { searchMigration } from "./search-migration.ts";
 import { meetingMigration } from "./meeting-migration.ts";
 import { watchMigration } from "./watch-migration.ts";
 import { counterpartMigration } from "./counterpart-migration.ts";
+import { scopedMemoryMigration } from "./scoped-memory-migration.ts";
 
 export const migrations = [
   `
@@ -59,4 +60,5 @@ export const migrations = [
   meetingMigration,
   watchMigration,
   counterpartMigration,
+  scopedMemoryMigration,
 ] as const;

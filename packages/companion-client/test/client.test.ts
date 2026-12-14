@@ -81,7 +81,7 @@ it("pairs, sends, streams, approves and sees the run finish", async () => {
   expect(app.save).toHaveBeenCalledTimes(1);
   const state = await client.call({ op: "conversation", conversationId: conversation.id });
   expect(state.messages.map((message) => message.text)).toEqual(["Save a value.", "Saved the value."]);
-});
+}, 15_000); // a real host, companion and stream: about 1.5 s alone, near 5 s when the whole suite runs in parallel
 
 it("falls back to the next address when one cannot be reached", async () => {
   const app = await world();

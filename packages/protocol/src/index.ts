@@ -91,6 +91,10 @@ export const runOriginSchema = z.discriminatedUnion("type", [
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({
+  counterpart: z.object({
+    id: idSchema, revision: z.int().positive(), name: z.string(),
+    provider: z.string(), model: z.string(), runner: z.enum(["agent", "engine", "realtime", "scheduled"]),
+  }).optional(),
   id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
   lane: z.enum(lanes).default("normal"),
   // An origin this build does not know yet (or none, from an older host) reads as a message rather than failing the run.
@@ -99,6 +103,7 @@ export const runSchema = z.object({
   outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
 });
 export const approvalSchema = z.object({
+  counterpart: z.object({ id: idSchema, name: z.string(), workspace: z.string().optional() }).optional(),
   id: idSchema, runId: idSchema, conversationId: idSchema,
   tool: z.string(), actionClass: actionClassSchema, input: z.unknown(),
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled"]),

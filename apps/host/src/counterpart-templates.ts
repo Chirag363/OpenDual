@@ -16,7 +16,7 @@ export const counterpartTemplates = [
     responsibilities: ["Review code", "Identify missing tests", "Explain design decisions"],
     suggestedTools: ["list_files", "read_file", "write_file"], suggestedApps: ["GitHub"],
     suggestedRoutines: ["Prepare a weekly engineering summary"],
-    firstTask: "Review the diff I provide and suggest tests for the changed behavior.",
+    firstTask: "List the project files, review the code that matters most, and save your findings and missing tests to REVIEW.md.",
   },
   {
     id: "custom", version: 1, role: "Custom", style: "Follow the owner's communication preferences.",

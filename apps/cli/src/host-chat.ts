@@ -60,6 +60,10 @@ async function watchRun(client: ReturnType<typeof hostClient>, terminal: Termina
             const path = `/v1/approvals/${approval.id}`;
             const current = await client.request(path, approvalSchema);
             if (current.status !== "pending" || controller.signal.aborted) return;
+            if (current.counterpart) {
+              const { name, workspace } = current.counterpart;
+              stdout.write(`\n  ${name}${workspace ? " · " + JSON.stringify(workspace) : ""}`);
+            }
             const answer = await terminal.ask(`\n  allow ${current.tool} (${current.actionClass}) ${JSON.stringify(current.input)}? [y/N] `, {
               signal: controller.signal, fresh: true,
             });

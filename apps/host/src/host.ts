@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
+import { nativeSettings, type FileWorkspace } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +17,7 @@ import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
-  settingsSchema, workspaceAccessSchema,
+  settingsSchema, workspaceAccessSchema, memoryChangeSchema,
   type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
@@ -163,14 +164,18 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const ledger = store.schedule;
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
     const codex = { ...options.codex, workspace: options.codex?.workspace ?? loaded?.workspace };
-    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, codex }, token, store, release);
+    const workspace = loaded && {
+      root: realpathSync(loaded.workspace),
+      tools: loaded.tools.filter((tool) => ["read_file", "list_files", "write_file"].includes(tool.name)),
+    };
+    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, codex, workspace }, token, store, release);
   } catch (error) {
     await release();
     throw error;
   }
 }
 
-async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; workspace?: FileWorkspace }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -187,6 +192,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   let codexFound = options.codex?.command;
   const codexCommand = async () => (codexFound ??= await findCodex());
   const manager = runManager({
+    workspace: options.workspace,
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir), tools: options.tools,
     embedder: () => embedderFor(store.getSettings()),
@@ -304,13 +310,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     return profile;
   }
 
-  // Until scoped runners are wired in, never give a new profile the default Dual's tools or memory.
-  function requireRunnable(conversationId: string): void {
+  function requireRunnable(conversationId: string, typed: boolean): void {
     const conversation = found(store.getConversation(conversationId));
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
-    if (profile.id !== DEFAULT_COUNTERPART_ID) {
-      throw new RequestError(409, "Scoped counterpart execution is not available yet.");
-    }
+    if (profile.id === DEFAULT_COUNTERPART_ID) return;
+    if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
+    if (!nativeSettings(profile, settings())) throw new RequestError(409, "Choose a native model for this counterpart.");
   }
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -329,7 +334,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       switch (event.type) {
         case "owner.message":
         case "owner.speech": {
-          requireRunnable(event.conversationId);
+          requireRunnable(event.conversationId, event.type === "owner.message");
           const origin = { type: event.type === "owner.speech" ? "speech" : "message", presence: presence.kind } as const;
           const run = manager.submit({ conversationId: event.conversationId, text: event.text, origin });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
@@ -354,7 +359,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (url.pathname === "/v1/workspace" && (request.method === "GET" || request.method === "PUT")) {
       const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
       const current = settings();
-      const path = options.codex?.workspace ?? null;
+      const path = options.workspace?.root ?? options.codex?.workspace ?? null;
       if (update && (current.provider !== "codex" || (update.codexSandbox === "workspace-write" && !path))) {
         throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
       }
@@ -364,6 +369,22 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
+    if (collection === "activity" && id === undefined && method === "GET") {
+      // ponytail: scans unfinished runs on each poll; fine while runs are few, push over the event stream if not.
+      const items = new Map<string, { counterpartId: string; conversationId: string; title: string; state: "waiting" | "working" }>();
+      for (const run of store.unfinishedRuns()) {
+        const conversation = store.getConversation(run.conversationId);
+        if (!conversation) continue;
+        const waiting = store.pendingApprovals(run.id).length > 0;
+        const existing = items.get(conversation.id);
+        if (existing?.state === "waiting") continue;
+        items.set(conversation.id, {
+          counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id,
+          title: conversation.title, state: waiting ? "waiting" : "working",
+        });
+      }
+      return respond(response, 200, [...items.values()]);
+    }
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);
     }
@@ -371,6 +392,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema);
+        if (input.workspace && input.workspace.root !== options.workspace?.root) {
+          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+        }
         const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
         if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
         const profile = counterpartProfileSchema.parse({
@@ -392,6 +416,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         if (method === "PUT") {
           const changes = await readJson(request, updateCounterpartSchema);
           const current = found(store.getCounterpart(id));
+          if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== options.workspace?.root)) {
+            throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.");
+          }
           if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
             throw new RequestError(409, "The default Dual must stay active.");
           }
@@ -399,8 +426,26 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "Reload the counterpart before editing.");
           }
+          if (id !== DEFAULT_COUNTERPART_ID) {
+            const chats = new Set(store.listConversations(id).map((chat) => chat.id));
+            for (const run of store.unfinishedRuns()) {
+              if (chats.has(run.conversationId) && (updated.status === "archived" || run.status === "running")) {
+                manager.stop(run);
+              }
+            }
+          }
           return respond(response, 200, updated);
         }
+      }
+    }
+    if (collection === "counterparts" && action === "memory" && id && idSchema.safeParse(id).success) {
+      found(store.getCounterpart(id));
+      if (method === "GET") return respond(response, 200, store.memory.facts(id));
+      if (method === "PUT") {
+        const change = await readJson(request, memoryChangeSchema);
+        if (change.action === "share") activeCounterpart(change.recipient);
+        if (!store.memory.change(id, change)) throw new RequestError(404, "No matching owned fact.");
+        return respond(response, 200, store.memory.facts(id));
       }
     }
     if (collection === "conversations" && id === undefined) {
@@ -433,7 +478,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "commitments" && method === "GET") return respond(response, 200, store.schedule.commitments(id));
       if (action === "routines" && method === "GET") return respond(response, 200, store.schedule.list(id));
       if (action === "routines" && method === "POST") {
-        requireRunnable(id);
+        requireRunnable(id, false);
         const input = await readJson(request, createRoutineSchema);
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
@@ -471,7 +516,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (method === "GET") return respond(response, 200, settings());
       if (method === "PUT") {
         const updated = await readJson(request, settingsSchema);
+        const previous = settings();
         store.saveSettings(updated);
+        if (!isDeepStrictEqual(previous.policy, updated.policy)) {
+          for (const run of store.unfinishedRuns()) {
+            if (run.counterpart && run.counterpart.id !== DEFAULT_COUNTERPART_ID) manager.stop(run);
+          }
+        }
         indexer.kick();
         void watches.check();
         return respond(response, 200, updated);

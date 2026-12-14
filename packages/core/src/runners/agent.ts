@@ -26,8 +26,9 @@ export function agentRunner(options: AgentRunnerOptions): Runner {
       runId: context.run.id,
       provider, breaker, policy: context.settings.policy, system: context.system,
       // Reminder text and follow-ups are model-written: reminders only deliver text, follow-ups only draft.
-      tools: context.kind === "follow_up" ? options.followUpTools : context.kind === "reminder" ? [] : options.tools,
-      history: (request) => options.memory.history(context.run.id, provider, request), signal: context.signal,
+      tools: context.kind === "follow_up" ? options.followUpTools : context.kind === "reminder" ? [] : context.scopedTools ?? options.tools,
+      history: (request) => options.memory.history(context.run.id, provider, request),
+      signal: context.signal,
       redactProviderError: options.redactProviderError,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent, approver: context.approve,
     });

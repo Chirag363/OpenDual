@@ -8,14 +8,20 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: DesktopApi = {
-  list: () => ipcRenderer.invoke(channels.list),
-  create: (title) => ipcRenderer.invoke(channels.create, title),
+  list: (counterpartId) => ipcRenderer.invoke(channels.list, counterpartId),
+  activity: () => ipcRenderer.invoke(channels.activity),
+  create: (title, counterpartId) => ipcRenderer.invoke(channels.create, title, counterpartId),
   conversation: (id) => ipcRenderer.invoke(channels.conversation, id),
   send: (id, text) => ipcRenderer.invoke(channels.send, id, text),
   stop: (id) => ipcRenderer.invoke(channels.stop, id),
   decide: (id, decision) => ipcRenderer.invoke(channels.decide, id, decision),
   openLink: (url) => ipcRenderer.invoke(channels.openLink, url),
   workspace: () => ipcRenderer.invoke(channels.workspace),
+  counterparts: () => ipcRenderer.invoke(channels.counterparts),
+  templates: () => ipcRenderer.invoke(channels.templates),
+  createCounterpart: (input) => ipcRenderer.invoke(channels.createCounterpart, input),
+  facts: (id) => ipcRenderer.invoke(channels.facts, id),
+  changeFact: (id, change) => ipcRenderer.invoke(channels.changeFact, id, change),
   setWorkspaceAccess: (mode) => ipcRenderer.invoke(channels.setWorkspaceAccess, mode),
   openWorkspace: () => ipcRenderer.invoke(channels.openWorkspace),
   settings: () => ipcRenderer.invoke(channels.settings),
