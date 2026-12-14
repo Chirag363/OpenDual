@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FolderOpen, PanelRight, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
@@ -8,7 +8,7 @@ import { Avatar, colorOf, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
-import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { accessSummary, modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
@@ -17,6 +17,7 @@ import { automatedRequest, emptyThread, mergeConversations, mergeThread, receive
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
+const STEPS_KEY = "opendual.steps";
 /** ponytail: polls every few seconds for other counterparts' status; push it over the event stream if this gets busy. */
 const ACTIVITY_MS = 4_000;
 const errorMessage = (error: unknown) => error instanceof Error
@@ -35,6 +36,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
   const activity = inbox.active;
   const [seen, setSeen] = useState(savedSeen);
+  const [showSteps, setShowSteps] = useState(() => { try { return localStorage.getItem(STEPS_KEY) !== "hidden"; } catch { return true; } });
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selection, select] = useState<string | null>();
   const selected = selection ?? null;
@@ -97,6 +99,9 @@ export function App({ api }: { api: DesktopApi }) {
   useEffect(() => {
     try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* everything counts as seen next time */ }
   }, [seen]);
+  useEffect(() => {
+    try { localStorage.setItem(STEPS_KEY, showSteps ? "shown" : "hidden"); } catch { /* shown again next time */ }
+  }, [showSteps]);
   useEffect(() => {
     let current = true;
     const poll = () => void api.inbox().then((items) => { if (current) setInbox(items); }).catch(() => {});
@@ -297,6 +302,7 @@ export function App({ api }: { api: DesktopApi }) {
   const isDefault = who === DEFAULT_COUNTERPART_ID;
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
+  const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
@@ -313,6 +319,7 @@ export function App({ api }: { api: DesktopApi }) {
           <div className="chat-chips">
             <span className="chip mono" title="Model">{modelOf(me, settings)}</span>
             {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
+            <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
             <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel === "profile"}
               aria-controls={panel === "profile" ? "profile-panel" : undefined} onClick={() => setPanel((open) => open === "profile" ? null : "profile")}>
               <PanelRight aria-hidden="true" />
@@ -346,7 +353,7 @@ export function App({ api }: { api: DesktopApi }) {
                   return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} />;
                 })}
                 <Reply profile={me} name={name}>
-                  <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />
+                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
                   {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} />)}
@@ -391,7 +398,10 @@ export function App({ api }: { api: DesktopApi }) {
                 }
               }} />
             <div className="composer-toolbar">
-              <span id="compose-hint" className="compose-hint">{name} asks before it writes · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span>
+              <span id="compose-hint" className="compose-hint">
+                <button type="button" className="access-link" title={`What ${name} may do`} onClick={() => openPanel("profile")}>
+                  <ShieldCheck aria-hidden="true" />{accessSummary(me, workspace?.path ?? null)}</button>
+                <span className="compose-keys"> · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span></span>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
                 <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
@@ -421,6 +431,23 @@ export function App({ api }: { api: DesktopApi }) {
       }} />}
     </div>
   );
+}
+
+/** Chat display choices and the way to the run history. */
+function ActivityMenu({ showSteps, toggleSteps, history }: { showSteps: boolean; toggleSteps: () => void; history: () => void }) {
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (open) menu.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus(); }, [open]);
+  const pick = (action: () => void) => () => { action(); setOpen(false); };
+  return <div className="menu-wrap" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+    onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+    <button type="button" className="icon-button" aria-label="Chat activity" title="Chat activity" aria-haspopup="menu" aria-expanded={open}
+      onClick={() => setOpen((shown) => !shown)}><ListChecks aria-hidden="true" /></button>
+    {open && <div className="menu" role="menu" ref={menu} aria-label="Chat activity">
+      <button type="button" role="menuitemcheckbox" aria-checked={showSteps} onClick={pick(toggleSteps)}>Show work steps in replies</button>
+      <button type="button" role="menuitem" onClick={pick(history)}>Open run history</button>
+    </div>}
+  </div>;
 }
 
 function UserMessage({ text }: { text: string }) {

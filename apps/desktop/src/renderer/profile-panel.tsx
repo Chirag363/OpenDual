@@ -20,6 +20,13 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return settings?.provider === "codex" ? "Codex" : settings?.model ?? "Default model";
 }
 
+/** What a counterpart may do, in a few plain words, for the composer. */
+export function accessSummary(profile: CounterpartProfile | undefined, folder: string | null): string {
+  if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Asks before it writes";
+  const access = profile.workspace?.root === folder ? profile.workspace?.access : undefined;
+  return access === "write" ? "Reads your project · asks before writing" : access === "read" ? "Reads your project · cannot write" : "No file access";
+}
+
 export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed }: {
   api: DesktopApi;
   profile: CounterpartProfile | undefined;

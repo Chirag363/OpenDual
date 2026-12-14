@@ -558,3 +558,15 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .inbox-row > span { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 13px; line-height: 1.35; }
 .inbox-row > span > span { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row em { font-style: normal; font-size: 11px; color: var(--text-2); white-space: nowrap; flex: none; }
+
+/* Chat activity menu and the composer's access link. */
+.menu-wrap { position: relative; }
+.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-float); }
+.menu button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 6px; font-size: 13px; text-align: left; color: var(--text); }
+.menu button:hover, .menu button:focus-visible { background: var(--raised); }
+.menu [role="menuitemcheckbox"]::before { content: ""; width: 14px; height: 14px; flex: none; border: 1px solid var(--line-strong); border-radius: 4px; }
+.menu [role="menuitemcheckbox"][aria-checked="true"]::before { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--surface); }
+.access-link { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); border-radius: 4px; }
+.access-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
+.access-link svg { width: 13px; height: 13px; }
+@media (max-width: 920px) { .compose-keys { display: none; } }
