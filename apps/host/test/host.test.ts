@@ -10,7 +10,7 @@ import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
+  activitySchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -243,6 +243,28 @@ it("grants the configured workspace when a counterpart is created, and refuses a
   expect(profile).toMatchObject({ revision: 1, workspace: { root, access: "write" } });
   // A retry after a lost response gets the same profile back.
   expect(await app.json("/v1/counterparts", counterpartProfileSchema, "POST", create(id, root))).toEqual(profile);
+});
+
+it("puts a counterpart's personality in its prompt and reports it waiting until the owner answers", async () => {
+  const provider = scriptedProvider([call({ name: "remember", input: { fact: "Prefers small diffs" } }), say("Saved")]);
+  const app = await fixture({ provider });
+  const id = randomUUID();
+  const profile = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Atlas", color: "sky",
+    traits: { tone: 90, detail: 10, initiative: 50 }, model: { kind: "configured", modelId: "review-model" },
+  });
+  expect(profile).toMatchObject({ color: "sky", traits: { tone: 90, detail: 10, initiative: 50 } });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Review", counterpartId: id });
+  const stream = app.stream(chat.id);
+  const run = await app.send(chat.id, "Remember this");
+  const asked = await stream.until((item) => item.runId === run.id && item.data.type === "approval.updated");
+  expect(provider.requests[0]?.system).toContain("Be direct. Lead with the problem.");
+  expect(provider.requests[0]?.system).toContain("Keep answers short.");
+  expect(await app.json("/v1/activity", activitySchema)).toEqual([{ counterpartId: id, conversationId: chat.id, title: "Review", state: "waiting" }]);
+  if (asked.data.type !== "approval.updated") throw new Error("Expected approval");
+  await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: asked.data.approval.id, decision: "approve" }));
+  await stream.until(finished(run.id));
+  expect(await app.json("/v1/activity", activitySchema)).toEqual([]);
 });
 
 function testTool(run = vi.fn(() => "Saved.")) {

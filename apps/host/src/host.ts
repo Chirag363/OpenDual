@@ -369,6 +369,22 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
+    if (collection === "activity" && id === undefined && method === "GET") {
+      // ponytail: scans unfinished runs on each poll; fine while runs are few, push over the event stream if not.
+      const items = new Map<string, { counterpartId: string; conversationId: string; title: string; state: "waiting" | "working" }>();
+      for (const run of store.unfinishedRuns()) {
+        const conversation = store.getConversation(run.conversationId);
+        if (!conversation) continue;
+        const waiting = store.pendingApprovals(run.id).length > 0;
+        const existing = items.get(conversation.id);
+        if (existing?.state === "waiting") continue;
+        items.set(conversation.id, {
+          counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id,
+          title: conversation.title, state: waiting ? "waiting" : "working",
+        });
+      }
+      return respond(response, 200, [...items.values()]);
+    }
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);
     }
