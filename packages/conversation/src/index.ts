@@ -1,6 +1,6 @@
 // What a client knows about one conversation: a snapshot from the host, merged with the live event stream.
 // Shared by the desktop and the phone app, so both show runs, approvals and streamed text the same way.
-import type { Approval, Conversation, Run, RunOrigin, StreamEvent } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, type RunOrigin, type StreamEvent } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 
 export interface Thread extends ConversationState {
@@ -34,6 +34,12 @@ export function emptyThread(id: string | null): Thread {
 export function mergeConversations(existing: Conversation[], incoming: Conversation[]): Conversation[] {
   const byId = new Map([...existing, ...incoming].map((item) => [item.id, item]));
   return [...byId.values()].sort((left, right) => right.createdAt - left.createdAt);
+}
+
+/** One counterpart's chats. A list that arrives late, after the owner switched counterparts, cannot leak into another's. */
+export function chatsFor(counterpartId: string, existing: Conversation[], incoming: Conversation[]): Conversation[] {
+  const mine = (item: Conversation) => (item.counterpartId ?? DEFAULT_COUNTERPART_ID) === counterpartId;
+  return mergeConversations(existing.filter(mine), incoming.filter(mine));
 }
 
 const rank = { queued: 0, running: 1, finished: 2 } as const;

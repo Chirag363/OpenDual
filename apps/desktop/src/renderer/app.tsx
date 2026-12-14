@@ -13,7 +13,7 @@ import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
-import { automatedRequest, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
@@ -114,7 +114,7 @@ export function App({ api }: { api: DesktopApi }) {
     setConnection("connecting");
     void api.list(who).then((items) => {
       if (!current) return;
-      setConversations((existing) => mergeConversations(existing.filter((item) => item.counterpartId === who), items));
+      setConversations((existing) => chatsFor(who, existing, items));
       select((id) => id === undefined ? items[0]?.id ?? null : id);
       setConnection("live");
     }).catch((error: unknown) => {
