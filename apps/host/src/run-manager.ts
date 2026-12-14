@@ -26,6 +26,8 @@ interface RunManagerOptions {
   provider: (settings: Settings) => Provider;
   redactProviderError?: (message: string) => string;
   system: () => string;
+  /** Adds what every counterpart may know about the owner to a scoped counterpart's own prompt. */
+  ownerContext?: (system: string) => string;
   tools: readonly Tool[];
   publish: (event: StreamEvent) => void;
   /** Embeddings for searching memory by meaning, when the owner chose a server for them. */
@@ -50,7 +52,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       if (scope.tools && (run.origin.type !== "message" || run.lane !== "normal")) {
         throw new Error("Scoped profiles support typed requests only.");
       }
-      return scope;
+      return scope.system && options.ownerContext ? { ...scope, system: options.ownerContext(scope.system) } : scope;
     },
     store, clock, newId: randomUUID, memory, settings: options.settings, publish: options.publish,
     runners: {

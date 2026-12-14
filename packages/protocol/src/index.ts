@@ -176,6 +176,8 @@ export const inboxSchema = z.object({
   })),
 });
 export type Inbox = z.infer<typeof inboxSchema>;
+/** Notes about the owner shared with every counterpart (the host's owner.md). */
+export const ownerProfileSchema = z.strictObject({ text: z.string().max(32 * 1024) });
 export const errorSchema = z.object({ error: z.string(), code: z.string().max(64).optional() });
 export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKinds), baseUrl: settingsSchema.shape.baseUrl });
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */

@@ -180,6 +180,24 @@ it("archiving stops queued work, cancels a waiting approval and keeps the chat r
   ]);
 });
 
+it("saves the owner's notes and shares them, not the default Dual's prompt, with every counterpart", async () => {
+  const provider = scriptedProvider([say("Hi")]);
+  const app = await fixture({ provider, system: "Personal secret" });
+  const notes = z.object({ text: z.string() });
+  expect(await app.json("/v1/owner-profile", notes)).toEqual({ text: "" });
+  expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units.\n" })).toEqual({ text: "Prefers metric units." });
+  expect((await app.raw("/v1/owner-profile", "PUT", { text: "é".repeat(20_000) })).status).toBe(400);
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const run = await app.send(chat.id, "Hello");
+  await app.stream(chat.id).until(finished(run.id));
+  expect(provider.requests[0]?.system).toMatch(/^You are Dev[\s\S]*# Owner profile\nPrefers metric units\.$/);
+  expect(provider.requests[0]?.system).not.toContain("Personal secret");
+});
+
 it("requires an explicit native model for scoped work under a Codex default", async () => {
   const provider = scriptedProvider([say("Hello")]);
   const app = await fixture({ provider });

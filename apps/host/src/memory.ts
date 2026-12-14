@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { untilAborted } from "@opendual/core/guards";
@@ -446,8 +447,27 @@ export function withOwner(system: string, owner: Settings["owner"]): string {
   return owner ? `${system}\n\nThe owner is ${owner.name}. Their time zone is ${owner.timeZone}.` : system;
 }
 
-/** Read only the owner's regular profile file, including when an editor replaces it while the host runs. */
 export function withOwnerProfile(system: string, dataDir: string): string {
+  const profile = readOwnerProfile(dataDir);
+  return profile ? `${system}\n\n# Owner profile\n${profile}` : system;
+}
+
+/** Replaces the owner's profile in one step, so a run never reads half of it. */
+export function saveOwnerProfile(dataDir: string, text: string): void {
+  if (Buffer.byteLength(text) > PROFILE_BYTES) throw new Error("The owner profile must be at most 32 KiB.");
+  const path = join(dataDir, "owner.md");
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, text, { mode: 0o600, flag: "wx" });
+  try {
+    renameSync(temporary, path);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
+/** Read only the owner's regular profile file, including when an editor replaces it while the host runs. */
+export function readOwnerProfile(dataDir: string): string {
   const path = join(dataDir, "owner.md");
   try {
     const before = lstatSync(path);
@@ -460,13 +480,12 @@ export function withOwnerProfile(system: string, dataDir: string): string {
       const data = Buffer.alloc(PROFILE_BYTES + 1);
       const size = readSync(file, data);
       if (size > PROFILE_BYTES) throw new Error();
-      const profile = data.toString("utf8", 0, size).replace(/^\uFEFF/, "").trim();
-      return profile ? `${system}\n\n# Owner profile\n${profile}` : system;
+      return data.toString("utf8", 0, size).replace(/^\uFEFF/, "").trim();
     } finally {
       closeSync(file);
     }
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return system;
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return "";
     throw new Error("The owner profile must be a regular file of at most 32 KiB.");
   }
 }

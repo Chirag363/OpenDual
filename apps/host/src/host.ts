@@ -17,7 +17,7 @@ import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
-  settingsSchema, workspaceAccessSchema, memoryChangeSchema,
+  settingsSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
@@ -25,7 +25,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { DEMO_SYSTEM, demoTools } from "./demo.ts";
-import { memoryIndexer, memoryTools, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
+import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -198,7 +198,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const manager = runManager({
     workspace: options.workspace,
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
-    store, settings, system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir), tools: options.tools,
+    store, settings, tools: options.tools,
+    // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
+    ownerContext: (system) => withOwnerProfile(withOwner(system, settings().owner), options.dataDir),
+    system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -395,6 +398,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         title: conversation.title, outcome: run.outcome, finishedAt: run.finishedAt ?? run.createdAt,
       }));
       return respond(response, 200, { active: activity(), recent });
+    }
+    if (collection === "owner-profile" && id === undefined) {
+      if (method === "GET") return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
+      if (method === "PUT") {
+        const { text } = await readJson(request, ownerProfileSchema);
+        if (Buffer.byteLength(text) > 32 * 1024) throw new RequestError(400, "Keep this under 32 KB.");
+        saveOwnerProfile(options.dataDir, text);
+        return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
+      }
     }
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);
