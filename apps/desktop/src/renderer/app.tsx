@@ -208,7 +208,7 @@ export function App({ api }: { api: DesktopApi }) {
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || changingAccess || !draft.trim()) return;
+    if (sending || changingAccess || needsModel || !draft.trim()) return;
     setProblem("");
     setSending(true);
     try {
