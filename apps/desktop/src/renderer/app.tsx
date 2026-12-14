@@ -5,6 +5,7 @@ import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { ApprovalCard, words } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, colorOf, startersFor } from "./identity.tsx";
+import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
@@ -40,7 +41,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [thread, setThread] = useState(() => emptyThread(null));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
-  const [panel, setPanel] = useState(() => window.innerWidth >= 1100);
+  const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
@@ -288,7 +289,7 @@ export function App({ api }: { api: DesktopApi }) {
       setWho(DEFAULT_COUNTERPART_ID);
       select(null);
       setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: draft }));
-      setPanel(true);
+      setPanel("profile");
       setTip(saved.provider);
     }} />;
   }
@@ -299,7 +300,7 @@ export function App({ api }: { api: DesktopApi }) {
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
-        connection={connection} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
+        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen(true)} />
 
       <main className="chat">
@@ -312,8 +313,8 @@ export function App({ api }: { api: DesktopApi }) {
           <div className="chat-chips">
             <span className="chip mono" title="Model">{modelOf(me, settings)}</span>
             {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
-            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel}
-              aria-controls={panel ? "profile-panel" : undefined} onClick={() => setPanel((open) => !open)}>
+            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel === "profile"}
+              aria-controls={panel === "profile" ? "profile-panel" : undefined} onClick={() => setPanel((open) => open === "profile" ? null : "profile")}>
               <PanelRight aria-hidden="true" />
             </button>
           </div>
@@ -400,8 +401,9 @@ export function App({ api }: { api: DesktopApi }) {
         </div>
       </main>
 
-      {panel && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
-        folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(false)} changed={changed}
+      {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
+      {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
+        folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} />}

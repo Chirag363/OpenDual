@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { X } from "lucide-react";
+import type { CounterpartProfile, Inbox } from "@opendual/protocol";
+import { words } from "./approval.tsx";
+import { Avatar } from "./identity.tsx";
+
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const when = (at: number) => new Date(at).toDateString() === new Date().toDateString() ? time.format(at) : day.format(at);
+const outcomeText = (outcome: string | null) => outcome === "done" ? "Done" : outcome === "stopped" ? "Stopped by you" : words(outcome ?? "Finished");
+
+/** One place for what needs the owner and what finished, across every counterpart. */
+export function InboxPanel({ inbox, profiles, open, close }: {
+  inbox: Inbox;
+  profiles: CounterpartProfile[];
+  open: (counterpartId: string, conversationId: string) => void;
+  close: () => void;
+}) {
+  const [who, setWho] = useState("");
+  const mine = <T extends { counterpartId: string }>(items: T[]) => who ? items.filter((item) => item.counterpartId === who) : items;
+  const waiting = mine(inbox.active.filter((item) => item.state === "waiting"));
+  const working = mine(inbox.active.filter((item) => item.state === "working"));
+  const recent = mine(inbox.recent);
+  const profileOf = (id: string) => profiles.find((profile) => profile.id === id);
+  const row = (key: string, { counterpartId, conversationId, title }: { counterpartId: string; conversationId: string; title: string }, note: string, tone?: string) => {
+    const profile = profileOf(counterpartId);
+    return <button type="button" key={key} className="inbox-row" onClick={() => open(counterpartId, conversationId)}>
+      <Avatar profile={profile} size={28} />
+      <span><strong>{profile?.name ?? "OpenDual"}</strong><span title={title}>{title}</span></span>
+      <em className={tone}>{note}</em>
+    </button>;
+  };
+
+  return (
+    <aside id="inbox-panel" className="profile-panel" aria-label="Inbox">
+      <header className="panel-tabs">
+        <h2 className="panel-title">Inbox</h2>
+        <select aria-label="Show work from" value={who} onChange={(event) => setWho(event.target.value)}>
+          <option value="">Everyone</option>
+          {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+        </select>
+        <button type="button" className="icon-button" aria-label="Close inbox" onClick={close}><X aria-hidden="true" /></button>
+      </header>
+      <div className="panel-body">
+        <section aria-labelledby="inbox-waiting">
+          <h3 id="inbox-waiting">Waiting for you</h3>
+          {waiting.map((item) => row(item.conversationId, item, "Needs your approval", "status-waiting"))}
+          {!waiting.length && <p className="panel-note">Nothing is waiting for you.</p>}
+        </section>
+        {working.length > 0 && <section aria-labelledby="inbox-working">
+          <h3 id="inbox-working">In progress</h3>
+          {working.map((item) => row(item.conversationId, item, "Working", "status-working"))}
+        </section>}
+        <section aria-labelledby="inbox-recent">
+          <h3 id="inbox-recent">Recent work</h3>
+          {recent.map((item) => row(item.runId, item, `${outcomeText(item.outcome)} · ${when(item.finishedAt)}`,
+            item.outcome === "done" || item.outcome === "stopped" ? undefined : "status-waiting"))}
+          {!recent.length && <p className="panel-note">Finished work shows here, newest first.</p>}
+        </section>
+      </div>
+    </aside>
+  );
+}

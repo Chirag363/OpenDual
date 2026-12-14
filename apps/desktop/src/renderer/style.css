@@ -420,15 +420,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .presence-waiting { background: var(--warn-dot); }
 .presence-working { background: var(--live); }
 .dot-quiet { background: var(--text-3); }
-.needs-you { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; }
-.needs-you-on { border-color: var(--warn-line); background: var(--warn-surface); }
-.needs-you h2 { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
 .needs-count { margin-left: auto; font: 500 11px var(--font-mono); color: var(--text-3); }
-.needs-you-on .needs-count { color: var(--warn); }
-.needs-you button { display: flex; flex-direction: column; align-items: flex-start; padding: 6px 8px; margin: 0 -4px; border-radius: 8px; text-align: left; font-size: 12px; color: var(--text-2); min-width: 0; }
-.needs-you button:hover { background: var(--raised); color: var(--text); }
-.needs-you button strong { font-weight: 600; color: var(--text); }
-.needs-you button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .sidebar-label-row { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
 .small-icon { width: 26px; height: 26px; }
 .counterpart-list { display: flex; flex-direction: column; gap: 2px; }
@@ -551,3 +543,18 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .archived-group summary:hover { color: var(--text); }
 .archived-group summary span { margin-inline-start: 4px; }
 .archived-group .counterpart-link { min-height: 40px; width: 100%; opacity: .8; }
+
+/* Inbox: a sidebar entry and a right panel listing what waits on the owner and what finished. */
+.inbox-link { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--text); }
+.inbox-link:hover, .inbox-link[aria-pressed="true"] { background: var(--raised); }
+.inbox-link svg { color: var(--text-3); }
+.inbox-link .needs-count { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.inbox-link-on { border-color: var(--warn-line); background: var(--warn-surface); }
+.inbox-link-on svg, .inbox-link-on .needs-count { color: var(--warn); }
+.panel-title { flex: 1; font-size: 14px; font-weight: 600; }
+.panel-tabs select { min-height: 30px; max-width: 140px; padding: 0 6px; font-size: 12px; }
+.inbox-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; min-width: 0; }
+.inbox-row:hover { background: var(--raised); }
+.inbox-row > span { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 13px; line-height: 1.35; }
+.inbox-row > span > span { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-row em { font-style: normal; font-size: 11px; color: var(--text-2); white-space: nowrap; flex: none; }

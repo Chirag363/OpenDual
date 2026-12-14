@@ -1,5 +1,5 @@
-import { Archive, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox } from "@opendual/protocol";
+import { Archive, Inbox, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
+import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
 import { Avatar } from "./identity.tsx";
 
@@ -16,20 +16,22 @@ export function statusOf(id: string, activity: Activity[]): { text: string; tone
 }
 
 /** Whether a counterpart finished work the owner has not looked at since `seenAt`. */
-export function unread(id: string, recent: Inbox["recent"], seenAt: number): boolean {
+export function unread(id: string, recent: InboxFeed["recent"], seenAt: number): boolean {
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, switchTo, openChat, newChat, create, edit, archive, settings }: {
+export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, switchTo, openChat, newChat, create, edit, archive, settings }: {
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
-  recent: Inbox["recent"];
+  recent: InboxFeed["recent"];
   /** When the owner last looked at each counterpart. */
   seen: (id: string) => number;
   conversations: Conversation[];
   selected: string | null;
   connection: FeedState;
+  inboxOpen: boolean;
+  inbox: () => void;
   switchTo: (id: string) => void;
   openChat: (counterpartId: string, conversationId: string | null) => void;
   newChat: () => void;
@@ -41,19 +43,13 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   const archived = profiles.filter((profile) => profile.status === "archived");
   const waiting = activity.filter((item) => item.state === "waiting");
   const current = profiles.find(({ id }) => id === who);
-  const nameOf = (id: string) => profiles.find((profile) => profile.id === id)?.name ?? "OpenDual";
   return (
     <aside className="sidebar" aria-label="Counterparts and conversations">
       <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
 
-      <section className={`needs-you ${waiting.length ? "needs-you-on" : ""}`} aria-label="Needs you">
-        <h2><span className={`dot ${waiting.length ? "" : "dot-quiet"}`} aria-hidden="true" />Needs you<span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span></h2>
-        {waiting.slice(0, 3).map((item) => (
-          <button type="button" key={item.conversationId} onClick={() => openChat(item.counterpartId, item.conversationId)}>
-            <strong>{nameOf(item.counterpartId)}</strong><span>{item.title}</span>
-          </button>
-        ))}
-      </section>
+      <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
+        <Inbox aria-hidden="true" />Inbox<span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
+      </button>
 
       <div className="sidebar-label sidebar-label-row">Counterparts
         <button type="button" className="icon-button small-icon" aria-label="Create counterpart" title="Create counterpart" onClick={create}><Plus aria-hidden="true" /></button>

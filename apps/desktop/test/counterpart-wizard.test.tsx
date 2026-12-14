@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import type { CounterpartProfile, CounterpartTemplate, Settings } from "@opendual/protocol";
+import type { CounterpartProfile, CounterpartTemplate, Inbox, Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { CounterpartWizard, creationInput, type Draft } from "../src/renderer/counterpart-wizard.tsx";
 import { sampleReply } from "../src/renderer/persona.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "../src/renderer/manage.tsx";
+import { InboxPanel } from "../src/renderer/inbox.tsx";
 
 const template: CounterpartTemplate = {
   id: "senior-developer", version: 1, role: "Senior Developer", style: "Be concrete.", description: "Review code.",
@@ -74,4 +75,18 @@ it("edits from the saved profile and warns that saving stops current work", () =
   expect(html).toContain('value="Atlas"');
   expect(html).toContain('value="Senior Developer"');
   expect(html).toContain("Saving stops what Atlas is working on now.");
+});
+
+it("lists waiting work before finished work in the Inbox, each under the counterpart that did it", () => {
+  const inbox: Inbox = {
+    active: [{ counterpartId: id, conversationId: "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a11", title: "Write the review", state: "waiting" }],
+    recent: [{ counterpartId: id, conversationId: "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a12", runId: "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a13",
+      title: "List the files", outcome: "max_steps", finishedAt: Date.parse("2026-01-02T10:00:00Z") }],
+  };
+  const html = renderToStaticMarkup(<InboxPanel inbox={inbox} profiles={[profile]} open={() => {}} close={() => {}} />);
+  expect(html.indexOf("Write the review")).toBeLessThan(html.indexOf("List the files"));
+  expect(html).toContain("Needs your approval");
+  expect(html).toMatch(/Max steps · (2 Jan|Jan 2)/);
+  expect(html).toContain("Atlas");
+  expect(renderToStaticMarkup(<InboxPanel inbox={{ active: [], recent: [] }} profiles={[]} open={() => {}} close={() => {}} />)).toContain("Nothing is waiting for you.");
 });
