@@ -97,7 +97,12 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     if (tab !== "you" || notes) return;
     let current = true;
     void api.ownerProfile().then((text) => { if (current) setNotes({ text, saved: text }); })
-      .catch((error: unknown) => { if (current) setFeedback({ text: errorText(error, "Could not load your notes."), error: true }); });
+      .catch((error: unknown) => {
+        if (!current) return;
+        // An unreadable notes file would otherwise lock the editor; saving here replaces it.
+        setNotes({ text: "", saved: "" });
+        setFeedback({ text: errorText(error, "Could not load your notes."), error: true });
+      });
     return () => { current = false; };
   }, [api, tab, notes]);
 

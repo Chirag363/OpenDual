@@ -187,6 +187,10 @@ it("saves the owner's notes and shares them, not the default Dual's prompt, with
   expect(await app.json("/v1/owner-profile", notes)).toEqual({ text: "" });
   expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units.\n" })).toEqual({ text: "Prefers metric units." });
   expect((await app.raw("/v1/owner-profile", "PUT", { text: "é".repeat(20_000) })).status).toBe(400);
+  writeFileSync(join(app.dataDir, "owner.md"), "x".repeat(33 * 1024));
+  const unreadable = await app.raw("/v1/owner-profile");
+  expect([unreadable.status, (await unreadable.json()).error]).toEqual([409, expect.stringContaining("Saving new notes replaces it.")]);
+  expect(await app.json("/v1/owner-profile", notes, "PUT", { text: "Prefers metric units." })).toEqual({ text: "Prefers metric units." });
   const id = randomUUID();
   await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
     id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },

@@ -400,7 +400,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return respond(response, 200, { active: activity(), recent });
     }
     if (collection === "owner-profile" && id === undefined) {
-      if (method === "GET") return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
+      if (method === "GET") {
+        try {
+          return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
+        } catch (error) {
+          throw new RequestError(409, `${error instanceof Error ? error.message : "The owner profile cannot be read."} Saving new notes replaces it.`);
+        }
+      }
       if (method === "PUT") {
         const { text } = await readJson(request, ownerProfileSchema);
         if (Buffer.byteLength(text) > 32 * 1024) throw new RequestError(400, "Keep this under 32 KB.");
