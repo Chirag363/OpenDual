@@ -4,6 +4,7 @@ import { traitLines } from "@opendual/protocol";
 import { approvalPreview, approvalTitle } from "../src/renderer/approval.tsx";
 import { accessSummary } from "../src/renderer/profile-panel.tsx";
 import { statusOf, unread } from "../src/renderer/rail.tsx";
+import { matching } from "../src/renderer/settings.tsx";
 import { workSteps } from "../src/renderer/work-steps.tsx";
 
 const harness = (seq: number, event: Record<string, unknown>): StreamEvent => ({
@@ -70,4 +71,11 @@ it("sums up a counterpart's access for the composer in plain words", () => {
   expect(accessSummary(scoped, "/work")).toBe("Reads your project · asks before writing");
   expect(accessSummary({ ...scoped, workspace: { root: "/work", access: "read" } }, "/work")).toBe("Reads your project · cannot write");
   expect(accessSummary(scoped, "/moved")).toBe("No file access");
+});
+
+it("finds settings by name or keyword, within their group", () => {
+  expect(matching("").map(({ label }) => label)).toEqual(["This computer", "You", "This app"]);
+  expect(matching("theme").flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["appearance"]);
+  expect(matching("you rules").flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["you", "approvals"]);
+  expect(matching("nothing like this")).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, ShieldCheck, Smartphone, Sun, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, Search, ShieldCheck, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -12,18 +12,34 @@ import { PhoneSection } from "./phone.tsx";
 import { StatusSection } from "./status.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
+export type SettingsTab = "model" | "you" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
 type Tab = SettingsTab;
-const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
-  { id: "model", label: "Model", icon: Cpu },
-  { id: "memory", label: "Memory", icon: Brain },
-  { id: "approvals", label: "Approvals", icon: ShieldCheck },
-  { id: "apps", label: "Apps", icon: Blocks },
-  { id: "mcp", label: "MCP servers", icon: Plug },
-  { id: "phone", label: "Phone", icon: Smartphone },
-  { id: "status", label: "Status", icon: Activity },
-  { id: "appearance", label: "Appearance", icon: Palette },
+interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
+/** Grouped by what a setting belongs to: this computer, the owner, or this window. */
+const groups: { label: string; sections: Section[] }[] = [
+  { label: "This computer", sections: [
+    { id: "model", label: "Model", icon: Cpu, keywords: "provider api key codex anthropic openai embeddings fast effort memory search" },
+    { id: "apps", label: "Apps", icon: Blocks, keywords: "gmail calendar composio connect watch email" },
+    { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server" },
+    { id: "phone", label: "Phone", icon: Smartphone, keywords: "android mobile pair companion" },
+    { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart" },
+  ] },
+  { label: "You", sections: [
+    { id: "you", label: "About you", icon: UserRound, keywords: "name time zone notes rules owner profile shared" },
+    { id: "memory", label: "Memory", icon: Brain, keywords: "facts share forget remember" },
+    { id: "approvals", label: "Approval rules", icon: ShieldCheck, keywords: "policy allow ask deny permissions" },
+  ] },
+  { label: "This app", sections: [
+    { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light" },
+  ] },
 ];
+/** The sections whose name or keywords hold every word of the search. */
+export function matching(query: string): typeof groups {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ label, keywords }) =>
+    words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
+    .filter((group) => group.sections.length);
+}
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
   { id: "system", label: "System", icon: Monitor },
   { id: "light", label: "Light", icon: Sun },
@@ -71,7 +87,19 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   const [codexChecks, recheckCodex] = useState(0);
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [tab, setTab] = useState<Tab>(initial);
-  const saves = tab === "model" || tab === "approvals";
+  const [query, setQuery] = useState("");
+  /** The notes shared with every counterpart, once the You section has loaded them, and as last saved. */
+  const [notes, setNotes] = useState<{ text: string; saved: string }>();
+  const saves = tab === "model" || tab === "approvals" || tab === "you";
+  const found = matching(query);
+
+  useEffect(() => {
+    if (tab !== "you" || notes) return;
+    let current = true;
+    void api.ownerProfile().then((text) => { if (current) setNotes({ text, saved: text }); })
+      .catch((error: unknown) => { if (current) setFeedback({ text: errorText(error, "Could not load your notes."), error: true }); });
+    return () => { current = false; };
+  }, [api, tab, notes]);
 
   useEffect(() => {
     let current = true;
@@ -151,6 +179,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
       setSettings(next);
       setSaved(next);
+      if (notes && notes.text !== notes.saved) {
+        const text = await api.saveOwnerProfile(notes.text);
+        setNotes({ text, saved: text });
+      }
       setFeedback({ text: "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
@@ -204,9 +236,16 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       <header className="settings-heading"><h2 id="settings-title">Settings</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={dismiss}><X aria-hidden="true" /></button></header>
       <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
-        {tabs.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
-          <Icon aria-hidden="true" />{label}
-        </button>)}
+        <label className="settings-search"><Search aria-hidden="true" />
+          <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
+        {found.map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.label}>
+          <h3>{group.label}</h3>
+          {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+            <Icon aria-hidden="true" />{label}
+          </button>)}
+        </div>)}
+        {!found.length && <p className="settings-note">No setting matches.</p>}
       </nav>
       <div className="settings-body">
         {tab === "appearance" && <AppearanceSection />}
@@ -230,9 +269,9 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "status" && <StatusSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
-            {tab === "model" && <fieldset disabled={busy}>
+            {tab === "you" && <fieldset disabled={busy}>
               <legend>About you</legend>
-              <p className="settings-note">OpenDual tells the model your name and time zone with every request.</p>
+              <p className="settings-note">Every counterpart is told your name and time zone with each request.</p>
               <div className="settings-grid">
                 <label>Your name<input maxLength={80} value={settings.owner?.name ?? ""}
                   required={Boolean(settings.owner) && settings.owner?.timeZone !== (saved?.owner?.timeZone ?? localZone)}
@@ -242,6 +281,14 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                   {zones(settings.owner?.timeZone ?? localZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
                 </select></label>
               </div>
+            </fieldset>}
+            {tab === "you" && <fieldset disabled={busy || !notes}>
+              <legend>Shared with every counterpart</legend>
+              <p className="settings-note">How you like to work, people they should know, and rules every counterpart follows.
+                Each counterpart reads this with every request. Keep private details out.</p>
+              <textarea className="owner-notes" aria-label="Notes shared with every counterpart" rows={10} maxLength={32 * 1024}
+                placeholder={"I prefer short updates in the morning.\nNever email a customer without asking me first."}
+                value={notes?.text ?? ""} onChange={(event) => setNotes((current) => current && { ...current, text: event.target.value })} />
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
