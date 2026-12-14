@@ -18,7 +18,7 @@ import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, workspaceAccessSchema, memoryChangeSchema,
-  type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
@@ -66,6 +66,8 @@ interface Subscription {
 }
 
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
+/** How much finished work the Inbox lists. */
+const RECENT_RUNS = 50;
 
 class RequestError extends Error {
   readonly status: number;
@@ -306,6 +308,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     subscribe(subscription);
   }
 
+  /** What each conversation with unfinished work is doing: waiting on the owner beats working. */
+  function activity(): Activity[] {
+    // ponytail: scans unfinished runs on each poll; fine while runs are few, push over the event stream if not.
+    const items = new Map<string, Activity>();
+    for (const run of store.unfinishedRuns()) {
+      const conversation = store.getConversation(run.conversationId);
+      if (!conversation || items.get(conversation.id)?.state === "waiting") continue;
+      items.set(conversation.id, {
+        counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id,
+        title: conversation.title, state: store.pendingApprovals(run.id).length > 0 ? "waiting" : "working",
+      });
+    }
+    return [...items.values()];
+  }
+
   function activeCounterpart(id: string) {
     const profile = found(store.getCounterpart(id));
     if (profile.status === "archived") throw new RequestError(409, "Restore this counterpart first.", "counterpart-archived");
@@ -371,21 +388,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
     const method = request.method;
-    if (collection === "activity" && id === undefined && method === "GET") {
-      // ponytail: scans unfinished runs on each poll; fine while runs are few, push over the event stream if not.
-      const items = new Map<string, { counterpartId: string; conversationId: string; title: string; state: "waiting" | "working" }>();
-      for (const run of store.unfinishedRuns()) {
-        const conversation = store.getConversation(run.conversationId);
-        if (!conversation) continue;
-        const waiting = store.pendingApprovals(run.id).length > 0;
-        const existing = items.get(conversation.id);
-        if (existing?.state === "waiting") continue;
-        items.set(conversation.id, {
-          counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id,
-          title: conversation.title, state: waiting ? "waiting" : "working",
-        });
-      }
-      return respond(response, 200, [...items.values()]);
+    if (collection === "activity" && id === undefined && method === "GET") return respond(response, 200, activity());
+    if (collection === "inbox" && id === undefined && method === "GET") {
+      const recent = store.recentRuns(RECENT_RUNS).map(({ run, conversation }) => ({
+        counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id, runId: run.id,
+        title: conversation.title, outcome: run.outcome, finishedAt: run.finishedAt ?? run.createdAt,
+      }));
+      return respond(response, 200, { active: activity(), recent });
     }
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);

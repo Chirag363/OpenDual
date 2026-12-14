@@ -1,3 +1,4 @@
+import { activitySchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./counterparts.ts";
 
@@ -166,6 +167,15 @@ export const approvalsSchema = z.array(approvalSchema);
 /** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
 export const errorCodes = ["counterpart-archived", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
 export type ErrorCode = (typeof errorCodes)[number];
+/** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
+export const inboxSchema = z.object({
+  active: activitySchema,
+  recent: z.array(z.object({
+    counterpartId: z.uuid(), conversationId: z.uuid(), runId: z.uuid(), title: z.string(),
+    outcome: hostOutcomeSchema.nullable(), finishedAt: timestamp,
+  })),
+});
+export type Inbox = z.infer<typeof inboxSchema>;
 export const errorSchema = z.object({ error: z.string(), code: z.string().max(64).optional() });
 export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKinds), baseUrl: settingsSchema.shape.baseUrl });
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */

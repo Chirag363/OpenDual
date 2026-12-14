@@ -122,6 +122,14 @@ export class SqliteStore implements Store {
     ).get(conversationId, lane));
   }
 
+  /** The latest finished runs across every conversation, each with its conversation. */
+  recentRuns(limit: number): Array<{ run: Run; conversation: Conversation }> {
+    return this.db.prepare(`
+      SELECT runs.body AS run, conversations.body AS conversation FROM runs JOIN conversations ON conversations.id = runs.conversation_id
+      WHERE runs.status = 'finished' ORDER BY runs.rowid DESC LIMIT ?
+    `).all(limit).map((row) => ({ run: JSON.parse(String(row.run)) as Run, conversation: JSON.parse(String(row.conversation)) as Conversation }));
+  }
+
   unfinishedRuns(): Run[] {
     return this.db.prepare("SELECT body FROM runs WHERE status IN ('queued', 'running') ORDER BY rowid").all().map(decode<Run>);
   }

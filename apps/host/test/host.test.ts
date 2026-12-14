@@ -10,7 +10,7 @@ import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  activitySchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
+  activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -166,12 +166,18 @@ it("archiving stops queued work, cancels a waiting approval and keeps the chat r
   await stream.until((event) => event.data.type === "approval.updated");
   const second = await app.send(chat.id, "And this one");
   expect(second.status).toBe("queued");
+  expect((await app.json("/v1/inbox", inboxSchema)).active).toEqual([{ counterpartId: id, conversationId: chat.id, title: chat.title, state: "waiting" }]);
   await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, status: "archived" });
   await stream.until(finished(first.id));
   const runs = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
   expect(runs.map(({ status, outcome }) => [status, outcome])).toEqual([["finished", "stopped"], ["finished", "stopped"]]);
   expect((await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).map(({ status }) => status)).toEqual(["cancelled"]);
   expect(await app.json(`/v1/conversations?counterpartId=${id}`, conversationsSchema)).toEqual([chat]);
+  const inbox = await app.json("/v1/inbox", inboxSchema);
+  expect(inbox.active).toEqual([]);
+  expect(inbox.recent.map(({ runId, outcome, counterpartId }) => [runId, outcome, counterpartId])).toEqual([
+    [second.id, "stopped", id], [first.id, "stopped", id],
+  ]);
 });
 
 it("requires an explicit native model for scoped work under a Codex default", async () => {
