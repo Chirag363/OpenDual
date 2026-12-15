@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { CounterpartProfile, CounterpartTemplate, CreateCounterpart, Inbox, MemoryChange, SavedFact, UpdateCounterpart } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -78,6 +78,11 @@ export interface DesktopApi {
   templates(): Promise<CounterpartTemplate[]>;
   createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
   updateCounterpart(id: string, changes: UpdateCounterpart): Promise<CounterpartProfile>;
+  /** What this computer can grant a counterpart, besides connected apps. */
+  abilities(): Promise<Abilities>;
+  usage(id: string): Promise<Usage>;
+  /** The model for one chat, or null for the counterpart's. */
+  setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
   /** The notes about the owner shared with every counterpart. */
   ownerProfile(): Promise<string>;
   saveOwnerProfile(text: string): Promise<string>;
@@ -133,6 +138,9 @@ export const channels = {
   inbox: "opendual:inbox",
   createCounterpart: "opendual:create-counterpart",
   updateCounterpart: "opendual:update-counterpart",
+  abilities: "opendual:abilities",
+  usage: "opendual:usage",
+  setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",
   saveOwnerProfile: "opendual:save-owner-profile",
   facts: "opendual:facts",

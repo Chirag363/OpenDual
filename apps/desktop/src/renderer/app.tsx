@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { ArrowUp, ArrowUpRight, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
+import { accessSummary } from "./abilities.tsx";
 import { ApprovalCard, words } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, colorOf, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
-import { accessSummary, modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
@@ -177,7 +178,8 @@ export function App({ api }: { api: DesktopApi }) {
   const me = profiles.find(({ id }) => id === who);
   const name = me?.name ?? "OpenDual";
   const current = thread.id === selected ? thread : emptyThread(selected);
-  const selectedTitle = conversations.find(({ id }) => id === selected)?.title;
+  const chat = conversations.find(({ id }) => id === selected);
+  const selectedTitle = chat?.title;
   const draftKey = selected ?? `new:${who}`;
   const draft = drafts[draftKey] ?? "";
   // Stop targets the typed request first; a real-time turn is short and ends on its own.
@@ -310,7 +312,7 @@ export function App({ api }: { api: DesktopApi }) {
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
   // Codex cannot ask before it acts, so a scoped counterpart under a Codex default needs its own model to run.
-  const needsModel = !isDefault && !archived && settings?.provider === "codex" && me?.model.kind === "inherit";
+  const needsModel = !isDefault && !archived && !chat?.model && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
@@ -328,7 +330,7 @@ export function App({ api }: { api: DesktopApi }) {
             <span className="chip mono" title="Model">{modelOf(me, settings)}</span>
             {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
             <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
-            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, activity and memory" aria-pressed={panel === "profile"}
+            <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, abilities, activity and memory" aria-pressed={panel === "profile"}
               aria-controls={panel === "profile" ? "profile-panel" : undefined} onClick={() => setPanel((open) => open === "profile" ? null : "profile")}>
               <PanelRight aria-hidden="true" />
             </button>
@@ -415,7 +417,7 @@ export function App({ api }: { api: DesktopApi }) {
               }} />
             <div className="composer-toolbar">
               <span id="compose-hint" className="compose-hint">
-                <button type="button" className="access-link" title={`What ${name} may do`} onClick={() => openPanel("profile")}>
+                <button type="button" className="access-link" title={`What ${name} may do`} onClick={() => openPanel("abilities")}>
                   <ShieldCheck aria-hidden="true" />{accessSummary(me, workspace?.path ?? null)}</button>
                 <span className="compose-keys"> · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span></span>
               <div className="compose-actions">
@@ -430,6 +432,7 @@ export function App({ api }: { api: DesktopApi }) {
       {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
+        working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}

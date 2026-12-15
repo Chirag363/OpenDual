@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import type { Approval, CounterpartProfile, StreamEvent } from "@opendual/protocol";
 import { traitLines } from "@opendual/protocol";
 import { approvalPreview, approvalTitle } from "../src/renderer/approval.tsx";
-import { accessSummary } from "../src/renderer/profile-panel.tsx";
+import { accessSummary, appRows, appSlug, withApp } from "../src/renderer/abilities.tsx";
+import { modelOf, usageText } from "../src/renderer/profile-panel.tsx";
 import { statusOf, unread } from "../src/renderer/rail.tsx";
 import { matching } from "../src/renderer/settings.tsx";
 import { workSteps } from "../src/renderer/work-steps.tsx";
@@ -71,6 +72,40 @@ it("sums up a counterpart's access for the composer in plain words", () => {
   expect(accessSummary(scoped, "/work")).toBe("Reads your project · asks before writing");
   expect(accessSummary({ ...scoped, workspace: { root: "/work", access: "read" } }, "/work")).toBe("Reads your project · cannot write");
   expect(accessSummary(scoped, "/moved")).toBe("No file access");
+  const gmail = { account: "ca_1", app: "gmail", access: "read" } as const;
+  expect(accessSummary({ ...scoped, apps: [gmail], web: true }, "/work")).toBe("Reads your project · uses Gmail and web pages · asks before writing");
+  expect(accessSummary({ ...scoped, workspace: null, apps: [gmail] }, "/work")).toBe("Uses Gmail · cannot change anything");
+  expect(accessSummary({ ...scoped, workspace: null, apps: [{ ...gmail, access: "write" }] }, "/work")).toBe("Uses Gmail · asks before acting");
+});
+
+it("shows each account as granted, connected, gone or still to connect", () => {
+  const connections = [
+    { id: "ca_1", app: "slack", status: "ACTIVE", alias: null }, { id: "ca_2", app: "gmail", status: "ACTIVE", alias: "Work" },
+    { id: "ca_3", app: "gmail", status: "EXPIRED", alias: "Home" },
+  ];
+  const grants = [{ account: "ca_2", app: "gmail", access: "write" as const }, { account: "ca_3", app: "gmail", label: "Home", access: "read" as const }];
+  const rows = appRows(connections, grants, ["Gmail", "Google Drive"].map(appSlug));
+  expect(rows.map(({ name, label, connected, access, account }) => [name, label, connected, access, account])).toEqual([
+    ["Gmail", "Work", true, "write", "ca_2"], ["Slack", undefined, true, "none", "ca_1"],
+    ["Gmail", "Home", false, "read", "ca_3"], ["Google Drive", undefined, false, "none", undefined],
+  ]);
+  expect(withApp(grants, rows[0]!, "read")).toEqual([grants[1], { account: "ca_2", app: "gmail", label: "Work", access: "read" }]);
+  expect(withApp(grants, rows[0]!, "none")).toEqual([grants[1]]);
+  expect(withApp([], { ...rows[0]!, label: `\u202e${"x".repeat(100)}` }, "read")[0]?.label).toBe("x".repeat(80));
+});
+
+it("says which app and account an action uses, and which site a page is on", () => {
+  expect(approvalTitle(approval("act_in_app", { account: "gmail (Work)", action: "GMAIL_SEND_EMAIL" }))).toBe("Atlas wants to send email in gmail (Work)");
+  expect(approvalTitle(approval("web_fetch", { url: "https://example.com/a?b=c" }))).toBe("Atlas wants to open a page on example.com");
+  const steps = workSteps([harness(1, { type: "tool.call", callId: "a", tool: "read_from_app", step: 1, input: { account: "gmail (Work)", action: "GMAIL_FETCH_EMAILS" } })], "r1");
+  expect(steps[0]?.label).toBe("Used an app: fetch emails in gmail (Work)");
+});
+
+it("sums up usage and names the chat's own model first", () => {
+  expect(usageText({ days: 30, messages: 1, inputTokens: 34_200, outputTokens: 900 })).toBe("1 message · 34.2K tokens read · 900 written");
+  expect(usageText({ days: 30, messages: 0, inputTokens: 0, outputTokens: 0 })).toBe("Not used yet.");
+  const chat = { id: "c", title: "Chat", createdAt: 1, model: { kind: "configured", modelId: "chat-model" } } as const;
+  expect(modelOf(undefined, undefined, chat)).toBe("chat-model");
 });
 
 it("finds settings by name or keyword, within their group", () => {

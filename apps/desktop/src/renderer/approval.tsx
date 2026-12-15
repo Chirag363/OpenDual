@@ -8,6 +8,22 @@ const PREVIEW_LINES = 40;
 /** Direction-control characters shown as escapes, so file content cannot hide text in the preview. */
 const visible = (text: string) => text.replace(/\p{Bidi_Control}/gu, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"));
 
+/** "send email in gmail (Work)" for an action a counterpart runs in a connected app. */
+export function appAction(value: unknown): string {
+  const input = value as { account?: unknown; action?: unknown } | null;
+  const account = typeof input?.account === "string" ? visible(input.account) : "a connected app";
+  if (typeof input?.action !== "string") return `an action in ${account}`;
+  // GMAIL_SEND_EMAIL in gmail reads as "send email".
+  const app = account.split(" ")[0]!.toUpperCase();
+  const name = visible(input.action);
+  return `${words(name.startsWith(`${app}_`) ? name.slice(app.length + 1) : name).toLowerCase()} in ${account}`;
+}
+/** The site a web address opens, or the address itself when it cannot be read. */
+export function siteOf(value: unknown): string {
+  const url = (value as { url?: unknown } | null)?.url;
+  return typeof url !== "string" ? "a web page" : URL.canParse(url) ? new URL(url).hostname : visible(url.slice(0, 80));
+}
+
 /** A sentence for what is asked: "Atlas wants to write REVIEW.md". */
 export function approvalTitle(approval: Approval, fallback = "OpenDual"): string {
   const who = approval.counterpart?.name ?? fallback;
@@ -16,6 +32,8 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   if (approval.tool === "write_file") return `${who} wants to write ${path ?? "a file"}`;
   if (approval.tool === "remember") return `${who} wants to remember a fact`;
   if (approval.tool === "forget") return `${who} wants to forget a fact`;
+  if (approval.tool === "act_in_app" || approval.tool === "read_from_app") return `${who} wants to ${appAction(approval.input)}`;
+  if (approval.tool === "web_fetch") return `${who} wants to open a page on ${siteOf(approval.input)}`;
   return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
 }
 
@@ -65,7 +83,7 @@ export function ApprovalCard({ approval, decide, who }: {
       <div className="approval-heading">
         {pending && <span className="dot" aria-hidden="true" />}
         <h3>{pending ? approvalTitle(approval, who) : `${words(approval.status)}: ${approvalTitle(approval, who).replace(" wants to ", " asked to ")}`}</h3>
-        {approval.counterpart?.workspace && <span className="approval-place" title={approval.counterpart.workspace}>{approval.counterpart.workspace}</span>}
+        {approval.tool === "write_file" && approval.counterpart?.workspace && <span className="approval-place" title={approval.counterpart.workspace}>{approval.counterpart.workspace}</span>}
         <span className="action-tag">{words(approval.actionClass)}</span>
       </div>
       {approval.actionClass === "commitment" && <p className="settings-note">The commitment details are written by the assistant. Check that the arguments do what they describe.</p>}

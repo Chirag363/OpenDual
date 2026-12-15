@@ -14,7 +14,7 @@ const template: CounterpartTemplate = {
 const settings = { provider: "anthropic", model: "claude-test" } as Settings;
 const draft: Draft = {
   template, name: " Dev ", style: "Be concrete.", responsibilities: "Review code\n\n Find missing tests ",
-  access: "write", provider: "anthropic", modelId: "", color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
+  access: "write", web: false, apps: [], servers: [], provider: "anthropic", modelId: "", color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
 };
 const id = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";
 
@@ -26,6 +26,13 @@ it("sends the granted folder, trimmed responsibilities and the default model", (
   });
   expect(creationInput(id, { ...draft, access: "none" }, settings, "/work")?.workspace).toBeNull();
   expect(creationInput(id, draft, settings, null)?.workspace).toBeNull();
+});
+
+it("sends only the apps, servers and web access that were turned on", () => {
+  expect(Object.keys(creationInput(id, draft, settings, "/work")!)).not.toContain("web");
+  const apps = [{ account: "ca_work", app: "gmail", access: "read" as const }];
+  const servers = [{ name: "notes", id: "0".repeat(32) }];
+  expect(creationInput(id, { ...draft, web: true, apps, servers }, settings, "/work")).toMatchObject({ web: true, apps, servers });
 });
 
 it("asks for a native model when the default is Codex", () => {

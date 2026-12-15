@@ -55,7 +55,13 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     const profile = await service.createCounterpart({
       id: crypto.randomUUID(), templateId: developer.id, templateVersion: developer.version, name: "Smoke Dev",
     });
-    assert.equal((await service.create("Smoke Dev", profile.id)).counterpartId, profile.id);
+    const chat = await service.create("Smoke Dev", profile.id);
+    assert.equal(chat.counterpartId, profile.id);
+    assert.ok((await service.abilities()).web);
+    assert.equal((await service.updateCounterpart(profile.id, { revision: profile.revision, web: true })).web, true);
+    assert.equal((await service.usage(profile.id)).messages, 0);
+    const model = { kind: "configured", provider: "anthropic", modelId: "smoke-model" } as const;
+    assert.deepEqual((await service.setChatModel(chat.id, model)).model, model);
     await phoneSmoke(phone, conversation.id);
   } finally {
     controller.abort();

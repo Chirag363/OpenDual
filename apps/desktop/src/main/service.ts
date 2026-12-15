@@ -1,7 +1,7 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
-  memoryChangeSchema, ownerProfileSchema, savedFactsSchema,
+  abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
 } from "@opendual/protocol";
@@ -95,6 +95,16 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async updateCounterpart(id: unknown, changes: unknown) {
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}`, counterpartProfileSchema,
         updateCounterpartSchema.parse(changes), "PUT");
+    },
+    async abilities() {
+      return (await supervisor.client()).request("/v1/abilities", abilitiesSchema);
+    },
+    async usage(id: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/usage`, usageSchema);
+    },
+    async setChatModel(id: unknown, model: unknown) {
+      return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,
+        updateConversationSchema.parse({ model }), "PUT");
     },
     async ownerProfile() {
       return (await (await supervisor.client()).request("/v1/owner-profile", ownerProfileSchema)).text;
