@@ -2,7 +2,7 @@
 // which React Native and Node 24 both provide, so the phone app and the tests run the same code.
 import type { StreamEvent } from "@opendual/protocol";
 import {
-  companionResponseSchema, companionResults, streamFrameSchema, type CompanionOp, type CompanionRequest,
+  companionResponseSchema, companionResults, streamFrameSchema, type CompanionCounterparts, type CompanionOp, type CompanionRequest,
 } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, seal, type Pairing, type Random } from "@opendual/secure-channel";
 import type { z } from "zod";
@@ -111,6 +111,17 @@ export function companionClient(options: ClientOptions) {
       : "Cannot reach OpenDual. Make sure this phone is on the same network as the computer, and phone access is on.", reached);
   }
 
+  /** Who the owner can talk to, or undefined when the desktop is from before phones knew about counterparts. */
+  async function counterparts(): Promise<CompanionCounterparts | undefined> {
+    try {
+      return await call({ op: "counterparts" });
+    } catch (error) {
+      // That desktop turns away any operation it does not know.
+      if (error instanceof CompanionError && error.status === 400) return undefined;
+      throw error;
+    }
+  }
+
   /** Opens a live stream of a conversation's events after `after`. Close it with the returned function. */
   function stream(conversationId: string, after: number, handlers: StreamHandlers): () => void {
     const index = preferred;
@@ -156,7 +167,7 @@ export function companionClient(options: ClientOptions) {
     };
   }
 
-  return { call, stream };
+  return { call, counterparts, stream };
 }
 
 export type CompanionClient = ReturnType<typeof companionClient>;
