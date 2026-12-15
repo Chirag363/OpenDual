@@ -12,6 +12,7 @@ export const colors = {
   green: "#cced8c",
   greenInk: "#21331f",
   warn: "#814223",
+  live: "#6fb43a",
 };
 
 export const shared = StyleSheet.create({

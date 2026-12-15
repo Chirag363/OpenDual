@@ -232,7 +232,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     registry.touch(device.id);
     try {
       const value = await perform(message, phonePresence(device));
-      audit({
+      // An open phone asks who is doing what every few seconds; logging each would bury what it actually did.
+      if (message.op !== "counterparts") audit({
         device: device.id, op: message.op, ok: true,
         ...("counterpartId" in message ? { counterpartId: message.counterpartId } : {}),
         ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
