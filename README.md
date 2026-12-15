@@ -75,7 +75,9 @@ pnpm host     # terminal 1: the local host
 pnpm chat     # terminal 2: the chat client
 ```
 
-For a single terminal, run `pnpm chat --direct`. Conversations, notes and run logs stay in `.opendual/`.
+To talk to one of your other counterparts, run `pnpm chat --counterpart Atlas`. `pnpm chat --list` shows who you have. Counterparts and what they may use are saved by the host, so chats here follow the same rules as the desktop.
+
+For a single terminal, run `pnpm chat --direct`. It has no counterparts: it is a standalone assistant with its own basic tools. Conversations, notes and run logs stay in `.opendual/`.
 
 #### Phone
 

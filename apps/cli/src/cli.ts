@@ -1,15 +1,37 @@
+import { parseArgs } from "node:util";
 import { directChat } from "./direct.ts";
-import { hostChat } from "./host-chat.ts";
+import { hostChat, listCounterparts } from "./host-chat.ts";
 import { openTerminal, terminalText } from "./terminal.ts";
 
-const terminal = openTerminal();
+const USAGE = `Usage: pnpm chat [options]
+
+  --counterpart <name>  Chat with one of your counterparts (default: your Dual)
+  --list                Show your counterparts and what each is doing
+  --direct              Chat without the host. Counterparts and what they may use
+                        are saved by the host, so they are not available here.
+  --help                Show this help
+`;
+
+let terminal: ReturnType<typeof openTerminal> | undefined;
 try {
-  console.log("OpenDual. Type a message. Ctrl+C stops a run or exits when idle.\n");
-  if (process.argv.includes("--direct", 2)) await directChat(terminal);
-  else await hostChat(terminal);
+  const { values } = parseArgs({
+    args: process.argv.slice(2).filter((arg) => arg !== "--"), // pnpm chat -- --list passes the separator on
+    options: { counterpart: { type: "string" }, list: { type: "boolean" }, direct: { type: "boolean" }, help: { type: "boolean" } },
+  });
+  if (values.direct && (values.counterpart !== undefined || values.list)) {
+    throw new Error("Counterparts are saved by the host. Leave out --direct to use them.");
+  }
+  if (values.help) console.log(USAGE);
+  else if (values.list) await listCounterparts();
+  else {
+    terminal = openTerminal();
+    console.log("OpenDual. Type a message. Ctrl+C stops a run or exits when idle.\n");
+    if (values.direct) await directChat(terminal);
+    else await hostChat(terminal, values.counterpart);
+  }
 } catch (error) {
   console.error(error instanceof Error ? terminalText(error.message) : "OpenDual could not finish the chat.");
   process.exitCode = 1;
 } finally {
-  terminal.close();
+  terminal?.close();
 }
