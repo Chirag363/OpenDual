@@ -2,6 +2,10 @@
 // Shared by the desktop and the phone app, so both show runs, approvals and streamed text the same way.
 import { DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, type RunOrigin, type StreamEvent } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
+import { words } from "./text.ts";
+
+export * from "./counterpart.ts";
+export * from "./text.ts";
 
 export interface Thread extends ConversationState {
   id: string | null;
@@ -89,12 +93,6 @@ export function receiveEvent(thread: Thread, event: StreamEvent): Thread {
   return next;
 }
 
-/** "tool_error_streak" → "Tool error streak": readable labels for ids. */
-export function words(value: string): string {
-  const text = value.replaceAll("_", " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 export interface EventLine {
   title: string;
   detail?: string;
@@ -118,11 +116,4 @@ export function describeEvent(event: StreamEvent): EventLine | undefined {
     case "guard.tripped": return { title: words(item.guard), detail: item.detail, tone: "warn" };
     default: return;
   }
-}
-
-/** An approval's input as indented JSON, with direction-control characters shown as escapes so text cannot hide. */
-export function approvalInput(value: unknown): string {
-  return JSON.stringify(value ?? null, null, 2).replace(/\p{Bidi_Control}/gu, (character) =>
-    "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),
-  );
 }

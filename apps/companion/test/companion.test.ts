@@ -9,6 +9,8 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
+import { approvalSchema, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -296,6 +298,66 @@ describe("send and approve", () => {
     expect(audit).toContain('"op":"send"');
     expect(audit).toContain('"op":"decide"');
     expect(audit).not.toContain("Save a value.");
+  });
+});
+
+describe("counterparts", () => {
+  const desktop: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
+  const value = <K extends keyof typeof companionResults>(op: K, { reply }: { reply?: CompanionResponse }) =>
+    companionResults[op].parse(reply?.ok && reply.value) as z.infer<(typeof companionResults)[K]>;
+
+  async function withAtlas(script: Parameters<typeof scriptedProvider>[0] = []) {
+    const app = await setup(script);
+    const host = hostClient(app.hostPort, readToken(app.hostDir));
+    const atlas = await host.request("/v1/counterparts", counterpartProfileSchema, {
+      id: crypto.randomUUID(), templateId: "senior-developer", templateVersion: 1, name: "Atlas", color: "sky",
+      model: { kind: "configured", modelId: "private-model" },
+    });
+    return { app, host, atlas, device: (await paired(app)).device };
+  }
+
+  it("approves on the phone what a counterpart asked for on the desktop, once", async () => {
+    const { app, host, atlas, device } = await withAtlas([call({ name: "remember", input: { fact: "Prefers small diffs" } }), say("Saved.")]);
+    const chat = await host.request("/v1/conversations", conversationSchema, { title: "Review", counterpartId: atlas.id });
+    const run = await host.send(desktop, { type: "owner.message", conversationId: chat.id, text: "Remember this" });
+
+    const waiting = await vi.waitFor(async () => {
+      const list = value("counterparts", await device.request({ op: "counterparts" }));
+      expect(list.activity).toMatchObject([{ counterpartId: atlas.id, conversationId: chat.id, title: "Review", state: "waiting" }]);
+      return list;
+    }, 4000);
+    expect(waiting.counterparts.find(({ id }) => id === atlas.id)).toEqual({
+      id: atlas.id, name: "Atlas", role: atlas.role, templateId: "senior-developer", color: "sky",
+    });
+    expect(value("conversations", await device.request({ op: "conversations", counterpartId: atlas.id }))).toMatchObject([{ id: chat.id }]);
+    // A phone app from before counterparts asks without one, and still gets the default Dual's chats only.
+    expect(value("conversations", await device.request({ op: "conversations" }))).toEqual([]);
+
+    const stream = device.stream(chat.id);
+    const { approvals } = value("conversation", await device.request({ op: "conversation", conversationId: chat.id }));
+    expect(approvals).toMatchObject([{ tool: "remember", status: "pending", counterpart: { name: "Atlas" } }]);
+    const decide = () => device.request({ op: "decide", approvalId: approvals[0]!.id, decision: "approve" });
+    expect((await decide()).reply).toMatchObject({ ok: true, value: { status: "approved" } });
+    expect((await decide()).reply).toMatchObject({ ok: false, status: 409 });
+
+    await stream.until((frame) => frame.event.data.type === "run.updated" && frame.event.data.run.status === "finished");
+    expect(await host.request(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ outcome: "done" });
+    expect(await host.request(`/v1/approvals/${approvals[0]!.id}`, approvalSchema)).toMatchObject({ status: "approved" });
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).toContain(atlas.id);
+  });
+
+  it("starts a chat for a counterpart, but not for an archived one", async () => {
+    const { host, atlas, device } = await withAtlas();
+    expect(value("createConversation", await device.request({ op: "createConversation", title: "From my phone", counterpartId: atlas.id })))
+      .toMatchObject({ title: "From my phone", counterpartId: atlas.id });
+    await host.request(`/v1/counterparts/${atlas.id}`, counterpartProfileSchema, { revision: atlas.revision, status: "archived" }, "PUT");
+    expect(value("counterparts", await device.request({ op: "counterparts" })).counterparts.map(({ id }) => id)).toEqual([DEFAULT_COUNTERPART_ID]);
+    expect((await device.request({ op: "createConversation", counterpartId: atlas.id })).reply).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it("keeps the list when a newer desktop uses a colour this app does not know", () => {
+    const item = { id: DEFAULT_COUNTERPART_ID, name: "Dual", role: "Assistant", templateId: "personal", color: "teal" };
+    expect(companionResults.counterparts.parse({ counterparts: [item], activity: [] }).counterparts[0]).toMatchObject({ name: "Dual", color: undefined });
   });
 });
 

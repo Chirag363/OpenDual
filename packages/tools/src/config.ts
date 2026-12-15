@@ -1,10 +1,11 @@
 // The owner's tools config (tools.json in the data directory) and the tool set it produces.
+import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tool } from "@opendual/core/tools";
 import { actionClassSchema } from "@opendual/protocol";
 import { z } from "zod";
-import { APP_RUNNER, APP_TOOL_CLASSES, appToolClassifier, appToolClassSchema, appsServer } from "./apps.ts";
+import { APP_RUNNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, appToolClassSchema, appsServer, type AppCatalog } from "./apps.ts";
 import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
 import { shellTool } from "./shell.ts";
 import { webFetchTool } from "./web.ts";
@@ -23,6 +24,8 @@ const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const serverSchema = z.strictObject({
   ...classes,
+  /** Persistent identity for servers added through Settings. Legacy entries use their transport fingerprint. */
+  grantId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   /** A local server, started as a child process and spoken to over stdio. */
   command: z.string().min(1).optional(),
   args: z.array(z.string()).optional(),
@@ -96,8 +99,19 @@ export function configuredMcpTransport(dataDir: string, server: McpServerConfig,
   return httpTransport({ url: url!, headers });
 }
 
+/** A connected MCP server on its own, so a counterpart can be granted just this one. */
+export interface LoadedServer { name: string; id: string; tools: Tool[] }
+
+/** Keep existing grants for legacy configs; Settings assigns fresh IDs to replacement servers. */
+function serverId({ grantId, command, args, cwd, url }: McpServerConfig): string {
+  return grantId ?? createHash("sha256").update(JSON.stringify([command, args ?? [], cwd, url])).digest("hex").slice(0, 32);
+}
+
 export interface LoadedTools {
   tools: Tool[];
+  servers: LoadedServer[];
+  /** The owner's connected apps, when a Composio key is set. */
+  apps?: AppCatalog;
   /** The owner's workspace folder: the only place file tools (and a writing Codex run) may change. */
   workspace: string;
   /** Servers or tools that could not be offered, for the host's log. */
@@ -137,41 +151,51 @@ export async function loadTools(dataDir: string, options: {
         url && encryptedToken ? options.mcpToken?.(name, url, encryptedToken) : undefined), settings];
     });
   const composioKey = options.composioKey;
-  if (composioKey && !Object.hasOwn(config.servers, "apps")) {
-    const classify = appToolClassifier(composioKey, config.apps?.tools ?? {});
+  const apps = composioKey ? appCatalog(composioKey, config.apps?.tools ?? {}) : undefined;
+  if (composioKey && apps && !Object.hasOwn(config.servers, "apps")) {
+    const classify = appToolClassifier(apps);
     sources.push(["apps", async () => httpTransport(await appsServer(composioKey)), { tools: APP_TOOL_CLASSES }, (tool) => {
       if (tool.name === `apps__${APP_RUNNER}`) tool.classify = classify;
     }]);
   }
 
-  const servers = await Promise.all(sources.map(async ([server, open, settings, adjust]) => {
+  const found = await Promise.all(sources.map(async ([server, open, settings, adjust]) => {
     let client: McpClient | undefined;
     try {
       client = await McpClient.connect(await open(), signal);
-      const found = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
+      const offered = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
       clients.push(client);
-      problems.push(...found.problems);
-      if (adjust) found.tools.forEach(adjust);
-      return found.tools;
+      problems.push(...offered.problems);
+      if (adjust) offered.tools.forEach(adjust);
+      return { server, tools: offered.tools };
     } catch (error) {
       // A server that connected but could not list its tools is not used, so it should not keep running.
       await client?.close();
       problems.push(`${server}: not connected: ${error instanceof Error ? error.message : String(error)}`);
-      return [];
+      return { server, tools: [] };
     }
   }));
 
   const tools = [...builtIn];
-  for (const tool of servers.flat()) {
-    if (taken.has(tool.name)) {
-      problems.push(`skipped tool "${tool.name}": the name is already used.`);
-      continue;
-    }
-    taken.add(tool.name);
-    tools.push(tool);
+  const servers: LoadedServer[] = [];
+  for (const { server, tools: offered } of found) {
+    const usable = offered.filter((tool) => {
+      if (taken.has(tool.name)) {
+        problems.push(`skipped tool "${tool.name}": the name is already used.`);
+        return false;
+      }
+      taken.add(tool.name);
+      return true;
+    });
+    tools.push(...usable);
+    // The Composio router is not a server the owner added: it reaches every account, so it is never granted.
+    const settings = Object.hasOwn(config.servers, server) ? config.servers[server] : undefined;
+    if (settings && usable.length) servers.push({ name: server, id: serverId(settings), tools: usable });
   }
   return {
     tools,
+    servers,
+    apps,
     workspace,
     problems,
     close: async () => {

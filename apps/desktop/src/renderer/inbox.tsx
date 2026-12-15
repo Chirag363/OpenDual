@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import type { CounterpartProfile, Inbox } from "@opendual/protocol";
-import { words } from "./approval.tsx";
+import { words } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });

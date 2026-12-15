@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
-import { words } from "@opendual/conversation";
+import { appAction, siteOf, words } from "@opendual/conversation";
 
 export interface Step {
   id: string;
@@ -15,7 +15,7 @@ function pathOf(input: unknown): string | undefined {
   return typeof path === "string" && path ? path : undefined;
 }
 
-const verbs: Record<string, (path?: string) => string> = {
+const verbs: Record<string, (path: string | undefined, input: unknown) => string> = {
   list_files: (path) => path ? `Listed ${path}` : "Listed project files",
   read_file: (path) => `Read ${path ?? "a file"}`,
   write_file: (path) => `Wrote ${path ?? "a file"}`,
@@ -23,6 +23,10 @@ const verbs: Record<string, (path?: string) => string> = {
   forget: () => "Forgot a fact",
   recall: () => "Searched its memory",
   current_time: () => "Checked the time",
+  web_fetch: (_path, input) => `Opened a page on ${siteOf(input)}`,
+  find_app_actions: () => "Looked up what it can do in an app",
+  read_from_app: (_path, input) => `Used an app: ${appAction(input)}`,
+  act_in_app: (_path, input) => `Used an app: ${appAction(input)}`,
   write_note: () => "Saved a note",
 };
 
@@ -33,7 +37,7 @@ export function workSteps(events: readonly StreamEvent[], runId: string, waiting
     if (owner !== runId || data.type !== "harness.event") continue;
     const item = data.event;
     if (item.type === "tool.call") {
-      const label = verbs[item.tool]?.(pathOf(item.input)) ?? words(item.tool);
+      const label = verbs[item.tool]?.(pathOf(item.input), item.input) ?? words(item.tool);
       steps.set(item.callId, { id: item.callId, label, state: "running" });
     } else if (item.type === "policy.decision") {
       const step = steps.get(item.callId);

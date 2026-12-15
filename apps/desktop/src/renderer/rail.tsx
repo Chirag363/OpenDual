@@ -1,19 +1,10 @@
 import { Archive, Inbox, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
+import { statusOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
-/** One line on what a counterpart is doing: waiting on the owner beats working beats idle. */
-export function statusOf(id: string, activity: Activity[]): { text: string; tone: "waiting" | "working" | "idle" } {
-  const mine = activity.filter((item) => item.counterpartId === id);
-  const waiting = mine.find((item) => item.state === "waiting");
-  if (waiting) return { text: "Waiting for your approval", tone: "waiting" };
-  const working = mine.find((item) => item.state === "working");
-  if (working) return { text: `Working on ${working.title}`, tone: "working" };
-  return { text: "Ready", tone: "idle" };
-}
 
 /** Whether a counterpart finished work the owner has not looked at since `seenAt`. */
 export function unread(id: string, recent: InboxFeed["recent"], seenAt: number): boolean {

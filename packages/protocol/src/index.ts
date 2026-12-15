@@ -1,4 +1,4 @@
-import { activitySchema } from "./counterparts.ts";
+import { activitySchema, configuredModelSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./counterparts.ts";
 
@@ -67,7 +67,10 @@ export type Commitment = z.infer<typeof commitmentSchema>;
 export const conversationSchema = z.object({
   id: idSchema, title: z.string(), createdAt: timestamp,
   counterpartId: idSchema.optional(), // Older hosts omit the default Dual.
+  /** The model for this chat only, over the counterpart's. */
+  model: configuredModelSchema.optional(),
 });
+export const updateConversationSchema = z.strictObject({ model: configuredModelSchema.nullable() });
 export const messageSchema = z.object({
   id: z.int().positive(), conversationId: idSchema, runId: idSchema,
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,

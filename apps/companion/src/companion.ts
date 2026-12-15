@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  conversationSchema, conversationsSchema, messagesSchema, runsSchema, approvalsSchema,
+  activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, messagesSchema, runsSchema, approvalsSchema,
   streamEventSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
-import { companionRequestSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
+import { companionCounterpartsSchema, companionRequestSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
@@ -151,9 +151,19 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
   async function perform(request: Exclude<CompanionRequest, { op: "pair" }>, presence: Presence): Promise<unknown> {
     const client = await options.host();
     switch (request.op) {
-      case "conversations": return client.request("/v1/conversations", conversationsSchema);
+      case "counterparts": {
+        const [profiles, activity] = await Promise.all([
+          client.request("/v1/counterparts", counterpartProfilesSchema), client.request("/v1/activity", activitySchema),
+        ]);
+        // The schema keeps only the fields a phone shows; a profile also holds folders, models and grants.
+        return companionCounterpartsSchema.parse({ counterparts: profiles.filter(({ status }) => status === "active"), activity });
+      }
+      case "conversations":
+        return client.request(`/v1/conversations${request.counterpartId ? `?counterpartId=${request.counterpartId}` : ""}`, conversationsSchema);
       case "createConversation":
-        return client.request("/v1/conversations", conversationSchema, request.title ? { title: request.title } : {});
+        return client.request("/v1/conversations", conversationSchema, {
+          ...(request.title && { title: request.title }), ...(request.counterpartId && { counterpartId: request.counterpartId }),
+        });
       case "conversation": {
         const base = `/v1/conversations/${request.conversationId}`;
         const [messages, runs, approvals] = await Promise.all([
@@ -222,8 +232,10 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     registry.touch(device.id);
     try {
       const value = await perform(message, phonePresence(device));
-      audit({
+      // An open phone asks who is doing what every few seconds; logging each would bury what it actually did.
+      if (message.op !== "counterparts") audit({
         device: device.id, op: message.op, ok: true,
+        ...("counterpartId" in message ? { counterpartId: message.counterpartId } : {}),
         ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
         ...("runId" in message ? { runId: message.runId } : {}),
         ...("approvalId" in message ? { approvalId: message.approvalId, decision: message.decision } : {}),

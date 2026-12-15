@@ -36,7 +36,7 @@
 | 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
 | 🛠️ **Tools and MCP** | A workspace folder for files, web fetch, a shell that asks before every command, and any MCP server listed in `tools.json`. |
-| 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can chat and approve actions from the phone. |
+| 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can chat with any of your counterparts, see who is waiting for you, and approve actions from the phone. |
 | 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT plan through Codex**. |
 | 🧪 **Evals** | Scripted scenarios cover every guard and policy outcome. A real run can be turned into a redacted regression test. |
 
@@ -75,7 +75,9 @@ pnpm host     # terminal 1: the local host
 pnpm chat     # terminal 2: the chat client
 ```
 
-For a single terminal, run `pnpm chat --direct`. Conversations, notes and run logs stay in `.opendual/`.
+To talk to one of your other counterparts, run `pnpm chat --counterpart Atlas`. `pnpm chat --list` shows who you have. Counterparts and what they may use are saved by the host, so chats here follow the same rules as the desktop.
+
+For a single terminal, run `pnpm chat --direct`. It has no counterparts: it is a standalone assistant with its own basic tools. Conversations, notes and run logs stay in `.opendual/`.
 
 #### Phone
 

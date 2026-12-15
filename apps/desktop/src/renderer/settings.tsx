@@ -5,7 +5,7 @@ import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { MemorySection } from "./memory.tsx";
 import { Brain } from "lucide-react";
-import { words } from "./approval.tsx";
+import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";

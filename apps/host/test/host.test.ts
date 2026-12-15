@@ -5,13 +5,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
-  activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
+  abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
+  routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -29,6 +30,8 @@ const dirs: string[] = [];
 const sockets: WebSocket[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   for (const socket of sockets.splice(0)) socket.terminate();
   for (const host of hosts.splice(0).reverse()) await host.close();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
@@ -287,6 +290,123 @@ it("limits scoped requests to granted workspace files and cancels a pending writ
   expect((await approve(stale.id)).status).toBe(409);
   expect(existsSync(join(root, "cancelled.txt"))).toBe(false);
 }, 20_000);
+
+it("runs one chat on its own model, over the counterpart's and over a Codex default", async () => {
+  const provider = scriptedProvider([say("One"), say("Two"), say("Three"), say("Four")]);
+  const app = await fixture({ provider });
+  const settings = await app.json("/v1/settings", settingsSchema);
+  await app.json("/v1/settings", settingsSchema, "PUT", { ...settings, provider: "codex" });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id, templateId: "custom", templateVersion: 1, name: "Dev" });
+  const ask = async (chatId: string) => {
+    const run = await app.send(chatId, "Hello");
+    const event = await app.stream(chatId).until(finished(run.id));
+    return event.data.type === "run.updated" ? event.data.run.counterpart : undefined;
+  };
+  const model = { kind: "configured", provider: "anthropic", modelId: "chat-model" };
+  for (const counterpartId of [id, DEFAULT_COUNTERPART_ID]) {
+    const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId });
+    const path = `/v1/conversations/${chat.id}`;
+    expect((await app.raw(path, "PUT", { model: { ...model, provider: "codex" } })).status).toBe(400);
+    expect((await app.raw(path, "PUT", { model, title: "x" })).status).toBe(400);
+    expect(await app.json(path, conversationSchema, "PUT", { model })).toEqual({ ...chat, model });
+    expect(await ask(chat.id)).toMatchObject({ provider: "anthropic", model: "chat-model", runner: "agent" });
+    expect(await app.json(path, conversationSchema, "PUT", { model: null })).toEqual(chat);
+  }
+  // Without the chat's model the scoped counterpart is back to needing one; with its own, the chat's still wins.
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Hello" }));
+  expect((await refused.json()).code).toBe("model-missing");
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, model: { ...model, modelId: "own-model" } });
+  expect(await ask(chat.id)).toMatchObject({ model: "own-model" });
+  await app.json(`/v1/conversations/${chat.id}`, conversationSchema, "PUT", { model });
+  expect(await ask(chat.id)).toMatchObject({ model: "chat-model" });
+  expect(await app.json(`/v1/counterparts/${id}/usage`, usageSchema)).toMatchObject({ days: 30, messages: 3 });
+}, 20_000);
+
+it("lets two counterparts share one Gmail account with different access, and only the granted MCP server", async () => {
+  const dataDir = await directory();
+  const fake = fileURLToPath(new URL("../../../packages/tools/test/fixtures/fake-mcp-server.ts", import.meta.url));
+  writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ servers: {
+    notes: { command: process.execPath, args: [fake], tools: { echo: "read" } }, other: { command: process.execPath, args: [fake, "other"] },
+  } }));
+  const actions: Record<string, object> = {
+    GMAIL_FETCH_EMAILS: { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } },
+    GMAIL_SEND_EMAIL: { slug: "GMAIL_SEND_EMAIL", name: "Send", tags: ["openWorldHint"], toolkit: { slug: "gmail" } },
+  };
+  const ran: string[] = [];
+  const realFetch = globalThis.fetch;
+  vi.stubEnv("COMPOSIO_API_KEY", "k");
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "backend.composio.dev") return realFetch(input, init);
+    const last = url.pathname.split("/").at(-1)!;
+    if (last === "connected_accounts") return Response.json({ items: [{ id: "ca_work", status: "ACTIVE", toolkit: { slug: "gmail" } }] });
+    if (url.pathname.includes("/tools/execute/")) {
+      ran.push(`${last} ${(JSON.parse(String(init?.body)) as { connected_account_id: string }).connected_account_id}`);
+      return Response.json({ data: { ok: true }, successful: true });
+    }
+    return actions[last] ? Response.json(actions[last]) : new Response("{}", { status: 404 });
+  });
+  const account = "gmail (Work)";
+  const send = { name: "act_in_app", input: { account, action: "GMAIL_SEND_EMAIL", arguments: { to: "a@example.com" } } };
+  const provider = scriptedProvider([
+    // The reader asks for the acting tool it was never offered, then tries to send through the reading one.
+    call(send), call({ name: "read_from_app", input: { account, action: "GMAIL_SEND_EMAIL" } }),
+    call({ name: "read_from_app", input: { account, action: "GMAIL_FETCH_EMAILS" } }), say("Read"),
+    call(send), say("Sent"), call(send),
+  ]);
+  const app = await fixture({ provider }, dataDir);
+  const abilities = await app.json("/v1/abilities", abilitiesSchema);
+  expect(abilities.servers.map(({ name, reads }) => [name, reads])).toEqual([["notes", 1], ["other", 0]]);
+  expect(abilities.apps!.write).toBeGreaterThan(abilities.apps!.read);
+  const notes = abilities.servers[0]!;
+  const make = async (access: "read" | "write", grants: object) => {
+    const profile = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+      id: randomUUID(), templateId: "custom", templateVersion: 1, name: access, apps: [{ account: "ca_work", app: "gmail", label: "Work", access }], ...grants,
+    });
+    const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: profile.id });
+    return { profile, chat, stream: app.stream(chat.id) };
+  };
+  // A server grant with another server's fingerprint opens nothing.
+  const reader = await make("read", { servers: [{ name: "other", id: notes.id }] });
+  const writer = await make("write", { web: true, servers: [{ name: "notes", id: notes.id }] });
+
+  const read = await app.send(reader.chat.id, "Any mail?");
+  await reader.stream.until(finished(read.id));
+  const memory = ["remember", "forget", "recall"];
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app"]);
+  expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
+  expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
+
+  const sent = await app.send(writer.chat.id, "Send it");
+  const asked = async (runId: string) => {
+    const event = await writer.stream.until((item) => item.runId === runId && item.data.type === "approval.updated");
+    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
+    return event.data.approval;
+  };
+  const approval = await asked(sent.id);
+  expect(ran).toHaveLength(1);
+  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: approval.id, decision: "approve" }));
+  await writer.stream.until(finished(sent.id));
+  expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
+  const offered = provider.requests[4]!.tools.map(({ name }) => name);
+  expect(offered.slice(0, 5)).toEqual([...memory, "web_fetch", "notes__echo"]);
+  expect(offered.slice(-3)).toEqual(["find_app_actions", "read_from_app", "act_in_app"]);
+  expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
+
+  // Taking the grant away while an action waits cancels it: nothing more is sent.
+  const revoked = await app.send(writer.chat.id, "And again");
+  await asked(revoked.id);
+  await app.json(`/v1/counterparts/${writer.profile.id}`, counterpartProfileSchema, "PUT", { revision: 1, apps: [] });
+  await writer.stream.until(finished(revoked.id));
+  expect(ran).toHaveLength(2);
+
+  const dual = await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", { revision: 1, web: true });
+  expect(dual.status).toBe(400);
+  const twice = [{ account: "ca_work", app: "gmail", access: "read" }, { account: "ca_work", app: "gmail", access: "write" }];
+  expect((await app.raw(`/v1/counterparts/${reader.profile.id}`, "PUT", { revision: 1, apps: twice })).status).toBe(400);
+}, 30_000);
 
 it("grants the configured workspace when a counterpart is created, and refuses any other folder", async () => {
   const app = await fixture({ provider: scriptedProvider([]) });

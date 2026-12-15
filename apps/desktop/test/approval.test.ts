@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { approvalInput } from "../src/renderer/approval.tsx";
+import { approvalInput } from "@opendual/conversation";
 
 it("shows directional controls in approval inputs as visible JSON escapes", () => {
   const control = String.fromCodePoint(0x202e);

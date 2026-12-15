@@ -9,7 +9,7 @@ const message = (error: unknown, fallback: string) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : fallback;
 // ponytail: connections come back as slugs only, so "googlecalendar" reads as "Google Calendar" by rule, not by lookup.
-const appName = (slug: string) => slug.replace(/^google(?=[a-z])/, "google ").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+export const appName = (slug: string) => slug.replace(/^google(?=[a-z])/, "google ").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const pending = (status: string) => status === "INITIATED" || status === "INITIALIZING";
 
 interface App { slug: string; name: string; about: string; icon: LucideIcon }

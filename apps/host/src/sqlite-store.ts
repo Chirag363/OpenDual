@@ -108,6 +108,11 @@ export class SqliteStore implements Store {
     return saved;
   }
 
+  saveConversation(conversation: Conversation): Conversation {
+    this.db.prepare("UPDATE conversations SET body = ? WHERE id = ?").run(JSON.stringify(conversation), conversation.id);
+    return conversation;
+  }
+
   listRuns(conversationId: string): Run[] {
     return this.db.prepare("SELECT body FROM runs WHERE conversation_id = ? ORDER BY rowid").all(conversationId).map(decode<Run>);
   }
@@ -129,6 +134,22 @@ export class SqliteStore implements Store {
       SELECT runs.body AS run, conversations.body AS conversation FROM runs JOIN conversations ON conversations.id = runs.conversation_id
       WHERE runs.status = 'finished' ORDER BY json_extract(runs.body, '$.finishedAt') DESC, runs.rowid DESC LIMIT ?
     `).all(limit).map((row) => ({ run: JSON.parse(String(row.run)) as Run, conversation: JSON.parse(String(row.conversation)) as Conversation }));
+  }
+
+  /** The owner's messages to a counterpart since a time, and the tokens all of its runs took. */
+  // ponytail: reads every event of those runs; asked for only when a profile opens. Total tokens on the run if it gets slow.
+  usage(counterpartId: string, since: number): { messages: number; inputTokens: number; outputTokens: number } {
+    const row = this.db.prepare(`
+      WITH mine AS (
+        SELECT runs.id, json_extract(runs.body, '$.origin.type') AS origin FROM runs JOIN conversations ON conversations.id = runs.conversation_id
+        WHERE conversations.counterpart_id = ? AND json_extract(runs.body, '$.createdAt') >= ?
+      )
+      SELECT (SELECT COUNT(*) FROM mine WHERE COALESCE(origin, 'message') IN ('message', 'speech')) AS messages,
+        COALESCE(SUM(json_extract(events.body, '$.data.event.inputTokens')), 0) AS input,
+        COALESCE(SUM(json_extract(events.body, '$.data.event.outputTokens')), 0) AS output
+      FROM events JOIN mine ON mine.id = events.run_id WHERE json_extract(events.body, '$.data.event.type') = 'model.response'
+    `).get(counterpartId, since)!;
+    return { messages: Number(row.messages), inputTokens: Number(row.input), outputTokens: Number(row.output) };
   }
 
   unfinishedRuns(): Run[] {

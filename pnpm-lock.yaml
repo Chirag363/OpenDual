@@ -30,6 +30,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@opendual/conversation':
+        specifier: workspace:*
+        version: link:../../packages/conversation
       '@opendual/core':
         specifier: workspace:*
         version: link:../../packages/core

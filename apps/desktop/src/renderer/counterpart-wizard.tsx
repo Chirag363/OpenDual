@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { Conversation, CounterpartTemplate, CreateCounterpart, Settings, Traits } from "@opendual/protocol";
-import type { Color } from "./identity.tsx";
+import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Settings, Traits } from "@opendual/protocol";
+import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
+import { appName } from "./apps.tsx";
+import type { Color } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -10,9 +12,8 @@ type Step = "role" | "identity" | "access" | "review";
 const steps: Step[] = ["role", "identity", "access", "review"];
 type Native = "anthropic" | "openai-compatible";
 
-export interface Draft extends Persona {
+export interface Draft extends Persona, Grants {
   template?: CounterpartTemplate;
-  access: "none" | "read" | "write";
   provider: Native;
   modelId: string;
 }
@@ -20,6 +21,7 @@ export interface Draft extends Persona {
 const starting: Record<string, { color: Color; traits: Traits }> = {
   personal: { color: "coral", traits: { tone: 35, detail: 30, initiative: 25 } },
   "senior-developer": { color: "sky", traits: { tone: 75, detail: 60, initiative: 35 } },
+  researcher: { color: "lilac", traits: { tone: 55, detail: 70, initiative: 40 } },
 };
 
 /** What the host gets. Codex runs tools in its own sandbox, so a scoped counterpart names a native model instead. */
@@ -35,6 +37,7 @@ export function creationInput(id: string, draft: Draft, settings: Settings | und
     model: codex ? { kind: "configured", provider: draft.provider, modelId: draft.modelId.trim() } : { kind: "inherit" },
     color: draft.color, traits: draft.traits,
     workspace: folder && draft.access !== "none" ? { root: folder, access: draft.access } : null,
+    ...(draft.web && { web: true }), ...(draft.apps.length > 0 && { apps: draft.apps }), ...(draft.servers.length > 0 && { servers: draft.servers }),
   };
 }
 
@@ -50,9 +53,10 @@ export function CounterpartWizard({ api, dismiss, finish }: {
   const [templates, setTemplates] = useState<CounterpartTemplate[]>();
   const [settings, setSettings] = useState<Settings>();
   const [folder, setFolder] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [step, setStep] = useState<Step>("role");
   const [draft, setDraft] = useState<Draft>({
-    name: "", style: "", responsibilities: "", access: "none", provider: "anthropic", modelId: "",
+    name: "", style: "", responsibilities: "", access: "none", web: false, apps: [], servers: [], provider: "anthropic", modelId: "",
     color: "amber", traits: { tone: 50, detail: 50, initiative: 30 },
   });
   const [busy, setBusy] = useState(false);
@@ -61,6 +65,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
   useEffect(() => {
     dialog.current?.showModal();
     let active = true;
+    void api.counterparts().then((items) => { if (active) setProfiles(items); }).catch(() => {}); // only names who else shares an app
     void Promise.all([api.templates(), api.settings(), api.workspace()]).then(([items, saved, workspace]) => {
       if (!active) return;
       setTemplates(items);
@@ -76,7 +81,9 @@ export function CounterpartWizard({ api, dismiss, finish }: {
       name: template.id === "custom" ? "" : template.role,
       style: template.style,
       responsibilities: template.responsibilities.join("\n"),
-      access: template.id === "senior-developer" ? "write" : "none",
+      // Suggestions only set the switches on the next step: nothing is granted until the owner creates it.
+      access: template.suggestedTools.includes("write_file") ? "write" : "none",
+      web: template.suggestedTools.includes("web_fetch"), apps: [], servers: [],
       ...(starting[template.id] ?? { color: "amber", traits: { tone: 50, detail: 50, initiative: 30 } }),
     }));
     setStep("identity");
@@ -126,17 +133,10 @@ export function CounterpartWizard({ api, dismiss, finish }: {
           role={draft.template?.role} templateId={draft.template?.id} />}
 
         {step === "access" && <fieldset>
-          <legend>Project folder</legend>
-          {folder ? <>
-            <p className="settings-note">{name} can only open files inside the folder you grant. Every file it writes waits for your approval.</p>
-            <p className="wizard-path" title={folder}>{folder}</p>
-            {(["none", "read", "write"] as const).map((access) => <label key={access} className="wizard-choice">
-              <input type="radio" name="access" checked={draft.access === access} onChange={() => setDraft({ ...draft, access })} />
-              {access === "none" ? "No access" : access === "read" ? "Read files" : "Read files, and write after approval"}
-            </label>)}
-          </> : <p className="settings-note">No project folder is configured for OpenDual, so {name} starts without file access.
-            You can create it now and grant a folder later.</p>}
-          <p className="settings-note">Apps and shell commands are not available to counterparts yet.</p>
+          <legend>What {name} can use</legend>
+          <p className="settings-note">Anything that writes, sends or changes something waits for your approval. You can skip this and change it later in its Abilities tab.</p>
+          <AbilityPicker api={api} name={name} folder={folder} grants={draft} change={(next) => setDraft((current) => ({ ...current, ...next }))}
+            suggested={draft.template?.suggestedApps.map(appSlug)} others={profiles} />
         </fieldset>}
 
         {step === "review" && <fieldset>
@@ -145,7 +145,10 @@ export function CounterpartWizard({ api, dismiss, finish }: {
             <dt>Name</dt><dd>{name} · {draft.template?.role}</dd>
             <dt>Handles</dt><dd>{draft.responsibilities.split("\n").filter((line) => line.trim()).join(", ") || "Nothing listed yet"}</dd>
             <dt>Files</dt><dd>{input?.workspace ? `${input.workspace.access === "write" ? "Read and write" : "Read only"} in ${input.workspace.root}` : "No access"}</dd>
-            <dt>Asks first</dt><dd>Every file write and every fact it saves to memory</dd>
+            <dt>Web pages</dt><dd>{draft.web ? "Can open them, following your approval rules" : "No access"}</dd>
+            <dt>Apps</dt><dd>{draft.apps.map((item) => `${appName(item.app)}${item.label ? ` (${item.label})` : ""}: ${item.access === "write" ? "reads, and acts after approval" : "reads"}`).join(", ") || "None"}</dd>
+            {draft.servers.length > 0 && <><dt>MCP servers</dt><dd>{draft.servers.map((item) => item.name).join(", ")}</dd></>}
+            <dt>Asks first</dt><dd>Everything it writes, sends or changes, and every fact it saves to memory</dd>
             <dt>Memory</dt><dd>Private. Share facts from Settings, Memory.</dd>
             <dt>Model</dt><dd>{settings?.provider === "codex" ? "Needs its own model (below)" : `Your default model, ${settings?.model ?? "loading"}`}</dd>
           </dl>

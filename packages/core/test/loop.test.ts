@@ -53,6 +53,15 @@ function lastResults(added: MessageParam[]) {
 }
 
 describe("runAgent", () => {
+  it("counts cached prompt tokens as input", async () => {
+    const provider = scriptedProvider([say("hi")]);
+    const { events } = await run([], { provider: { ...provider, turn: async (request) => {
+      const message = await provider.turn(request);
+      return { ...message, usage: { ...message.usage, input_tokens: 3, cache_creation_input_tokens: 20, cache_read_input_tokens: 400 } };
+    } } });
+    expect(events.find((event) => event.type === "model.response")).toMatchObject({ inputTokens: 423 });
+  });
+
   it("ends with done when the model answers without tools", async () => {
     const { result, events } = await run([say("hello")]);
     expect(result.outcome).toBe("done");

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@opendual/conversation": "workspace:*",
     "@opendual/core": "workspace:*",
     "@opendual/host": "workspace:*",
     "@opendual/host-client": "workspace:*",

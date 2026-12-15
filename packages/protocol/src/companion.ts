@@ -2,6 +2,7 @@
 // every one travels sealed (see @opendual/secure-channel). The request union is the companion's whole allowlist:
 // settings, keys and tool configuration have no operation at all.
 import { z } from "zod";
+import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
@@ -14,8 +15,13 @@ const sealed = {
 
 export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("pair"), name: z.string().trim().min(1).max(60) }),
-  z.strictObject({ ...sealed, op: z.literal("conversations") }),
-  z.strictObject({ ...sealed, op: z.literal("createConversation"), title: z.string().trim().min(1).max(200).optional() }),
+  z.strictObject({ ...sealed, op: z.literal("counterparts") }),
+  // Without a counterpartId both mean the default Dual, as they did before phones knew about counterparts. A desktop
+  // from then refuses the field, so a phone sends it only for a counterpart that `counterparts` named.
+  z.strictObject({ ...sealed, op: z.literal("conversations"), counterpartId: idSchema.optional() }),
+  z.strictObject({
+    ...sealed, op: z.literal("createConversation"), title: z.string().trim().min(1).max(200).optional(), counterpartId: idSchema.optional(),
+  }),
   z.strictObject({ ...sealed, op: z.literal("conversation"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("send"), conversationId: idSchema, text: z.string().trim().min(1).max(16_000) }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
@@ -24,9 +30,24 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
 
 export const conversationStateSchema = z.object({ messages: messagesSchema, runs: runsSchema, approvals: approvalsSchema });
 
+/**
+ * Who the owner can talk to from a phone, and what each is doing. Only what the phone shows: a counterpart's folder,
+ * model and grants stay on the computer. A colour newer than the app reads as none rather than losing the list.
+ */
+export const companionCounterpartsSchema = z.object({
+  counterparts: z.array(z.object({
+    id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
+    color: counterpartProfileSchema.shape.color.catch(undefined),
+  })),
+  activity: activitySchema,
+});
+export type CompanionCounterparts = z.infer<typeof companionCounterpartsSchema>;
+export type PhoneCounterpart = CompanionCounterparts["counterparts"][number];
+
 /** What each operation returns on success. */
 export const companionResults = {
   pair: z.object({ name: z.string() }),
+  counterparts: companionCounterpartsSchema,
   conversations: conversationsSchema,
   createConversation: conversationSchema,
   conversation: conversationStateSchema,

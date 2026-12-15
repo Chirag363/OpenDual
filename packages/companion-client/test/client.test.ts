@@ -9,7 +9,7 @@ import { defineTool } from "@opendual/core/tools";
 import { startHost } from "@opendual/host";
 import { readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
-import type { StreamEvent } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type StreamEvent } from "@opendual/protocol";
 import { envelopeSchema, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -172,4 +172,15 @@ it("moves the stream to the next address when one cannot be reached", async () =
   cleanup.push(async () => close());
   await waitFor(() => opened);
   expect(closes).toHaveLength(1);
+});
+
+it("falls back to the default Dual alone with a desktop from before counterparts", async () => {
+  const app = await world();
+  const { client, pairing } = await pairedClient(app);
+  expect((await client.counterparts())?.counterparts.map((item) => item.id)).toEqual([DEFAULT_COUNTERPART_ID]);
+  const older: typeof fetch = async () => new Response(JSON.stringify({ error: "Unsupported request." }), { status: 400 });
+  await expect(companionClient({ pairing, random, fetch: older }).counterparts()).resolves.toBeUndefined();
+  // Anything else is a real problem, not an older desktop.
+  app.companion.revoke(pairing.deviceId);
+  await expect(client.counterparts()).rejects.toMatchObject({ status: 401 });
 });

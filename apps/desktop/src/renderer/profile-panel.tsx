@@ -1,33 +1,35 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Archive, FolderOpen, Pencil, Plug, RotateCcw, SquareTerminal, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type SavedFact, type Settings } from "@opendual/protocol";
+import { useEffect, useState, type CSSProperties } from "react";
+import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
+import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type SavedFact, type Settings, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { Avatar, colorOf } from "./identity.tsx";
+import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
+import { colorOf } from "@opendual/conversation";
+import { Avatar } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
-export type Tab = "profile" | "activity" | "memory";
+export type Tab = "profile" | "abilities" | "activity" | "memory";
 const dials = [
   { key: "tone", left: "Gentle", right: "Direct" },
   { key: "detail", left: "Brief", right: "Thorough" },
   { key: "initiative", left: "Asks first", right: "Proposes and acts" },
 ] as const;
 
-/** The model a counterpart runs on: its own, or the owner's default. */
-export function modelOf(profile: CounterpartProfile | undefined, settings: Settings | undefined): string {
+const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
+  if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
+  return `${count.format(messages)} ${messages === 1 ? "message" : "messages"} · ${count.format(inputTokens)} tokens read · ${count.format(outputTokens)} written`;
+}
+
+/** The model a chat runs on: its own, else the counterpart's, else the owner's default. */
+export function modelOf(profile: CounterpartProfile | undefined, settings: Settings | undefined, chat?: Conversation): string {
+  if (chat?.model) return chat.model.modelId;
   if (profile?.model.kind === "configured") return profile.model.modelId;
   return settings?.provider === "codex" ? "Codex" : settings?.model ?? "Default model";
 }
 
-/** What a counterpart may do, in a few plain words, for the composer. */
-export function accessSummary(profile: CounterpartProfile | undefined, folder: string | null): string {
-  if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Asks before it writes";
-  const access = profile.workspace?.root === folder ? profile.workspace?.access : undefined;
-  return access === "write" ? "Reads your project · asks before writing" : access === "read" ? "Reads your project · cannot write" : "No file access";
-}
-
-export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload }: {
+export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps }: {
   api: DesktopApi;
   profile: CounterpartProfile | undefined;
   profiles: CounterpartProfile[];
@@ -43,11 +45,23 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   restore: () => void;
   changed: (profile: CounterpartProfile) => void;
   reload: () => void;
+  /** It has work in progress, which changing what it may use stops. */
+  working: boolean;
+  /** Settings is open over the panel. */
+  paused: boolean;
+  openApps: () => void;
 }) {
   const [facts, setFacts] = useState<SavedFact[]>();
   const [problem, setProblem] = useState("");
   const [granting, setGranting] = useState(false);
+  const [usage, setUsage] = useState<Usage | "failed">();
   const id = profile?.id;
+  useEffect(() => {
+    if (tab !== "profile" || !id) return;
+    let active = true;
+    void api.usage(id).then((value) => { if (active) setUsage(value); }).catch(() => { if (active) setUsage("failed"); });
+    return () => { active = false; };
+  }, [api, id, tab]);
   useEffect(() => {
     if (tab !== "memory" || !id) return;
     let active = true;
@@ -57,15 +71,17 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   }, [api, id, tab]);
 
   const scoped = id !== DEFAULT_COUNTERPART_ID;
-  const granted = profile?.workspace && profile.workspace.root === folder ? profile.workspace.access : "none";
-  async function grant(access: "none" | "read" | "write") {
-    if (!profile || !folder) return;
+  async function grant({ access, ...rest }: Partial<Grants>) {
+    if (!profile) return;
     setProblem("");
     setGranting(true);
     try {
-      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, workspace: access === "none" ? null : { root: folder, access } }));
+      changed(await api.updateCounterpart(profile.id, {
+        revision: profile.revision, ...rest,
+        ...(access && { workspace: access === "none" || !folder ? null : { root: folder, access } }),
+      }));
     } catch (error) {
-      setProblem(errorText(error, "Could not change its folder access."));
+      setProblem(errorText(error, "Could not change what it can use."));
       reload();
     } finally {
       setGranting(false);
@@ -76,7 +92,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
       <header className="panel-tabs">
         <div role="tablist" aria-label="Panel">
-          {(["profile", "activity", "memory"] as const).map((name) => (
+          {(["profile", "abilities", "activity", "memory"] as const).map((name) => (
             <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name[0]!.toUpperCase() + name.slice(1)}</button>
           ))}
         </div>
@@ -107,18 +123,9 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
         </section>}
 
         <section>
-          <h3>Can use</h3>
-          {scoped ? <>
-            <Grant icon={FolderOpen} on={granted !== "none"} name="Project folder"
-              detail={folder ?? "No project folder is set up for OpenDual"} level={folder ? <select aria-label={`${profile.name}'s access to the project folder`}
-                value={granted} disabled={granting} onChange={(event) => void grant(event.target.value as typeof granted)}>
-                <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>
-              </select> : "Off"} />
-            <Grant icon={Plug} on={false} name="Connected apps" detail="Not available to counterparts yet" level="Off" />
-            <Grant icon={SquareTerminal} on={false} name="Shell" detail="Not available to counterparts yet" level="Off" />
-          </> : <Grant icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and the apps you connected" level="Asks before writes" />}
-          {problem && <p role="alert" className="inline-error">{problem}</p>}
-          <p className="panel-note">{scoped ? "Every file it writes and every fact it saves waits for your approval. " : ""}Model: <span className="mono">{modelOf(profile, settings)}</span></p>
+          <h3>Last {typeof usage === "object" ? usage.days : 30} days</h3>
+          <p className="panel-note">{!usage ? "Loading…" : usage === "failed" ? "Could not load usage." : usageText(usage)}</p>
+          <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
         </section>
 
         {scoped && <section className="panel-manage">
@@ -126,6 +133,16 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
             ? <button type="button" className="button button-green" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
             : <button type="button" className="quiet-button" onClick={archive}><Archive aria-hidden="true" />Archive {profile.name}</button>}
         </section>}
+      </div>}
+
+      {tab === "abilities" && profile && <div className="panel-body">
+        {scoped ? <>
+          <p className="panel-note">What {profile.name} can use. Anything that writes, sends or changes something waits for your approval.
+            {working && ` Changing this stops what ${profile.name} is working on now.`}</p>
+          {problem && <p role="alert" className="inline-error">{problem}</p>}
+          <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
+            disabled={granting || profile.status === "archived"} others={profiles.filter((item) => item.id !== id)} paused={paused} openApps={openApps} />
+        </> : <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">Asks before writes</Ability>}
       </div>}
 
       {tab === "activity" && <Timeline thread={thread} />}
@@ -141,12 +158,4 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
       </div>}
     </aside>
   );
-}
-
-function Grant({ icon: Icon, on, name, detail, level }: { icon: typeof Plug; on: boolean; name: string; detail: string; level: ReactNode }) {
-  return <div className="grant">
-    <Icon aria-hidden="true" data-on={on ? "" : undefined} />
-    <span><strong>{name}</strong><span title={detail}>{detail}</span></span>
-    <em>{level}</em>
-  </div>;
 }

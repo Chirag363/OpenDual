@@ -2,13 +2,17 @@ import { on } from "node:events";
 import { stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
 import { HostError, hostClient } from "@opendual/host-client";
-import { approvalSchema, conversationSchema, streamEventSchema, type Run } from "@opendual/protocol";
+import { statusOf } from "@opendual/conversation";
+import {
+  activitySchema, approvalSchema, conversationSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, streamEventSchema,
+  type CounterpartProfile, type Run,
+} from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { terminalText, type Terminal } from "./terminal.ts";
 
 const presence: Presence = { kind: "terminal", name: "Terminal", can: ["text", "owner"] };
 
-export async function hostChat(terminal: Terminal): Promise<void> {
+function connect() {
   const { dataDir, port } = localConfig();
   let token: string;
   try {
@@ -16,18 +20,47 @@ export async function hostChat(terminal: Terminal): Promise<void> {
   } catch {
     throw new Error("Could not read the local host token. Start the host with pnpm host.");
   }
-  const client = hostClient(port, token, "Could not verify the local OpenDual host. Start it with pnpm host.");
+  return hostClient(port, token, "Could not verify the local OpenDual host. Start it with pnpm host.");
+}
+
+const activeCounterparts = async (client: ReturnType<typeof hostClient>) =>
+  (await client.request("/v1/counterparts", counterpartProfilesSchema)).filter(({ status }) => status === "active");
+
+/** The counterpart the owner named, ignoring case, or by id when two share a name. */
+export function pickCounterpart(profiles: CounterpartProfile[], wanted: string): CounterpartProfile {
+  const key = wanted.trim().toLowerCase();
+  const matches = profiles.filter(({ id, name }) => id === key || name.toLowerCase() === key);
+  if (matches.length === 1) return matches[0]!;
+  if (matches.length) {
+    throw new Error(`More than one counterpart is called ${matches[0]!.name}. Use an ID instead:\n${matches.map(({ id, role }) => `  ${id}  ${role}`).join("\n")}`);
+  }
+  throw new Error(`No counterpart is called "${wanted}". You have: ${profiles.map(({ name }) => name).join(", ")}.`);
+}
+
+export async function listCounterparts(): Promise<void> {
+  const client = connect();
+  const [profiles, activity] = await Promise.all([activeCounterparts(client), client.request("/v1/activity", activitySchema)]);
+  for (const { id, name, role } of profiles) {
+    stdout.write(terminalText(`${name}${id === DEFAULT_COUNTERPART_ID ? " (default)" : ""} · ${role} · ${statusOf(id, activity).text}\n`));
+  }
+}
+
+export async function hostChat(terminal: Terminal, counterpart?: string): Promise<void> {
+  const client = connect();
+  // Checked before the first message, so a mistyped name never reaches someone else.
+  const chosen = counterpart === undefined ? undefined : pickCounterpart(await activeCounterparts(client), counterpart);
+  const name = chosen?.name ?? "dual";
   let conversationId: string | undefined;
   for (;;) {
     const text = (await terminal.ask("you › "))?.trim();
     if (text === undefined) return;
     if (!text) continue;
-    conversationId ??= (await client.request("/v1/conversations", conversationSchema, {})).id;
+    conversationId ??= (await client.request("/v1/conversations", conversationSchema, chosen ? { counterpartId: chosen.id } : {})).id;
     const stop = new AbortController();
     terminal.onInterrupt(() => stop.abort());
     try {
       const run = await client.send(presence, { type: "owner.message", conversationId, text });
-      stdout.write("dual › ");
+      stdout.write(terminalText(`${name} › `));
       await watchRun(client, terminal, run, stop.signal);
     } finally {
       terminal.onInterrupt();
