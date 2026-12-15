@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
@@ -9,6 +9,7 @@ import { Avatar, colorOf, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
+import { ModelPicker } from "./model-picker.tsx";
 import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
@@ -52,6 +53,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
+  const [pickingModel, setPickingModel] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -327,7 +329,8 @@ export function App({ api }: { api: DesktopApi }) {
             <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>
           </div>
           <div className="chat-chips">
-            <span className="chip mono" title="Model">{modelOf(me, settings)}</span>
+            <button type="button" className="chip chip-button mono" title="Choose a model" aria-haspopup="dialog" disabled={!me || !settings || archived}
+              onClick={() => setPickingModel(true)}>{modelOf(me, settings, chat)}<ChevronDown aria-hidden="true" /></button>
             {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
             <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
             <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, abilities, activity and memory" aria-pressed={panel === "profile"}
@@ -386,7 +389,7 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {needsModel && me && <div className="state-notice" role="status">
             <span><strong>{name} needs its own model.</strong> Codex can't ask before it acts, so {name} uses an API model instead.</span>
-            <button type="button" className="button button-line" onClick={() => setManaging({ kind: "edit", id: me.id })}>Choose a model</button>
+            <button type="button" className="button button-line" onClick={() => setPickingModel(true)}>Choose a model</button>
           </div>}
           {tip && <div className="first-tip" role="note">
             <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
@@ -438,6 +441,9 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
+      {pickingModel && me && settings && <ModelPicker api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
+        dismiss={() => setPickingModel(false)} savedProfile={changed} reload={reload} openSettings={() => { setPickingModel(false); setSettingsOpen("model"); }}
+        savedChat={(saved) => setConversations((items) => items.map((item) => item.id === saved.id ? saved : item))} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);

@@ -506,6 +506,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .switch:checked::after { transform: translateX(14px); background: var(--surface); }
 .switch:disabled { opacity: .5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
+.chip-button { min-height: 24px; cursor: pointer; }
+.chip-button:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.model-scope { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .fact { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; overflow-wrap: anywhere; }
 @media (max-width: 1100px) {
   .workspace-with-panel { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }

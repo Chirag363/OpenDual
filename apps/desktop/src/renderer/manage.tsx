@@ -8,7 +8,7 @@ import { lines, PersonaFields, type Persona } from "./persona.tsx";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-function Frame({ title, dismiss, footer, wide, children }: { title: string; dismiss: () => void; footer: ReactNode; wide?: boolean; children: ReactNode }) {
+export function Frame({ title, dismiss, footer, wide, children }: { title: string; dismiss: () => void; footer: ReactNode; wide?: boolean; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => { dialog.current?.showModal(); }, []);

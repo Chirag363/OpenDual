@@ -5,6 +5,7 @@ import type { DesktopApi } from "../src/shared/bridge.ts";
 import { CounterpartWizard, creationInput, type Draft } from "../src/renderer/counterpart-wizard.tsx";
 import { sampleReply } from "../src/renderer/persona.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "../src/renderer/manage.tsx";
+import { ModelPicker } from "../src/renderer/model-picker.tsx";
 import { InboxPanel } from "../src/renderer/inbox.tsx";
 
 const template: CounterpartTemplate = {
@@ -109,4 +110,17 @@ it("offers only a name and colour for the default Dual, whose replies follow its
   expect(html).toContain("Name and colour");
   expect(html).not.toContain("type=\"range\"");
   expect(html).not.toContain("How it should communicate");
+});
+
+it("offers a model for one chat or for every chat, and sends the default Dual to Settings", () => {
+  const chat = { id, title: "Review", createdAt: 1, counterpartId: id };
+  const picker = (props: Partial<Parameters<typeof ModelPicker>[0]>) => renderToStaticMarkup(<ModelPicker api={{} as DesktopApi} profile={profile} chat={chat}
+    settings={settings} working dismiss={() => {}} savedChat={() => {}} savedProfile={() => {}} reload={() => {}} openSettings={() => {}} {...props} />);
+  expect(picker({})).toContain("This chat only");
+  expect(picker({})).not.toContain("Use Atlas&#x27;s model");
+  expect(picker({ chat: { ...chat, model: { kind: "configured", provider: "anthropic", modelId: "chat-model" } } })).toMatch(/value="chat-model"[\s\S]*Use Atlas&#x27;s model/);
+  expect(picker({ chat: undefined })).toContain("after its first message");
+  // Under Codex a counterpart without a model needs one for everything it does, and saving that stops its work.
+  expect(picker({ settings: { ...settings, provider: "codex" } as Settings })).toContain("Saving stops what Atlas is working on now.");
+  expect(picker({ chat: undefined, profile: { ...profile, id: DEFAULT_COUNTERPART_ID } })).toContain("uses the model in Settings");
 });
