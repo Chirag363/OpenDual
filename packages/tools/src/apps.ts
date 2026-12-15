@@ -192,11 +192,11 @@ const MAX_ACTIONS = 8;
 /** An action's input schema past this size is left out: a search result would cost more than it helps. */
 const MAX_PARAMETERS_CHARS = 8_000;
 
-/** How an account is named to the model and in approvals: "gmail (Work)". Two accounts never share a name. */
+/** Show friendly names where unique. Brackets keep ID fallbacks distinct from every friendly name. */
 export function accountNames(grants: readonly AppGrant[]): Map<string, AppGrant> {
   const named = (grant: AppGrant) => `${grant.app} (${grant.label ?? grant.account})`;
   return new Map(grants.map((grant) => [
-    grants.filter((other) => named(other) === named(grant)).length > 1 ? `${grant.app} (${grant.account})` : named(grant), grant,
+    grants.filter((other) => named(other) === named(grant)).length > 1 ? `${grant.app} [${grant.account}]` : named(grant), grant,
   ]));
 }
 

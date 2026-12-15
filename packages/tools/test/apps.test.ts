@@ -188,7 +188,14 @@ describe("a counterpart's granted accounts", () => {
   });
 
   it("names accounts apart even when their labels match", () => {
-    expect([...accountNames([grant("ca_work", "read", "Me"), grant("ca_home", "read", "Me")]).keys()]).toEqual(["gmail (ca_work)", "gmail (ca_home)"]);
+    const work = grant("ca_work", "read", "Me");
+    const home = grant("ca_home", "read", "Me");
+    const other = grant("ca_other", "write", "ca_work");
+    expect([...accountNames([work, home, other])]).toEqual([
+      ["gmail [ca_work]", work],
+      ["gmail [ca_home]", home],
+      ["gmail (ca_work)", other],
+    ]);
     expect(grantedAppTools(appCatalog("k", {}), [])).toEqual([]);
   });
 });
