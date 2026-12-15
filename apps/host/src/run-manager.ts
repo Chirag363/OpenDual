@@ -11,7 +11,7 @@ import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import type { Settings, StreamEvent } from "@opendual/protocol";
 import { startCodex, type CodexCommand } from "./codex.ts";
-import { counterpartScope, type FileWorkspace } from "./counterpart-run.ts";
+import { counterpartScope, type Grantable } from "./counterpart-run.ts";
 import { REPLY_STYLE } from "./demo.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
@@ -20,7 +20,8 @@ import type { SqliteStore } from "./sqlite-store.ts";
 export { INTERRUPTED_NOTE } from "@opendual/core/orchestrator";
 
 interface RunManagerOptions {
-  workspace?: FileWorkspace;
+  /** What scoped counterparts can be granted. */
+  grantable?: Grantable;
   store: SqliteStore;
   settings: () => Settings;
   provider: (settings: Settings) => Provider;
@@ -48,7 +49,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   };
   return new Orchestrator({
     resolveRun: (run, settings) => {
-      const scope = counterpartScope(store, run.conversationId, settings, options.settings, options.workspace, options.embedder);
+      const scope = counterpartScope(store, run.conversationId, settings, options.settings, options.grantable, options.embedder);
       if (scope.tools && (run.origin.type !== "message" || run.lane !== "normal")) {
         throw new Error("Scoped profiles support typed requests only.");
       }

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { realpathSync, writeFileSync } from "node:fs";
-import { nativeSettings, type FileWorkspace } from "./counterpart-run.ts";
+import { abilitiesOf, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -172,14 +172,18 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       root: realpathSync(loaded.workspace),
       tools: loaded.tools.filter((tool) => ["read_file", "list_files", "write_file"].includes(tool.name)),
     };
-    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, codex, workspace }, token, store, release);
+    const grantable: Grantable | undefined = loaded && {
+      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
+      servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
+    };
+    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, codex, grantable }, token, store, release);
   } catch (error) {
     await release();
     throw error;
   }
 }
 
-async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; workspace?: FileWorkspace }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; grantable?: Grantable }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -195,8 +199,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => (codexFound ??= await findCodex());
+  const folder = options.grantable?.workspace?.root;
   const manager = runManager({
-    workspace: options.workspace,
+    grantable: options.grantable,
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, tools: options.tools,
     // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
@@ -385,7 +390,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (url.pathname === "/v1/workspace" && (request.method === "GET" || request.method === "PUT")) {
       const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
       const current = settings();
-      const path = options.workspace?.root ?? options.codex?.workspace ?? null;
+      const path = folder ?? options.codex?.workspace ?? null;
       if (update && (current.provider !== "codex" || (update.codexSandbox === "workspace-write" && !path))) {
         throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
       }
@@ -419,6 +424,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         return respond(response, 200, { text: readOwnerProfile(options.dataDir) });
       }
     }
+    if (collection === "abilities" && id === undefined && method === "GET") {
+      return respond(response, 200, abilitiesOf(options.grantable ?? {}));
+    }
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);
     }
@@ -426,7 +434,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema);
-        if (input.workspace && input.workspace.root !== options.workspace?.root) {
+        if (input.workspace && input.workspace.root !== folder) {
           throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
         }
         const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
@@ -450,8 +458,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         if (method === "PUT") {
           const changes = await readJson(request, updateCounterpartSchema);
           const current = found(store.getCounterpart(id));
-          if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== options.workspace?.root)) {
+          if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== folder)) {
             throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
+          }
+          if (id === DEFAULT_COUNTERPART_ID && (changes.apps?.length || changes.servers?.length || changes.web)) {
+            throw new RequestError(400, "The default Dual already uses everything you connected.");
           }
           if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
             throw new RequestError(409, "The default Dual must stay active.");
