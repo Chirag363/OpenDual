@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
-import { words } from "@opendual/conversation";
-import { appAction, siteOf } from "./approval.tsx";
+import { appAction, siteOf, words } from "@opendual/conversation";
 
 export interface Step {
   id: string;

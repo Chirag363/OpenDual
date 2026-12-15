@@ -1,0 +1,73 @@
+// How a counterpart and what it asks for read in words and colour, the same on the desktop and the phone.
+import type { Activity, Approval, CounterpartProfile } from "@opendual/protocol";
+import { approvalInput, words } from "./text.ts";
+
+export type Color = NonNullable<CounterpartProfile["color"]>;
+export const palette: Record<Color, string> = {
+  sky: "#7cc4ff", coral: "#ff9a86", lilac: "#c9a7ff", lime: "#c8f169", amber: "#f5c451",
+};
+const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", researcher: "lilac", custom: "amber" };
+
+/** The counterpart's signature colour: chosen, else its template's, so older profiles still get one. */
+export function colorKey(profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): Color {
+  return profile?.color ?? byTemplate[profile?.templateId ?? ""] ?? "lilac";
+}
+export const colorOf = (profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): string => palette[colorKey(profile)];
+
+/** One line on what a counterpart is doing: waiting on the owner beats working beats idle. */
+export function statusOf(id: string, activity: Activity[]): { text: string; tone: "waiting" | "working" | "idle" } {
+  const mine = activity.filter((item) => item.counterpartId === id);
+  const waiting = mine.find((item) => item.state === "waiting");
+  if (waiting) return { text: "Waiting for your approval", tone: "waiting" };
+  const working = mine.find((item) => item.state === "working");
+  if (working) return { text: `Working on ${working.title}`, tone: "working" };
+  return { text: "Ready", tone: "idle" };
+}
+
+const PREVIEW_LINES = 40;
+/** Direction-control characters shown as escapes, so file content cannot hide text in the preview. */
+const visible = (text: string) => text.replace(/\p{Bidi_Control}/gu, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"));
+
+/** "send email in gmail (Work)" for an action a counterpart runs in a connected app. */
+export function appAction(value: unknown): string {
+  const input = value as { account?: unknown; action?: unknown } | null;
+  const account = typeof input?.account === "string" ? visible(input.account) : "a connected app";
+  if (typeof input?.action !== "string") return `an action in ${account}`;
+  // GMAIL_SEND_EMAIL in gmail reads as "send email".
+  const app = account.split(" ")[0]!.toUpperCase();
+  const name = visible(input.action);
+  return `${words(name.startsWith(`${app}_`) ? name.slice(app.length + 1) : name).toLowerCase()} in ${account}`;
+}
+/** The site a web address opens, or the address itself when it cannot be read. */
+export function siteOf(value: unknown): string {
+  const url = (value as { url?: unknown } | null)?.url;
+  if (typeof url !== "string") return "a web page";
+  try {
+    return new URL(url).hostname; // the phone's URL has no canParse
+  } catch {
+    return visible(url.slice(0, 80));
+  }
+}
+
+/** A sentence for what is asked: "Atlas wants to write REVIEW.md". */
+export function approvalTitle(approval: Approval, fallback = "OpenDual"): string {
+  const who = approval.counterpart?.name ?? fallback;
+  const input = approval.input as { path?: unknown } | null;
+  const path = typeof input?.path === "string" ? visible(input.path) : undefined;
+  if (approval.tool === "write_file") return `${who} wants to write ${path ?? "a file"}`;
+  if (approval.tool === "remember") return `${who} wants to remember a fact`;
+  if (approval.tool === "forget") return `${who} wants to forget a fact`;
+  if (approval.tool === "act_in_app" || approval.tool === "read_from_app") return `${who} wants to ${appAction(approval.input)}`;
+  if (approval.tool === "web_fetch") return `${who} wants to open a page on ${siteOf(approval.input)}`;
+  return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
+}
+
+/** A file write reads as the lines it adds; anything else as its full input. */
+export function approvalPreview(approval: Approval): { kind: "diff" | "json"; lines: string[]; more: number } {
+  const input = approval.input as { path?: unknown; content?: unknown } | null;
+  if (approval.tool === "write_file" && typeof input?.path === "string" && typeof input.content === "string") {
+    const lines = visible(input.content).split("\n");
+    return { kind: "diff", lines: [`+++ ${visible(input.path)}`, ...lines.slice(0, PREVIEW_LINES).map((line) => `+ ${line}`)], more: Math.max(0, lines.length - PREVIEW_LINES) };
+  }
+  return { kind: "json", lines: approvalInput(approval.input).split("\n"), more: 0 };
+}

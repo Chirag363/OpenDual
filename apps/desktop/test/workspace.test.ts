@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import type { Approval, CounterpartProfile, StreamEvent } from "@opendual/protocol";
 import { traitLines } from "@opendual/protocol";
-import { approvalPreview, approvalTitle } from "../src/renderer/approval.tsx";
+import { approvalPreview, approvalTitle, statusOf } from "@opendual/conversation";
 import { accessSummary, appRows, appSlug, withApp } from "../src/renderer/abilities.tsx";
 import { modelOf, usageText } from "../src/renderer/profile-panel.tsx";
-import { statusOf, unread } from "../src/renderer/rail.tsx";
+import { unread } from "../src/renderer/rail.tsx";
 import { matching } from "../src/renderer/settings.tsx";
 import { workSteps } from "../src/renderer/work-steps.tsx";
 

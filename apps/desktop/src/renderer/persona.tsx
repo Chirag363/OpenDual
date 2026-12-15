@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { Traits } from "@opendual/protocol";
-import { palette, type Color } from "./identity.tsx";
+import { palette, type Color } from "@opendual/conversation";
 
 /** Who a counterpart is: what the wizard asks for and the edit dialog changes. */
 export interface Persona {

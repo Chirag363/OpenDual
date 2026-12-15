@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Settings, Traits } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
 import { appName } from "./apps.tsx";
-import type { Color } from "./identity.tsx";
+import type { Color } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";

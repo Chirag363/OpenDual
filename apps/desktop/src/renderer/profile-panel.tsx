@@ -5,7 +5,8 @@ import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
-import { Avatar, colorOf } from "./identity.tsx";
+import { colorOf } from "@opendual/conversation";
+import { Avatar } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
 export type Tab = "profile" | "abilities" | "activity" | "memory";

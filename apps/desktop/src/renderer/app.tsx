@@ -3,9 +3,9 @@ import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight,
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
-import { ApprovalCard, words } from "./approval.tsx";
+import { ApprovalCard } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
-import { Avatar, colorOf, startersFor } from "./identity.tsx";
+import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
@@ -15,7 +15,7 @@ import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
-import { automatedRequest, chatsFor, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { automatedRequest, chatsFor, colorOf, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun, words } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";

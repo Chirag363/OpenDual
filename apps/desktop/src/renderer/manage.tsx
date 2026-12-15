@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { colorKey } from "./identity.tsx";
+import { colorKey } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
