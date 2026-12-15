@@ -15,6 +15,9 @@ import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { terminalText } from "../src/terminal.ts";
 
+// Keep one whole path real: a second process signs in from a data directory whose access was really restricted.
+vi.unmock("../../host/src/windows-acl.ts");
+
 it("authenticates the terminal chat, approves a tool, and displays a final-only reply", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-cli-"));
   const save = vi.fn(() => "Saved.");

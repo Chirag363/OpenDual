@@ -3,8 +3,10 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { prepareDataDirectory } from "../src/private-data.ts";
+
+vi.unmock("../src/windows-acl.ts"); // the real access change is what this file tests
 
 it("makes an existing data directory and legacy runtime files private", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-permissions-"));
