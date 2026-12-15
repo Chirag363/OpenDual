@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { APP_OWNER, APP_TOOL_CLASSES, appToolClassifier, appsServer, connectApp, listAppTools, runAppTool, searchApps } from "../src/apps.ts";
+import { accountNames, APP_OWNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, grantedAppTools, appsServer, connectApp, listAppTools, runAppTool, searchApps } from "../src/apps.ts";
 import { loadTools } from "../src/config.ts";
 
 const calls: { method: string; url: string; body?: unknown; key: string | null }[] = [];
@@ -68,7 +68,7 @@ describe("apps", () => {
         { id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "c2", status: "ACTIVE", toolkit: { slug: "googlecalendar" } },
       ] },
     });
-    const classify = appToolClassifier("k", { GMAIL_CREATE_EMAIL_DRAFT: "write" });
+    const classify = appToolClassifier(appCatalog("k", { GMAIL_CREATE_EMAIL_DRAFT: "write" }));
     const run = (...slugs: unknown[]) => classify({ tools: slugs.map((tool_slug) => ({ tool_slug, arguments: {} })) });
     expect(await run("GMAIL_FETCH_EMAILS", "GOOGLECALENDAR_EVENTS_LIST")).toBe("read");
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_CREATE_EMAIL_DRAFT")).toBe("write");
@@ -112,6 +112,84 @@ describe("apps", () => {
   it("explains a rejected key", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 401 }));
     await expect(searchApps("bad", "x")).rejects.toThrow("Composio did not accept the key.");
+  });
+});
+
+describe("a counterpart's granted accounts", () => {
+  const gmail = (slug: string, tags: string[]) => ({ slug, name: slug, description: slug, tags, toolkit: { slug: "gmail" }, input_parameters: { type: "object" } });
+  const fetchMail = gmail("GMAIL_FETCH_EMAILS", ["readOnlyHint"]);
+  const sendMail = gmail("GMAIL_SEND_EMAIL", ["openWorldHint"]);
+  const routes = {
+    "GET /connected_accounts": { items: [
+      { id: "ca_work", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "ca_home", status: "ACTIVE", toolkit: { slug: "gmail" } },
+      { id: "ca_old", status: "EXPIRED", toolkit: { slug: "gmail" } },
+    ] },
+    "GET /tools": { items: [fetchMail, sendMail, { ...fetchMail, slug: "GMAIL_OLD", is_deprecated: true }] },
+    "GET /tools/GMAIL_FETCH_EMAILS": fetchMail,
+    "GET /tools/GMAIL_SEND_EMAIL": sendMail,
+    "GET /tools/SLACK_LIST": { ...fetchMail, slug: "SLACK_LIST", toolkit: { slug: "slack" } },
+    "POST /tools/execute/GMAIL_FETCH_EMAILS": { data: { messages: ["hi"] }, successful: true },
+    "POST /tools/execute/GMAIL_SEND_EMAIL": { data: { id: "m1" }, successful: true },
+  };
+  const grant = (account: string, access: "read" | "write", label?: string) => ({ account, app: "gmail", access, label });
+  const signal = AbortSignal.timeout(5_000);
+  const toolsFor = (grants: ReturnType<typeof grant>[], overrides = {}) => {
+    const tools = grantedAppTools(appCatalog("k", overrides), grants);
+    const use = async (name: string, input: object) => {
+      const tool = tools.find((item) => item.name === name);
+      if (!tool) throw new Error(`no ${name}`);
+      return tool.run(tool.input.parse(input), { signal });
+    };
+    return { tools, use };
+  };
+  const executed = () => calls.filter((entry) => entry.url.includes("/tools/execute/"));
+
+  it("gives two counterparts different access to one account, and runs on exactly that account", async () => {
+    stub(routes);
+    const reader = toolsFor([grant("ca_work", "read", "Work")]);
+    const writer = toolsFor([grant("ca_work", "write", "Work")]);
+    expect(reader.tools.map(({ name }) => name)).toEqual(["find_app_actions", "read_from_app"]);
+    expect(writer.tools.find(({ name }) => name === "act_in_app")).toMatchObject({ actionClass: "external", alwaysAsk: true });
+    const account = "gmail (Work)";
+    const found = async (side: typeof reader) => (JSON.parse(await side.use("find_app_actions", { account, query: "mail" })) as { action: string; use: string }[])
+      .map(({ action, use }) => [action, use]);
+    expect(await found(reader)).toEqual([["GMAIL_FETCH_EMAILS", "read_from_app"]]);
+    expect(await found(writer)).toEqual([["GMAIL_FETCH_EMAILS", "read_from_app"], ["GMAIL_SEND_EMAIL", "act_in_app"]]);
+    await expect(reader.use("read_from_app", { account, action: "GMAIL_SEND_EMAIL" })).rejects.toThrow("read-only for you");
+    await expect(writer.use("read_from_app", { account, action: "GMAIL_SEND_EMAIL" })).rejects.toThrow("act_in_app");
+    expect(executed()).toEqual([]);
+    expect(await reader.use("read_from_app", { account, action: "GMAIL_FETCH_EMAILS", arguments: { max: 1 } })).toContain("hi");
+    await writer.use("act_in_app", { account, action: "GMAIL_SEND_EMAIL" });
+    expect(executed().map(({ body }) => body)).toEqual([
+      { user_id: APP_OWNER, connected_account_id: "ca_work", arguments: { max: 1 } },
+      { user_id: APP_OWNER, connected_account_id: "ca_work", arguments: {} },
+    ]);
+  });
+
+  it("refuses accounts that are not granted or not connected, and actions of another app", async () => {
+    stub(routes);
+    const { use } = toolsFor([grant("ca_work", "write"), grant("ca_old", "read"), grant("ca_gone", "read")]);
+    await expect(use("read_from_app", { account: "gmail (ca_home)", action: "GMAIL_FETCH_EMAILS" })).rejects.toThrow();
+    await expect(use("act_in_app", { account: "gmail (ca_old)", action: "GMAIL_SEND_EMAIL" })).rejects.toThrow();
+    for (const account of ["gmail (ca_old)", "gmail (ca_gone)"]) {
+      await expect(use("read_from_app", { account, action: "GMAIL_FETCH_EMAILS" })).rejects.toThrow("not connected");
+    }
+    await expect(use("act_in_app", { account: "gmail (ca_work)", action: "SLACK_LIST" })).rejects.toThrow("not an action of gmail");
+    await expect(use("read_from_app", { account: "gmail (ca_work)", action: "GMAIL_UNKNOWN" })).rejects.toThrow();
+    expect(executed()).toEqual([]);
+  });
+
+  it("lets the owner's class make a read ask, and never lets it turn a send into a read", async () => {
+    stub(routes);
+    const { use } = toolsFor([grant("ca_work", "write")], { GMAIL_FETCH_EMAILS: "external", GMAIL_SEND_EMAIL: "read" });
+    for (const action of ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"]) {
+      await expect(use("read_from_app", { account: "gmail (ca_work)", action })).rejects.toThrow("does more than read");
+    }
+  });
+
+  it("names accounts apart even when their labels match", () => {
+    expect([...accountNames([grant("ca_work", "read", "Me"), grant("ca_home", "read", "Me")]).keys()]).toEqual(["gmail (ca_work)", "gmail (ca_home)"]);
+    expect(grantedAppTools(appCatalog("k", {}), [])).toEqual([]);
   });
 });
 

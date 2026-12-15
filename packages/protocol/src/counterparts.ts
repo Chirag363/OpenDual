@@ -42,6 +42,23 @@ const level = z.int().min(0).max(100);
 export const traitsSchema = z.strictObject({ tone: level, detail: level, initiative: level });
 export type Traits = z.infer<typeof traitsSchema>;
 
+/** One connected account a counterpart may use. Reading never asks; acting always does, and needs `write`. */
+export const appGrantSchema = z.strictObject({
+  account: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+  /** What the owner calls the account, so approvals say which one is used. */
+  label: label.optional(),
+  access: z.enum(["read", "write"]),
+});
+export type AppGrant = z.infer<typeof appGrantSchema>;
+/** One MCP server. The id is the host's fingerprint of it, so another server saved under the name gets nothing. */
+export const serverGrantSchema = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9-]{1,32}$/),
+  id: z.string().regex(/^[0-9a-f]{32}$/),
+});
+export type ServerGrant = z.infer<typeof serverGrantSchema>;
+const unique = <T>(key: (item: T) => string) => (items: T[]) => new Set(items.map(key)).size === items.length;
+
 export const counterpartProfileSchema = z.strictObject({
   id: z.uuid(),
   templateId,
@@ -60,6 +77,10 @@ export const counterpartProfileSchema = z.strictObject({
     root: z.string().min(1).max(4096),
     access: z.enum(["read", "write"]),
   }).nullable().optional(),
+  apps: z.array(appGrantSchema).max(50).refine(unique<AppGrant>((item) => item.account), "Grant each account once.").optional(),
+  servers: z.array(serverGrantSchema).max(50).refine(unique<ServerGrant>((item) => item.name), "Grant each server once.").optional(),
+  /** May open public web pages, under the owner's approval rules. */
+  web: z.boolean().optional(),
   mode: z.enum(["copilot", "supervised", "autonomous"]),
   status: z.enum(["active", "archived"]),
   color: z.enum(counterpartColors).optional(),
@@ -73,6 +94,22 @@ export const counterpartProfilesSchema = z.array(counterpartProfileSchema);
 const editable = counterpartProfileSchema.pick({
   name: true, role: true, style: true, responsibilities: true, model: true, color: true, traits: true,
 }).partial();
+
+const grants = {
+  workspace: counterpartProfileSchema.shape.workspace,
+  apps: counterpartProfileSchema.shape.apps,
+  servers: counterpartProfileSchema.shape.servers,
+  web: counterpartProfileSchema.shape.web,
+};
+
+/** What the host could let a counterpart use, with roughly how many tokens each adds to every request. */
+export const abilitiesSchema = z.object({
+  files: z.object({ read: z.int(), write: z.int() }).nullable(),
+  web: z.int().nullable(),
+  apps: z.object({ read: z.int(), write: z.int() }).nullable(),
+  servers: z.array(serverGrantSchema.extend({ tools: z.int(), reads: z.int(), tokens: z.int() })),
+});
+export type Abilities = z.infer<typeof abilitiesSchema>;
 
 /** What each counterpart is doing now, for the sidebar and the Needs you list. */
 export const activitySchema = z.array(z.object({
@@ -95,11 +132,11 @@ export function traitLines(traits: Traits | undefined): string[] {
 // Reuse the same client-generated id when retrying a create after a lost response.
 export const createCounterpartSchema = editable.extend({
   id: z.uuid(), templateId, templateVersion: version, name: label,
-  workspace: counterpartProfileSchema.shape.workspace,
+  ...grants,
 });
 export type CreateCounterpart = z.input<typeof createCounterpartSchema>;
 export const updateCounterpartSchema = editable.extend({
-  workspace: counterpartProfileSchema.shape.workspace,
+  ...grants,
   revision: version,
   status: counterpartProfileSchema.shape.status.optional(),
 }).refine((input) => Object.keys(input).some((key) => key !== "revision"));
