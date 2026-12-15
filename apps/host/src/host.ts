@@ -68,6 +68,7 @@ interface Subscription {
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
+const USAGE_DAYS = 30;
 
 class RequestError extends Error {
   readonly status: number;
@@ -482,6 +483,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           return respond(response, 200, updated);
         }
       }
+    }
+    if (collection === "counterparts" && action === "usage" && method === "GET" && id && idSchema.safeParse(id).success) {
+      found(store.getCounterpart(id));
+      return respond(response, 200, { days: USAGE_DAYS, ...store.usage(id, Date.now() - USAGE_DAYS * 86_400_000) });
     }
     if (collection === "counterparts" && action === "memory" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));

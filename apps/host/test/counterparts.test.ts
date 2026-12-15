@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
 import { counterpartTemplates } from "../src/counterpart-templates.ts";
 import { counterpartMigration } from "../src/counterpart-migration.ts";
 import { migrations } from "../src/migrations.ts";
@@ -68,6 +68,37 @@ test("upgrade and reopen preserve chat history and Codex links under one Persona
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("usage counts a counterpart's own messages and tokens within the window", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    const other = { ...store.getCounterpart(DEFAULT_COUNTERPART_ID)!, id: randomUUID(), name: "Other" };
+    store.createCounterpart(other);
+    const add = (counterpartId: string, createdAt: number, origin: object, tokens: number) => {
+      const chat = store.createConversation({ id: randomUUID(), title: "Chat", createdAt, counterpartId });
+      const run = runSchema.parse({
+        id: randomUUID(), conversationId: chat.id, lane: "normal", origin, status: "finished",
+        createdAt, startedAt: createdAt, finishedAt: createdAt, outcome: "done", error: null,
+      });
+      store.saveRun(run);
+      for (const step of [1, 2]) {
+        store.appendEvent({ runId: run.id, conversationId: chat.id, at: createdAt, data: { type: "harness.event", event: {
+          runId: run.id, at: createdAt, type: "model.response", step, stopReason: null, inputTokens: tokens, outputTokens: 1,
+        } } });
+      }
+      store.appendEvent({ runId: run.id, conversationId: chat.id, at: createdAt, data: { type: "text.delta", delta: "hi" } });
+    };
+    expect(store.usage(DEFAULT_COUNTERPART_ID, 0)).toEqual({ messages: 0, inputTokens: 0, outputTokens: 0 });
+    add(DEFAULT_COUNTERPART_ID, 100, { type: "message" }, 10);
+    add(DEFAULT_COUNTERPART_ID, 100, { type: "schedule", kind: "cron" }, 5);
+    add(DEFAULT_COUNTERPART_ID, 1, { type: "message" }, 1000);
+    add(other.id, 100, { type: "message" }, 7);
+    expect(store.usage(DEFAULT_COUNTERPART_ID, 50)).toEqual({ messages: 1, inputTokens: 30, outputTokens: 4 });
+    expect(store.usage(other.id, 50)).toEqual({ messages: 1, inputTokens: 14, outputTokens: 2 });
+  } finally {
+    store.close();
   }
 });
 

@@ -111,6 +111,10 @@ export const abilitiesSchema = z.object({
 });
 export type Abilities = z.infer<typeof abilitiesSchema>;
 
+/** What a counterpart used over the last `days`: the owner's messages to it, and the tokens its runs took. */
+export const usageSchema = z.object({ days: z.int(), messages: z.int(), inputTokens: z.int(), outputTokens: z.int() });
+export type Usage = z.infer<typeof usageSchema>;
+
 /** What each counterpart is doing now, for the sidebar and the Needs you list. */
 export const activitySchema = z.array(z.object({
   counterpartId: z.uuid(), conversationId: z.uuid(), title: z.string(), state: z.enum(["waiting", "working"]),
