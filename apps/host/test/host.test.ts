@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, type Approval, type Run, type StreamEvent,
+  routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -289,6 +289,39 @@ it("limits scoped requests to granted workspace files and cancels a pending writ
   await stream.until(finished(cancelled.id));
   expect((await approve(stale.id)).status).toBe(409);
   expect(existsSync(join(root, "cancelled.txt"))).toBe(false);
+}, 20_000);
+
+it("runs one chat on its own model, over the counterpart's and over a Codex default", async () => {
+  const provider = scriptedProvider([say("One"), say("Two"), say("Three"), say("Four")]);
+  const app = await fixture({ provider });
+  const settings = await app.json("/v1/settings", settingsSchema);
+  await app.json("/v1/settings", settingsSchema, "PUT", { ...settings, provider: "codex" });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id, templateId: "custom", templateVersion: 1, name: "Dev" });
+  const ask = async (chatId: string) => {
+    const run = await app.send(chatId, "Hello");
+    const event = await app.stream(chatId).until(finished(run.id));
+    return event.data.type === "run.updated" ? event.data.run.counterpart : undefined;
+  };
+  const model = { kind: "configured", provider: "anthropic", modelId: "chat-model" };
+  for (const counterpartId of [id, DEFAULT_COUNTERPART_ID]) {
+    const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId });
+    const path = `/v1/conversations/${chat.id}`;
+    expect((await app.raw(path, "PUT", { model: { ...model, provider: "codex" } })).status).toBe(400);
+    expect((await app.raw(path, "PUT", { model, title: "x" })).status).toBe(400);
+    expect(await app.json(path, conversationSchema, "PUT", { model })).toEqual({ ...chat, model });
+    expect(await ask(chat.id)).toMatchObject({ provider: "anthropic", model: "chat-model", runner: "agent" });
+    expect(await app.json(path, conversationSchema, "PUT", { model: null })).toEqual(chat);
+  }
+  // Without the chat's model the scoped counterpart is back to needing one; with its own, the chat's still wins.
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Hello" }));
+  expect((await refused.json()).code).toBe("model-missing");
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, model: { ...model, modelId: "own-model" } });
+  expect(await ask(chat.id)).toMatchObject({ model: "own-model" });
+  await app.json(`/v1/conversations/${chat.id}`, conversationSchema, "PUT", { model });
+  expect(await ask(chat.id)).toMatchObject({ model: "chat-model" });
+  expect(await app.json(`/v1/counterparts/${id}/usage`, usageSchema)).toMatchObject({ days: 30, messages: 3 });
 }, 20_000);
 
 it("lets two counterparts share one Gmail account with different access, and only the granted MCP server", async () => {

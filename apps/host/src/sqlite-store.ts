@@ -108,6 +108,11 @@ export class SqliteStore implements Store {
     return saved;
   }
 
+  saveConversation(conversation: Conversation): Conversation {
+    this.db.prepare("UPDATE conversations SET body = ? WHERE id = ?").run(JSON.stringify(conversation), conversation.id);
+    return conversation;
+  }
+
   listRuns(conversationId: string): Run[] {
     return this.db.prepare("SELECT body FROM runs WHERE conversation_id = ? ORDER BY rowid").all(conversationId).map(decode<Run>);
   }

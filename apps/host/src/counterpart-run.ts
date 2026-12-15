@@ -1,14 +1,15 @@
 import { realpathSync } from "node:fs";
 import { decide } from "@opendual/core/policy";
 import { toolSpec, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, traitLines, type Abilities, type CounterpartProfile, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, traitLines, type Abilities, type Conversation, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import { grantedAppTools, type AppCatalog } from "@opendual/tools/apps";
 import type { LoadedServer } from "@opendual/tools";
 import type { SqliteStore } from "./sqlite-store.ts";
 import { memoryTools, type Embedder } from "./memory.ts";
 
-export function nativeSettings(profile: CounterpartProfile, settings: Settings): Settings | undefined {
-  const model = profile.model;
+/** The settings a counterpart's API model runs with, the chat's own model first. Undefined when that leaves Codex. */
+export function nativeSettings(profile: CounterpartProfile, settings: Settings, chat?: Conversation): Settings | undefined {
+  const model = chat?.model ?? profile.model;
   const provider = model.kind === "configured" ? model.provider ?? settings.provider : settings.provider;
   if (provider === "codex") return undefined;
   return {
@@ -69,14 +70,18 @@ export function counterpartScope(
   store: SqliteStore, conversationId: string, settings: Settings, currentSettings: () => Settings,
   grantable: Grantable = {}, embedder?: () => Embedder | undefined,
 ) {
-  const id = store.getConversation(conversationId)?.counterpartId;
+  const chat = store.getConversation(conversationId);
+  const id = chat?.counterpartId;
   if (!id) throw new Error("Missing conversation.");
   const profile = store.getCounterpart(id);
   if (profile?.status !== "active") throw new Error("Inactive counterpart.");
   const { name, revision, role, style, responsibilities, traits } = profile;
-  if (id === DEFAULT_COUNTERPART_ID) return { id, name, revision, settings };
+  if (id === DEFAULT_COUNTERPART_ID) {
+    // Its own model is the one in Settings, which may be Codex; a chat can still pick an API model.
+    return { id, name, revision, settings: chat.model ? nativeSettings(profile, settings, chat) ?? settings : settings };
+  }
 
-  const selected = nativeSettings(profile, settings);
+  const selected = nativeSettings(profile, settings, chat);
   if (!selected) throw new Error("A native provider is required.");
   const allowed = (tool: Tool) => decide(settings.policy, tool.name, tool.actionClass) !== "deny";
   const tools: Tool[] = memoryTools(store.memory, embedder, id).filter(allowed)

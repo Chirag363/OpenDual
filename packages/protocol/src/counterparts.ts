@@ -57,6 +57,12 @@ export const serverGrantSchema = z.strictObject({
   id: z.string().regex(/^[0-9a-f]{32}$/),
 });
 export type ServerGrant = z.infer<typeof serverGrantSchema>;
+/** An API model of a counterpart's, or a chat's, own. Codex is not one: it cannot ask before it acts. */
+export const configuredModelSchema = z.strictObject({
+  kind: z.literal("configured"), modelId: z.string().trim().min(1).max(200),
+  provider: z.enum(["anthropic", "openai-compatible"]).optional(),
+});
+export type ConfiguredModel = z.infer<typeof configuredModelSchema>;
 const unique = <T>(key: (item: T) => string) => (items: T[]) => new Set(items.map(key)).size === items.length;
 
 export const counterpartProfileSchema = z.strictObject({
@@ -68,10 +74,7 @@ export const counterpartProfileSchema = z.strictObject({
   ...identity,
   model: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("inherit") }),
-    z.strictObject({
-      kind: z.literal("configured"), modelId: z.string().trim().min(1).max(200),
-      provider: z.enum(["anthropic", "openai-compatible"]).optional(),
-    }),
+    configuredModelSchema,
   ]),
   workspace: z.strictObject({
     root: z.string().min(1).max(4096),

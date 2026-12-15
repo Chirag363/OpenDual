@@ -17,7 +17,7 @@ import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
-  settingsSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
+  settingsSchema, updateConversationSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
@@ -347,7 +347,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
     if (profile.id === DEFAULT_COUNTERPART_ID) return;
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
-    if (!nativeSettings(profile, settings())) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
+    if (!nativeSettings(profile, settings(), conversation)) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -514,6 +514,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "conversations" && id && idSchema.safeParse(id).success) {
       const conversation = found(store.getConversation(id));
       if (method === "GET" && action === undefined) return respond(response, 200, conversation);
+      if (method === "PUT" && action === undefined) {
+        // Applies from the next message; a reply already under way keeps its model.
+        const { model } = await readJson(request, updateConversationSchema);
+        const { model: _previous, ...rest } = conversation;
+        return respond(response, 200, store.saveConversation(model ? { ...rest, model } : rest));
+      }
       if (action === "messages" && method === "GET") {
         const messages: TranscriptMessage[] = store.listMessages(id).flatMap(({ id: messageId, runId, createdAt, message }) => {
           if (message.role === "system") return [];
