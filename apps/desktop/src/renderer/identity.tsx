@@ -5,7 +5,7 @@ export type Color = NonNullable<CounterpartProfile["color"]>;
 export const palette: Record<Color, string> = {
   sky: "#7cc4ff", coral: "#ff9a86", lilac: "#c9a7ff", lime: "#c8f169", amber: "#f5c451",
 };
-const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", custom: "amber" };
+const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", researcher: "lilac", custom: "amber" };
 
 /** The counterpart's signature colour: chosen, else its template's, so older profiles still get one. */
 export function colorKey(profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): Color {
@@ -24,6 +24,9 @@ export function startersFor(profile: CounterpartProfile | undefined): string[] {
     return profile.workspace
       ? ["List the project files and explain the layout", "Review the code that matters most"]
       : ["Explain a design trade-off I'm weighing", "What should a good test suite cover here?"];
+  }
+  if (profile?.templateId === "researcher") {
+    return [profile.web ? "Read a page I give you and summarize it" : "Help me plan what to look into", "Compare two sources and tell me where they disagree"];
   }
   if (profile?.templateId === "custom") return ["Help me define what you should handle"];
   return ["What time is it?", "Save a note to follow up tomorrow"];

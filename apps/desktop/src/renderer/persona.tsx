@@ -29,6 +29,13 @@ export function sampleReply(templateId: string | undefined, { tone, detail, init
     const close = initiative > 65 ? "I've drafted the fixes. Approve and I'll write them." : initiative < 35 ? "Want me to look into either?" : "I can draft fixes for these if you like.";
     return `${opener}\n${body}\n${close}`;
   }
+  if (templateId === "researcher") {
+    const body = brief ? "Two of three sources agree. The third is older." : thorough
+      ? "1. Two sources agree on the main figure and cite the same study.\n2. The third is two years older and uses a different method.\n3. None of them covers small companies, so treat that part as open."
+      : "1. Two of the three sources agree.\n2. The third is older and measures something else.";
+    const close = initiative > 65 ? "I've drafted the notes with links. Approve and I'll save them." : initiative < 35 ? "Should I look for a fourth source?" : "I can write this up with links if you like.";
+    return `${direct ? "Short answer: probably yes." : gentle ? "Good question! Here is what I found:" : "Here is what the sources say."}\n${body}\n${close}`;
+  }
   if (templateId === "personal") {
     const plan = brief ? "Interview prep first, then the domain email." : "Your 13:00 interview is the big one, so prep comes first. After that, the domain email needs a reply before Friday.";
     return `${gentle ? "Good morning! " : ""}${plan}${initiative > 65 ? " I've drafted the reply for you to check." : " Want me to draft the reply?"}`;

@@ -16,7 +16,7 @@ test("a fresh host has one default profile and accepts legacy conversation input
     const profile = store.getCounterpart(DEFAULT_COUNTERPART_ID);
     expect(profile).toMatchObject({ name: "Personal Dual", templateId: "personal", templateVersion: 1 });
     expect(counterpartProfileSchema.safeParse({ ...profile, grants: ["*"] }).success).toBe(false);
-    expect(counterpartTemplates.map(({ id }) => id)).toEqual(["personal", "senior-developer", "custom"]);
+    expect(counterpartTemplates.map(({ id }) => id)).toEqual(["personal", "senior-developer", "researcher", "custom"]);
     expect(store.listConversations()).toEqual([]);
     const chat = conversationSchema.parse({ id: randomUUID(), title: "Legacy", createdAt: 1 });
     const created = store.createConversation(chat);

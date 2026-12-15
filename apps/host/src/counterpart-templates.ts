@@ -19,6 +19,15 @@ export const counterpartTemplates = [
     firstTask: "List the project files, review the code that matters most, and save your findings and missing tests to REVIEW.md.",
   },
   {
+    id: "researcher", version: 1, role: "Researcher",
+    style: "Lead with the answer, then the evidence. Link every claim to its source and say what is uncertain.",
+    description: "Read pages and documents, compare sources and write up what they say.",
+    responsibilities: ["Read and compare sources", "Summarize findings with links", "Keep research notes"],
+    suggestedTools: ["web_fetch", "list_files", "read_file", "write_file"], suggestedApps: ["Google Drive", "Google Docs", "Notion"],
+    suggestedRoutines: ["Prepare a weekly digest of a topic"],
+    firstTask: "Ask me what I want to find out and which pages or files to start from. Then read them, compare what they say, and save your findings with links to RESEARCH.md.",
+  },
+  {
     id: "custom", version: 1, role: "Custom", style: "Follow the owner's communication preferences.",
     description: "Define your own role and responsibilities.",
     responsibilities: [], suggestedTools: [], suggestedApps: [], suggestedRoutines: [],

@@ -20,6 +20,7 @@ export interface Draft extends Persona {
 const starting: Record<string, { color: Color; traits: Traits }> = {
   personal: { color: "coral", traits: { tone: 35, detail: 30, initiative: 25 } },
   "senior-developer": { color: "sky", traits: { tone: 75, detail: 60, initiative: 35 } },
+  researcher: { color: "lilac", traits: { tone: 55, detail: 70, initiative: 40 } },
 };
 
 /** What the host gets. Codex runs tools in its own sandbox, so a scoped counterpart names a native model instead. */
