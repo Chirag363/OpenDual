@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import { directChat } from "./direct.ts";
 import { hostChat, listCounterparts } from "./host-chat.ts";
 import { openTerminal, terminalText } from "./terminal.ts";
 
@@ -26,7 +25,8 @@ try {
   else {
     terminal = openTerminal();
     console.log("OpenDual. Type a message. Ctrl+C stops a run or exits when idle.\n");
-    if (values.direct) await directChat(terminal);
+    // Loaded only when asked for: it brings in the whole agent, which more than doubles the normal chat's startup.
+    if (values.direct) await (await import("./direct.ts")).directChat(terminal);
     else await hostChat(terminal, values.counterpart);
   }
 } catch (error) {

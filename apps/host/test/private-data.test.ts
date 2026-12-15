@@ -3,8 +3,10 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { prepareDataDirectory } from "../src/private-data.ts";
+
+vi.unmock("../src/windows-acl.ts"); // the real access change is what this file tests
 
 it("makes an existing data directory and legacy runtime files private", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-permissions-"));
@@ -29,7 +31,7 @@ it("makes an existing data directory and legacy runtime files private", async ()
       `;
       expect(() => execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
         env: { ...process.env, OPENDUAL_ACL_CHECK_TARGETS: JSON.stringify([directory, notes]) },
-        windowsHide: true, timeout: 5000,
+        windowsHide: true, timeout: 15_000, // what the host allows its own PowerShell
       })).not.toThrow();
     } else {
       expect((await stat(directory)).mode & 0o777).toBe(0o700);
@@ -38,7 +40,7 @@ it("makes an existing data directory and legacy runtime files private", async ()
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-}, 12_000);
+}, 35_000); // two PowerShell runs
 
 it("keeps starting when unknown files appear in its own directory", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-owned-"));
@@ -54,7 +56,7 @@ it("keeps starting when unknown files appear in its own directory", async () => 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-}, 20_000);
+}, 35_000); // two PowerShell runs
 
 it("still refuses a directory that holds someone else's files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-foreign-"));
