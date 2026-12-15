@@ -152,9 +152,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (tooLate) return tooLate;
       guards.steps += 1;
       guards.outputTokens += message.usage.output_tokens;
+      const { input_tokens: fresh, cache_creation_input_tokens: cached, cache_read_input_tokens: reused } = message.usage;
       emit({
-        type: "model.response", step: guards.steps, stopReason: message.stop_reason,
-        outputTokens: message.usage.output_tokens, inputTokens: message.usage.input_tokens,
+        type: "model.response", step: guards.steps, stopReason: message.stop_reason, outputTokens: message.usage.output_tokens,
+        // Anthropic counts cached prompt tokens apart; together they are what the model read.
+        inputTokens: fresh + (cached ?? 0) + (reused ?? 0),
       });
 
       const calls = message.content.filter((block): block is ToolUseBlock => block.type === "tool_use");
