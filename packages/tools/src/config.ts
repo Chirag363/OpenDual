@@ -24,6 +24,8 @@ const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const serverSchema = z.strictObject({
   ...classes,
+  /** Persistent identity for servers added through Settings. Legacy entries use their transport fingerprint. */
+  grantId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   /** A local server, started as a child process and spoken to over stdio. */
   command: z.string().min(1).optional(),
   args: z.array(z.string()).optional(),
@@ -100,9 +102,9 @@ export function configuredMcpTransport(dataDir: string, server: McpServerConfig,
 /** A connected MCP server on its own, so a counterpart can be granted just this one. */
 export interface LoadedServer { name: string; id: string; tools: Tool[] }
 
-/** Identifies a server by where it runs, so a grant does not carry over to another one saved under the same name. */
-function serverId({ command, args, cwd, url }: McpServerConfig): string {
-  return createHash("sha256").update(JSON.stringify([command, args ?? [], cwd, url])).digest("hex").slice(0, 32);
+/** Keep existing grants for legacy configs; Settings assigns fresh IDs to replacement servers. */
+function serverId({ grantId, command, args, cwd, url }: McpServerConfig): string {
+  return grantId ?? createHash("sha256").update(JSON.stringify([command, args ?? [], cwd, url])).digest("hex").slice(0, 32);
 }
 
 export interface LoadedTools {

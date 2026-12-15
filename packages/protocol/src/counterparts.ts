@@ -51,7 +51,7 @@ export const appGrantSchema = z.strictObject({
   access: z.enum(["read", "write"]),
 });
 export type AppGrant = z.infer<typeof appGrantSchema>;
-/** One MCP server. The id is the host's fingerprint of it, so another server saved under the name gets nothing. */
+/** One MCP server. The id binds the grant to the configured server as well as its name. */
 export const serverGrantSchema = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9-]{1,32}$/),
   id: z.string().regex(/^[0-9a-f]{32}$/),

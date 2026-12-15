@@ -45,7 +45,8 @@ export async function addServer(dataDir: string, input: unknown, credentials: Pi
   checkName(await readToolsConfig(dataDir));
   // Split on spaces; a part with spaces in it goes in double quotes, like a path under Program Files.
   const [program, ...args] = [...(command ?? "").matchAll(/"([^"]*)"|(\S+)/g)].map((part) => part[1] ?? part[2]!);
-  const server: McpServerConfig = url ? { url } : { command: program ?? "", args, cwd: "." };
+  const grantId = randomUUID().replaceAll("-", "");
+  const server: McpServerConfig = url ? { grantId, url } : { grantId, command: program ?? "", args, cwd: "." };
   const next = toolsConfigSchema.safeParse({ servers: { [name]: server } });
   if (!next.success) throw new Error(next.error.issues.map((issue) => issue.message).join(" "));
   if (url && token) server.encryptedToken = await credentials.sealMcpToken(name, url, token);

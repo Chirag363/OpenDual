@@ -71,6 +71,32 @@ function fakeHttp(onCall: (url: string, init: RequestInit, method: string) => vo
   });
 }
 
+it("keeps the grant ID across reloads and gives a replacement server a new ID", async () => {
+  const dir = dataDir();
+  const storage = credentials(dir);
+  const server = { name: "mail", url: "https://example.com/mcp" };
+  fakeHttp();
+
+  async function readGrantId() {
+    const tokens = await loadMcpCredentials(dir, storage);
+    const loaded = await loadTools(dir, { mcpToken: () => tokens[0]?.token });
+    try {
+      expect(loaded.servers).toHaveLength(1);
+      return loaded.servers[0]!.id;
+    } finally {
+      await loaded.close();
+    }
+  }
+
+  await addServer(dir, { ...server, token: "first-test-token" }, storage);
+  const original = await readGrantId();
+  expect(await readGrantId()).toBe(original);
+
+  removeServer(dir, server.name);
+  await addServer(dir, { ...server, token: "replacement-test-token" }, storage);
+  expect(await readGrantId()).not.toBe(original);
+});
+
 it("preserves concurrent changes after a slow probe", async () => {
   const dir = dataDir();
   const storage = credentials(dir);
@@ -94,7 +120,10 @@ it("preserves concurrent changes after a slow probe", async () => {
   }
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
     workspace: "files",
-    servers: { fast: { url: "https://example.com/fast" }, slow: { url: "https://example.com/slow" } },
+    servers: {
+      fast: { grantId: expect.stringMatching(/^[0-9a-f]{32}$/), url: "https://example.com/fast" },
+      slow: { grantId: expect.stringMatching(/^[0-9a-f]{32}$/), url: "https://example.com/slow" },
+    },
   });
 });
 
