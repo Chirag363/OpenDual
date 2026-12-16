@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { RoutineOverview } from "@opendual/protocol";
+import { quietNow } from "../src/renderer/quiet.ts";
 import { RoutineRow, scheduleFor, suggestion, weekOf } from "../src/renderer/routines.tsx";
 
 const today = new Date(2026, 10, 1, 8);
@@ -10,6 +11,11 @@ const entry: RoutineOverview[number] = {
   conversation: { id: "chat", title: "Priorities", createdAt: 0 },
   last: "done", upcoming: [today.getTime(), new Date(2026, 10, 2).getTime(), new Date(2026, 10, 8).getTime()],
 };
+
+it("mutes overnight until the end time in local time", () => {
+  const hours = { enabled: true, start: "22:00", end: "07:00" };
+  expect([21, 22, 0, 6, 7].map((hour) => quietNow(hours, new Date(2026, 1, 1, hour)))).toEqual([false, true, true, true, false]);
+});
 
 it("schedules editable daily and weekly suggestions at the selected local minute", () => {
   expect(scheduleFor("08:05", suggestion("personal").repeat)).toBe("5 8 * * *");

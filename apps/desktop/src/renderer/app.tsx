@@ -11,6 +11,7 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { quietNow, readQuietHours } from "./quiet.ts";
 import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
@@ -320,7 +321,7 @@ export function App({ api }: { api: DesktopApi }) {
   const needsModel = !isDefault && !archived && !chat?.model && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
-      <Rail routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      <Rail routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 

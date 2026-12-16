@@ -10,6 +10,7 @@ import { McpSection } from "./mcp.tsx";
 import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
 import { StatusSection } from "./status.tsx";
+import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
 export type SettingsTab = "model" | "you" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
@@ -30,7 +31,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "approvals", label: "Approval rules", icon: ShieldCheck, keywords: "policy allow ask deny permissions" },
   ] },
   { label: "This app", sections: [
-    { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light" },
+    { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
   ] },
 ];
 /** The sections whose name or keywords hold every word of the search. */
@@ -49,7 +50,14 @@ const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
 /** Applies at once and is remembered on this computer; it is not part of the host's settings. */
 function AppearanceSection() {
   const [theme, setTheme] = useState(readTheme);
-  return (
+  const [hours, setHours] = useState(readQuietHours);
+  const [failed, setFailed] = useState(false);
+  function change(next: QuietHours) {
+    setHours(next);
+    try { localStorage.setItem("opendual.quiet", JSON.stringify(next)); setFailed(false); }
+    catch { setFailed(true); }
+  }
+  return (<>
     <fieldset>
       <legend>Theme</legend>
       <p className="settings-note">System follows the light or dark setting of Windows.</p>
@@ -60,7 +68,20 @@ function AppearanceSection() {
         </label>)}
       </div>
     </fieldset>
-  );
+    <fieldset>
+      <legend>Quiet hours</legend>
+      <label className="phone-toggle"><input type="checkbox" checked={hours.enabled}
+        onChange={(event) => change({ ...hours, enabled: event.target.checked })} />Hide unread dots for finished work</label>
+      <p className="settings-note">Uses this computer’s clock. Approvals stay visible and routines still run.</p>
+      {hours.enabled && <div className="settings-grid">
+        {(["start", "end"] as const).map((key) => <label key={key}>{key === "start" ? "From" : "Until"}
+          <input type="time" value={hours[key]} onChange={(event) => { if (event.target.value) change({ ...hours, [key]: event.target.value }); }} />
+        </label>)}
+      </div>}
+      {hours.enabled && hours.start === hours.end && <p className="settings-note">Choose different times to mute notifications.</p>}
+      {failed && <p role="alert">Could not save quiet hours on this computer.</p>}
+    </fieldset>
+  </>);
 }
 
 const classes: Record<ActionClass, string> = { read: "Reading", write: "Writing", external: "Acting outside this computer", commitment: "Making commitments" };
