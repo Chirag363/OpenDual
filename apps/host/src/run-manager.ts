@@ -11,6 +11,7 @@ import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import type { Settings, StreamEvent } from "@opendual/protocol";
 import { startCodex, type CodexCommand } from "./codex.ts";
+import { draftBlock } from "./app-routines.ts";
 import { counterpartScope, type Grantable } from "./counterpart-run.ts";
 import { REPLY_STYLE } from "./demo.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
@@ -50,7 +51,15 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const scope = counterpartScope(store, run.conversationId, settings, options.settings, options.grantable, options.embedder);
-      if (run.lane === "normal" && run.origin.type === "schedule" && run.origin.kind === "cron" && (scope.tools || run.origin.draftOnly)) {
+      if (run.origin.type === "connector" && run.origin.routineId) {
+        const routine = store.watches.drafts.get(run.origin.routineId);
+        if (!routine?.enabled || routine.conversationId !== run.conversationId || draftBlock(store, routine, settings)) {
+          throw new Error("This app routine is no longer available.");
+        }
+      }
+      const scheduledDraft = run.origin.type === "schedule" && run.origin.kind === "cron" && (scope.tools || run.origin.draftOnly);
+      const appDraft = run.origin.type === "connector" && run.origin.routineId;
+      if (run.lane === "normal" && (scheduledDraft || appDraft)) {
         if (scope.settings.provider === "codex") throw new Error("Scheduled drafts require an API model.");
         if (!scope.tools) return { ...scope, tools: [], system: options.system() + "\nPrepare a draft in chat without taking any action." };
         const system = scope.system ?? options.system();

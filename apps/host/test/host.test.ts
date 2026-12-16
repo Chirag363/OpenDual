@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -924,6 +924,38 @@ it("fires cron on schedule and persists the occurrence behind a busy conversatio
   expect(provider.requests[1]?.messages.at(-1)?.content).toBe("Summarize my agenda.");
   expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-04T09:01:00Z") }]);
   expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(204);
+});
+
+it("routes a Gmail event only to a granted chat and runs its draft without tools", async () => {
+  vi.stubEnv("COMPOSIO_API_KEY", "test");
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "backend.composio.dev") return realFetch(input, init);
+    if (url.pathname.endsWith("/connected_accounts")) {
+      return Response.json({ items: [{ id: "work", status: "ACTIVE", toolkit: { slug: "gmail" } }] });
+    }
+    if (url.pathname.includes("/tools/execute/")) {
+      expect(JSON.parse(String(init?.body)).connected_account_id).toBe("work");
+      return Response.json({ data: { messages: [{ id: "one", subject: "Agenda" }] }, successful: true });
+    }
+    return Response.json({ slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } });
+  });
+  const provider = scriptedProvider([say("Agenda draft")]);
+  const app = await fixture({ provider });
+  const profile = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id: randomUUID(), templateId: "personal", templateVersion: 1, name: "Personal",
+    apps: [{ app: "gmail", account: "work", access: "read" }],
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: profile.id });
+  const stream = app.stream(chat.id);
+  const input = { conversationId: chat.id, app: "gmail", account: "work", prompt: "Draft a summary" };
+  expect((await app.raw("/v1/app-routines", "POST", { ...input, account: "other" })).status).toBe(409);
+  const [routine] = await app.json("/v1/app-routines", appRoutinesSchema, "POST", input);
+  await stream.until(({ data }) => data.type === "run.updated" && data.run.status === "finished");
+  expect(provider.requests[0]?.tools).toEqual([]);
+  expect((await app.json("/v1/app-routines", appRoutinesSchema))[0]).toMatchObject({ counterpartId: profile.id, last: "done" });
+  expect(await app.json(`/v1/app-routines/${routine!.id}`, appRoutinesSchema, "PUT", { enabled: false })).toMatchObject([{ enabled: false }]);
 });
 
 it("keeps desktop drafts tool-free on the default Dual", async () => {

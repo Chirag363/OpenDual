@@ -15,7 +15,7 @@ import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { runAppTool } from "@opendual/tools/apps";
 import {
-  createConversationSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, updateConversationSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
@@ -31,6 +31,7 @@ import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
+import { checkDrafts, draftBlock } from "./app-routines.ts";
 import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
 export interface HostOptions {
@@ -546,6 +547,30 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         return respond(response, 201, routine);
       }
     }
+    if (collection === "app-routines" && !action) {
+      const drafts = store.watches.drafts;
+      if (id === undefined && method === "GET") return respond(response, 200, drafts.list());
+      if (id === undefined && method === "POST") {
+        const input = await readJson(request, createAppRoutineSchema);
+        requireRunnable(input.conversationId, true);
+        if (draftBlock(store, input, settings())) throw new RequestError(409, "Check this chat’s model, account access and read permissions.");
+        if (!options.grantable?.apps) throw new RequestError(409, "Connect the account in Settings first.");
+        const existing = drafts.all();
+        if (existing.length >= MAX_ROUTINES) throw new RequestError(409, "This computer has reached the app routine limit.");
+        if (existing.some((item) => item.conversationId === input.conversationId && item.app === input.app && item.account === input.account)) {
+          throw new RequestError(409, "This chat already has a routine for that account.");
+        }
+        drafts.create(input, options.scheduleClock.now());
+        void watches.check();
+        return respond(response, 201, drafts.list());
+      }
+      if (id && idSchema.safeParse(id).success && method === "PUT") {
+        const { enabled } = await readJson(request, routineEnabledSchema);
+        drafts.enable(found(drafts.get(id)), enabled, options.scheduleClock.now());
+        if (enabled) void watches.check();
+        return respond(response, 200, drafts.list());
+      }
+    }
     if (collection === "routines" && id === undefined && method === "GET") {
       return respond(response, 200, store.schedule.overview(options.scheduleClock.now()));
     }
@@ -627,6 +652,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const composioKey = process.env.COMPOSIO_API_KEY || undefined;
   const watches = watchApps({
     store, settings, submit: (trigger) => manager.submit(trigger),
+    checkDrafts: (closed) => checkDrafts({
+      store, settings, catalog: options.grantable?.apps, now: () => options.scheduleClock.now(),
+      submit: (trigger, queued) => manager.submit(trigger, queued),
+      read: (slug, args, account) => runAppTool(options.grantable!.apps!.key, slug, args, { account }),
+    }, closed),
     runTool: options.runAppTool ?? (composioKey ? (slug, args) => runAppTool(composioKey, slug, args) : undefined),
     now: () => options.scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
   });

@@ -1,4 +1,4 @@
-import { activitySchema, configuredModelSchema } from "./counterparts.ts";
+import { appGrantSchema, activitySchema, configuredModelSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./counterparts.ts";
 
@@ -85,6 +85,18 @@ export const routineOverviewSchema = z.array(z.object({
 }));
 export type RoutineOverview = z.infer<typeof routineOverviewSchema>;
 export type CreateRoutine = z.input<typeof createRoutineSchema>;
+export const createAppRoutineSchema = z.strictObject({
+  conversationId: idSchema, app: z.enum(["gmail", "googlecalendar"]), account: appGrantSchema.shape.account,
+  prompt: z.string().trim().min(1).max(2000),
+});
+export type CreateAppRoutine = z.infer<typeof createAppRoutineSchema>;
+export const appRoutineSchema = createAppRoutineSchema.extend({
+  id: idSchema, enabled: z.boolean(), counterpartId: idSchema, title: z.string(),
+  skipped: z.enum(["archived", "previous-active", "counterpart-limit", "host-limit", "unavailable", "access", "model"]).optional(),
+  last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
+});
+export const appRoutinesSchema = z.array(appRoutineSchema);
+export type AppRoutine = z.infer<typeof appRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;
 export type Lane = (typeof lanes)[number];
 export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"] as const;
@@ -100,7 +112,7 @@ export const runOriginSchema = z.discriminatedUnion("type", [
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
   /** Something happened in a connected app, such as a new email. */
-  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email"]) }),
+  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting"]), routineId: idSchema.optional() }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({
