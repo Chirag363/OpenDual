@@ -30,6 +30,15 @@ const settings: Settings = { provider: "anthropic", model: "test", effort: "low"
 const details = { what: "Send the report", to: "Finance", by: "2026-12-10T09:00:00Z" };
 const context = { signal: new AbortController().signal, runId: "run-1" };
 
+it("keeps the same local briefing hour across daylight saving changes", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  const now = Date.parse("2026-03-07T10:00:00Z");
+  store.schedule.createRoutine(conversationId, { cron: "0 8 * * *", prompt: "Briefing", timeZone: "America/New_York" }, now);
+  expect(store.schedule.overview(now)[0]?.upcoming.slice(0, 2)).toEqual([
+    Date.parse("2026-03-07T13:00:00Z"), Date.parse("2026-03-08T12:00:00Z"),
+  ]);
+});
+
 it("records a commitment only after its action ran without error", async () => {
   const recorded = vi.fn();
   const failing = withCommitmentDetails(defineTool({

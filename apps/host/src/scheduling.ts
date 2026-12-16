@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { defineTool, toolSpec, type Tool } from "@opendual/core/tools";
-import { commitmentDetailsSchema, meetingSchema, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
+import { commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
 import { CronExpressionParser } from "cron-parser";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -75,6 +75,36 @@ export class ScheduleStore {
   list(conversationId: string): OwnerRoutine[] {
     return this.db.prepare("SELECT body FROM routines WHERE conversation_id = ? ORDER BY due_at, rowid")
       .all(conversationId).map((row) => JSON.parse(String(row.body)) as OwnerRoutine);
+  }
+
+  overview(now: number): RoutineOverview {
+    const rows = this.db.prepare(`
+      SELECT r.body, c.body AS chat, runs.status, json_extract(runs.body, '$.outcome') AS outcome
+      FROM routines r JOIN conversations c ON c.id = r.conversation_id
+      LEFT JOIN runs ON runs.id = json_extract(r.body, '$.lastRunId')
+      WHERE CASE WHEN json_valid(r.body) THEN json_extract(r.body, '$.kind') = 'cron' ELSE 0 END
+      ORDER BY r.due_at, r.rowid
+    `).all();
+    return rows.map((row) => {
+      const routine = JSON.parse(String(row.body)) as Recurring;
+      const upcoming: number[] = [];
+      if (routine.enabled !== false && routine.dueAt < now + 8 * DAY_MS) {
+        // Bound very frequent schedules and use the same DST rules as dispatch.
+        try {
+          const expression = CronExpressionParser.parse(routine.cron, { tz: routine.timeZone, currentDate: Math.max(now, routine.dueAt) });
+          let at = Math.max(routine.dueAt, now);
+          while (at < now + 8 * DAY_MS && upcoming.length < 100) {
+            upcoming.push(at);
+            at = expression.next().getTime();
+          }
+        } catch {
+          // A retired time zone must not hide the other routines or prevent pausing this one.
+          upcoming.length = 0;
+        }
+      }
+      return { routine, conversation: JSON.parse(String(row.chat)), upcoming,
+        last: (row.status === "finished" ? row.outcome : row.status) as RoutineOverview[number]["last"] };
+    });
   }
 
   setEnabled(id: string, enabled: boolean, now: number): Recurring | undefined {
@@ -170,6 +200,7 @@ export function startScheduler(
         }
         const origin = {
           type: "schedule", kind: routine.kind, routineId: routine.id,
+          ...(routine.kind === "cron" && routine.draftOnly && { draftOnly: true as const }),
           ...(routine.kind === "follow_up" && { commitmentId: routine.commitmentId }),
           ...(routine.kind === "meeting" && { meeting: routine.meeting }),
         } as const;

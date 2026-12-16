@@ -33,6 +33,7 @@ export const createConversationSchema = z.strictObject({
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
 export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
 export const createRoutineSchema = z.strictObject({
+  draftOnly: z.literal(true).optional(),
   cron: z.string().trim().min(1).max(120),
   timeZone: z.string().trim().min(1).max(100).default("UTC"),
   prompt: sendMessageSchema.shape.text,
@@ -52,7 +53,7 @@ export const meetingSchema = z.strictObject({
 });
 export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "previous-active"]).optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "previous-active"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
@@ -77,6 +78,13 @@ export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
 });
 const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
+export const routineOverviewSchema = z.array(z.object({
+  routine: routineSchema.options[0], conversation: conversationSchema,
+  last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
+  upcoming: z.array(timestamp),
+}));
+export type RoutineOverview = z.infer<typeof routineOverviewSchema>;
+export type CreateRoutine = z.input<typeof createRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;
 export type Lane = (typeof lanes)[number];
 export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"] as const;
@@ -88,7 +96,7 @@ export const runOriginSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("speech"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up", "meeting"]), routineId: idSchema.optional(), commitmentId: idSchema.optional(),
-    meeting: meetingSchema.optional() }),
+    meeting: meetingSchema.optional(), draftOnly: z.literal(true).optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
   /** Something happened in a connected app, such as a new email. */

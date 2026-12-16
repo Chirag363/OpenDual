@@ -536,11 +536,18 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "routines" && method === "POST") {
         const input = await readJson(request, createRoutineSchema);
         requireRunnable(id, true);
+        if (input.draftOnly && settings().provider === "codex" && !store.getConversation(id)?.model
+          && store.getConversation(id)?.counterpartId === DEFAULT_COUNTERPART_ID) {
+          throw new RequestError(409, "Choose an API model for this chat before scheduling drafts.", "model-missing");
+        }
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
         if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
         return respond(response, 201, routine);
       }
+    }
+    if (collection === "routines" && id === undefined && method === "GET") {
+      return respond(response, 200, store.schedule.overview(options.scheduleClock.now()));
     }
     if (collection === "routines" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
       const { enabled } = await readJson(request, routineEnabledSchema);

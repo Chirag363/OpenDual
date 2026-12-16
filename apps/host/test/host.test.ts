@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -926,6 +926,22 @@ it("fires cron on schedule and persists the occurrence behind a busy conversatio
   expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(204);
 });
 
+it("keeps desktop drafts tool-free on the default Dual", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([say("Draft ready.")]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const chat = await app.create();
+  const base = `/v1/conversations/${chat.id}`;
+  await app.json(`${base}/routines`, routineSchema, "POST", {
+    cron: "* * * * *", prompt: "Draft a summary.", draftOnly: true,
+  });
+  const stream = app.stream(chat.id);
+  clock.advance(60_000);
+  const [run] = await app.json(`${base}/runs`, runsSchema);
+  await stream.until(finished(run!.id));
+  expect(provider.requests[0]?.tools).toEqual([]);
+});
+
 it("resumes a paused counterpart routine at its next occurrence and only drafts in chat", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
   const provider = scriptedProvider([say("Your daily briefing.")]);
@@ -941,7 +957,11 @@ it("resumes a paused counterpart routine at its next occurrence and only drafts 
     cron: "1 9 * * *", timeZone: "UTC", prompt: "Write my daily briefing.",
   });
   const path = `/v1/routines/${routine.id}`;
+  const [item] = await app.json("/v1/routines", routineOverviewSchema);
+  expect(item).toMatchObject({ conversation: { id: chat.id, counterpartId: id }, last: null });
+  expect(item?.upcoming[0]).toBe(routine.dueAt);
   expect(await app.json(path, routineSchema, "PUT", { enabled: false })).toMatchObject({ enabled: false });
+  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.upcoming).toEqual([]);
   clock.advance(120_000);
   expect(await app.json(`${base}/runs`, runsSchema)).toEqual([]);
   expect(await app.json(path, routineSchema, "PUT", { enabled: true })).toMatchObject({
@@ -955,6 +975,7 @@ it("resumes a paused counterpart routine at its next occurrence and only drafts 
   expect(await app.json(`${base}/messages`, messagesSchema)).toEqual(expect.arrayContaining([
     expect.objectContaining({ role: "assistant", text: "Your daily briefing." }),
   ]));
+  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.last).toBe("done");
 });
 
 it("runs a cron routine once after missed occurrences, not once per missed occurrence", async () => {

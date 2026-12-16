@@ -50,7 +50,9 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const scope = counterpartScope(store, run.conversationId, settings, options.settings, options.grantable, options.embedder);
-      if (scope.tools && run.lane === "normal" && run.origin.type === "schedule" && run.origin.kind === "cron") {
+      if (run.lane === "normal" && run.origin.type === "schedule" && run.origin.kind === "cron" && (scope.tools || run.origin.draftOnly)) {
+        if (scope.settings.provider === "codex") throw new Error("Scheduled drafts require an API model.");
+        if (!scope.tools) return { ...scope, tools: [], system: options.system() + "\nPrepare a draft in chat without taking any action." };
         const system = scope.system ?? options.system();
         return {
           ...scope, tools: [],
