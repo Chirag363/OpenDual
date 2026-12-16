@@ -227,7 +227,7 @@ export class SqliteStore implements Store {
       SELECT date(json_extract(events.body, '$.at') / 1000, 'unixepoch', 'localtime') AS day, conversations.counterpart_id AS counterpart,
         COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
         SUM(json_extract(events.body, '$.data.event.inputTokens')) AS input, SUM(json_extract(events.body, '$.data.event.outputTokens')) AS output
-      FROM events JOIN runs ON runs.id = events.run_id JOIN conversations ON conversations.id = events.conversation_id
+      FROM runs CROSS JOIN events ON events.run_id = runs.id JOIN conversations ON conversations.id = events.conversation_id
       WHERE json_extract(events.body, '$.data.event.type') = 'model.response' AND json_extract(runs.body, '$.createdAt') >= ?
       GROUP BY 1, 2, 3, 4 HAVING day >= ? ORDER BY 1, 2, 3, 4
     `).all(now - (days + 1) * 86_400_000, list[0]!);
