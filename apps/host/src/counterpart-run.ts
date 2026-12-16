@@ -21,7 +21,7 @@ export function nativeSettings(profile: CounterpartProfile, settings: Settings, 
 }
 
 /** The tools that work in the project folder. */
-export const FILE_TOOLS: readonly string[] = ["read_file", "list_files", "write_file"];
+export const FILE_TOOLS: readonly string[] = ["read_file", "list_files", "write_file", "git_changes"];
 
 export interface FileWorkspace {
   root: string;

@@ -267,7 +267,7 @@ it("limits scoped requests to granted workspace files and cancels a pending writ
   await grant(1, "read");
   const read = await app.send(chat.id, "Read diff.txt");
   await stream.until(finished(read.id));
-  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files"]);
+  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes"]);
   expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
   await grant(2, "write");
   const pending = async (runId: string) => {
@@ -778,7 +778,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
     "current_time", "write_note", "read_notes", "remember", "forget", "recall", "remind_me", "prepare_meeting", "record_commitment",
-    "read_file", "list_files", "write_file", "web_fetch", "run_shell",
+    "read_file", "list_files", "write_file", "git_changes", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
   expect(existsSync(join(dataDir, "files"))).toBe(true);
@@ -1180,7 +1180,7 @@ it("saves a weekly summary to one folder without asking, until the owner takes t
   clock.advance(120_000);
   const [run] = await app.json(`${base}/runs`, runsSchema);
   await stream.until(finished(run!.id));
-  expect(provider.requests[0]?.tools.map(({ name }) => name)).toEqual(["read_file", "list_files", "write_file"]);
+  expect(provider.requests[0]?.tools.map(({ name }) => name)).toEqual(["read_file", "list_files", "write_file", "git_changes"]);
   expect(provider.requests[0]?.system).toContain('["reports"]');
   expect(readFileSync(join(root, "reports/one.md"), "utf8")).toBe("Summary");
   expect(await app.json(`${base}/approvals`, approvalsSchema)).toEqual([]);
