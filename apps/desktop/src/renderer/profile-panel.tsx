@@ -1,9 +1,11 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type SavedFact, type Settings, type Usage } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
+import { AlwaysAllowed } from "./standing.tsx";
+import { Audit } from "./audit.tsx";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
 import { colorOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
@@ -29,7 +31,7 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return settings?.provider === "codex" ? "Codex" : settings?.model ?? "Default model";
 }
 
-export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps }: {
+export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
   api: DesktopApi;
   profile: CounterpartProfile | undefined;
   profiles: CounterpartProfile[];
@@ -50,10 +52,13 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   /** Settings is open over the panel. */
   paused: boolean;
   openApps: () => void;
+  openChat: (conversationId: string) => void;
 }) {
   const [facts, setFacts] = useState<SavedFact[]>();
   const [problem, setProblem] = useState("");
   const [granting, setGranting] = useState(false);
+  /** The activity tab shows every chat's actions instead of this chat's steps. */
+  const [everything, setEverything] = useState(false);
   const [usage, setUsage] = useState<Usage | "failed">();
   const id = profile?.id;
   useEffect(() => {
@@ -71,17 +76,17 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   }, [api, id, tab]);
 
   const scoped = id !== DEFAULT_COUNTERPART_ID;
-  async function grant({ access, ...rest }: Partial<Grants>) {
+  const grant = ({ access, ...rest }: Partial<Grants>) => save({
+    ...rest, ...(access && { workspace: access === "none" || !folder ? null : { root: folder, access } }),
+  }, "Could not change what it can use.");
+  async function save(changes: Omit<UpdateCounterpart, "revision">, failure: string) {
     if (!profile) return;
     setProblem("");
     setGranting(true);
     try {
-      changed(await api.updateCounterpart(profile.id, {
-        revision: profile.revision, ...rest,
-        ...(access && { workspace: access === "none" || !folder ? null : { root: folder, access } }),
-      }));
+      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, ...changes }));
     } catch (error) {
-      setProblem(errorText(error, "Could not change what it can use."));
+      setProblem(errorText(error, failure));
       reload();
     } finally {
       setGranting(false);
@@ -128,6 +133,16 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
         </section>
 
+        {profile.status === "active" && <section>
+          <h3>Limits</h3>
+          {problem && <p role="alert" className="inline-error">{problem}</p>}
+          <label className="switch-row">Pause {profile.name}<input type="checkbox" role="switch" className="switch" checked={profile.paused ?? false} disabled={granting}
+            onChange={(event) => void save({ paused: event.target.checked }, "Could not change this.")} /></label>
+          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts, and repeating routines skip until you resume." : "Pausing stops what it is doing now, cancels waiting messages and holds its routines."}</p>
+          <DailyLimit key={profile.dailyTokens ?? "none"} value={profile.dailyTokens ?? null} disabled={granting} stops={working && scoped}
+            save={(dailyTokens) => void save({ dailyTokens }, "Could not save the limit.")} />
+        </section>}
+
         {scoped && <section className="panel-manage">
           {profile.status === "archived"
             ? <button type="button" className="button button-green" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
@@ -137,15 +152,23 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
       {tab === "abilities" && profile && <div className="panel-body">
         {scoped ? <>
-          <p className="panel-note">What {profile.name} can use. Anything that writes, sends or changes something waits for your approval.
+          <p className="panel-note">What {profile.name} can use. Anything that writes, sends or changes something waits for your approval, unless you always allow it below.
             {working && ` Changing this stops what ${profile.name} is working on now.`}</p>
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
             disabled={granting || profile.status === "archived"} others={profiles.filter((item) => item.id !== id)} paused={paused} openApps={openApps} />
-        </> : <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">Asks before writes</Ability>}
+        </> : <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>}
+        {folder && profile.status === "active" && <AlwaysAllowed api={api} id={profile.id} name={profile.name} paused={paused} working={working}
+          writes={!scoped || grantsOf(profile, folder).access === "write"} />}
       </div>}
 
-      {tab === "activity" && <Timeline thread={thread} />}
+      {tab === "activity" && <>
+        <div className="panel-switch" role="group" aria-label="What to show">
+          <button type="button" aria-pressed={!everything} onClick={() => setEverything(false)}>This chat</button>
+          <button type="button" aria-pressed={everything} onClick={() => setEverything(true)}>All actions</button>
+        </div>
+        {everything && profile ? <Audit api={api} id={profile.id} name={profile.name} working={working} open={openChat} /> : <Timeline thread={thread} />}
+      </>}
 
       {tab === "memory" && <div className="panel-body">
         <p className="panel-note">{scoped ? `Private to ${profile?.name} unless you share a fact.` : "Facts the default Dual has saved."} Manage sharing in Settings, Memory.</p>
@@ -158,4 +181,17 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
       </div>}
     </aside>
   );
+}
+
+/** The most tokens a counterpart may use in 24 hours. Empty means no limit. */
+function DailyLimit({ value, disabled, stops, save }: { value: number | null; disabled: boolean; stops: boolean; save: (value: number | null) => void }) {
+  const [text, setText] = useState(value === null ? "" : String(value));
+  const next = text.trim() ? Number(text) : null;
+  return <form onSubmit={(event) => { event.preventDefault(); save(next); }}>
+    <div className="limit-form">
+      <label>Most tokens in 24 hours<input type="number" min={1000} max={1_000_000_000} step={1} placeholder="No limit" value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <button className="button button-line" disabled={disabled || next === value}>Save limit</button>
+    </div>
+    <p className="panel-note">At the limit it stops and says so, and routines wait or skip. Reminders still arrive. A Codex task is only checked before it starts.{stops && " Saving stops what it is working on now."}</p>
+  </form>;
 }

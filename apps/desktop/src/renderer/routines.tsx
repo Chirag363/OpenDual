@@ -54,7 +54,7 @@ export function RoutineRow({ item, name, archived, busy, toggle, open }: {
     <div>
       <button type="button" className="link-button" onClick={open}>{name} · {conversation.title}</button>
       <p>{routine.prompt}</p>
-      <small>{status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {drafts ? "Drafts only" : "Tools allowed"}</small>
+      <small>{status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed"}</small>
       {routine.skipReason && <small>{skipped[routine.skipReason]}</small>}
     </div>
     <input className="switch" type="checkbox" role="switch" aria-label={`Enable ${routine.prompt}`} checked={enabled && !archived}
@@ -77,6 +77,9 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
   const [chat, setChat] = useState("");
   const [edited, setEdited] = useState(false);
   const [event, setEvent] = useState(false);
+  const [saves, setSaves] = useState(false);
+  const person = active.find((profile) => profile.id === id);
+  const canSave = id === DEFAULT_COUNTERPART_ID || person?.workspace?.access === "write";
   const [connections, setConnections] = useState<AppConnection[]>();
   const [account, setAccount] = useState("");
   const accounts = availableAccounts(connections ?? [], active.find((entry) => entry.id === id));
@@ -111,7 +114,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
       if (event) {
         if (!source || (source.app !== "gmail" && source.app !== "googlecalendar")) throw new Error("Select a connected account.");
         await api.createAppRoutine({ app: source.app, account: source.id, conversationId: chat, prompt: draft.prompt.trim() });
-      } else await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz });
+      } else await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz, ...(saves && canSave && { saves: true as const }) });
       saved(id);
     } catch (reason) {
       setError(errorText(reason, "Could not save the routine."));
@@ -170,7 +173,12 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
         </select></label></>}
       </div>
       {event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>
-        : <p className="routine-note">Drafts use this chat without opening apps or files. If this computer is off, missed times become one draft when it comes back online.</p>}
+        : <>
+          <label className="phone-toggle"><input type="checkbox" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} />Let it read and save project files</label>
+          {!canSave && <p className="settings-note">Give {person?.name} read + write access to the project folder in Abilities first.</p>}
+          <p className="routine-note">{saves && canSave ? "Name the folder to save in above. Saving asks you, except in folders you always allow in Abilities."
+            : "Drafts use this chat without opening apps or files."} If this computer is off, missed times become one {saves && canSave ? "request" : "draft"} when it comes back online.</p>
+        </>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="routine-bar"><button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
         <button className="button button-green" disabled={!chat || !draft.prompt.trim() || (event && !source)}>Save routine</button></div>

@@ -48,7 +48,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </div>
       <nav className="counterpart-list" aria-label="Counterparts">
         {profiles.filter((profile) => profile.status === "active").map((profile) => {
-          const status = statusOf(profile.id, activity);
+          const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
           const fresh = profile.id !== who && unread(profile.id, recent, seen(profile.id));
           return (
             <div className="counterpart-row" key={profile.id}>

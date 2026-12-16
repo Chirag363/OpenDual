@@ -1,0 +1,80 @@
+import { useEffect, useState } from "react";
+import type { AuditEntry } from "@opendual/protocol";
+import { approvalTitle } from "@opendual/conversation";
+import type { DesktopApi } from "../shared/bridge.ts";
+import { errorText } from "../shared/model-setup.ts";
+import { stepLabel } from "./work-steps.tsx";
+
+const PAGE = 50; // the host's page size
+const when = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const ran = ({ result }: AuditEntry) => result === "allowed" || result === "approved";
+
+/** "Wrote reports/week.md" for something it did, "Not done: Dev wants to write reports/week.md" for something it did not get to do. */
+export function auditTitle(entry: AuditEntry, name: string): string {
+  if (ran(entry)) return stepLabel(entry.tool, entry.input);
+  return `Not done: ${approvalTitle({ tool: entry.tool, input: entry.input } as Parameters<typeof approvalTitle>[0], name)}`;
+}
+
+/** Who or what decided, and how it ended. */
+export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
+  const decided: Record<string, string> = {
+    allowed: entry.grant ? `Always allowed in ${entry.grant}` : "Allowed by your approval rules", approved: "You approved it",
+    rejected: "You declined it", expired: "You did not answer in time", denied: "Your approval rules do not allow it", stopped: "Stopped before you answered",
+  };
+  const text = decided[entry.result] ?? entry.result;
+  if (!ran(entry)) return { text, warn: true };
+  if (entry.outcome === "done") return { text, warn: false };
+  return { text: `${text} · ${entry.outcome === "failed" ? "It failed" : "It may not have finished"}`, warn: true };
+}
+const started: Record<string, string> = { schedule: "Routine", connector: "App event", hand_off: "Live conversation" };
+
+/** Everything a counterpart did beyond reading, in every chat, with what allowed it. */
+export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: string; name: string; working: boolean; open: (conversationId: string) => void }) {
+  const [entries, setEntries] = useState<AuditEntry[]>();
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  // Read again when work starts or ends, so a finished request shows up.
+  useEffect(() => {
+    let current = true;
+    void api.audit(id).then((items) => {
+      if (!current) return;
+      setEntries(items);
+      setMore(items.length === PAGE);
+      setProblem("");
+    }).catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load what it did.")); });
+    return () => { current = false; };
+  }, [api, id, working]);
+
+  async function older() {
+    setBusy(true);
+    try {
+      const items = await api.audit(id, entries!.at(-1)!.seq);
+      setEntries((shown) => [...shown!, ...items]);
+      setMore(items.length === PAGE);
+    } catch (error) {
+      setProblem(errorText(error, "Could not load older actions."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="panel-body">
+    <p className="panel-note">Everything {name} did, or asked to do, beyond reading. Codex does its work in its own sandbox, so that is not listed here.</p>
+    {problem && <p role="alert" className="inline-error">{problem}</p>}
+    {!entries && !problem && <p className="panel-note" role="status">Loading…</p>}
+    {entries?.length === 0 && <p className="panel-note">Nothing yet. Saved files, sent messages and other actions show here.</p>}
+    {!!entries?.length && <ol className="audit-list">
+      {entries.map((entry) => {
+        const note = auditNote(entry);
+        return <li key={entry.seq}>
+          <strong>{auditTitle(entry, name)}</strong>
+          <span className={note.warn ? "status-waiting" : undefined}>{note.text}</span>
+          <small><time dateTime={new Date(entry.at).toISOString()}>{when.format(entry.at)}</time>{started[entry.origin] && ` · ${started[entry.origin]}`} · <button type="button" className="link-button"
+            onClick={() => open(entry.conversationId)}>{entry.title}</button></small>
+        </li>;
+      })}
+    </ol>}
+    {more && <button type="button" className="button button-line" disabled={busy} onClick={() => void older()}>{busy ? "Loading" : "Show older"}</button>}
+  </div>;
+}

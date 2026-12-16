@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, Play, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
@@ -276,9 +276,9 @@ export function App({ api }: { api: DesktopApi }) {
 
   const reload = () => retry((count) => count + 1);
 
-  async function restore(profile: CounterpartProfile) {
+  async function bringBack(profile: CounterpartProfile, change: { status: "active" } | { paused: false }) {
     try {
-      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, status: "active" }));
+      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, ...change }));
     } catch (error) {
       setProblem(errorMessage(error));
       reload(); // a stale revision is refused; reload the profiles
@@ -373,7 +373,8 @@ export function App({ api }: { api: DesktopApi }) {
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
                   {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
-                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} />)}
+                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
+                    allow={async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
                   {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}
@@ -416,7 +417,10 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {archived && me ? <div className="archived-bar" role="status">
             <span><strong>{name} is archived.</strong> Its chats are read-only, and its routines are paused.</span>
-            <button type="button" className="button button-green" onClick={() => void restore(me)}><RotateCcw aria-hidden="true" />Restore</button>
+            <button type="button" className="button button-green" onClick={() => void bringBack(me, { status: "active" })}><RotateCcw aria-hidden="true" />Restore</button>
+          </div> : me?.paused ? <div className="archived-bar" role="status">
+            <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating routines skip.</span>
+            <button type="button" className="button button-green" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
           </div> : <form className="composer" onSubmit={(event) => void send(event)}>
             <textarea ref={composer} aria-label={`Message ${name}`} aria-describedby="compose-hint" placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
@@ -444,7 +448,8 @@ export function App({ api }: { api: DesktopApi }) {
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
-        edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
+        edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
+        openChat={(id) => openChat(who, id)} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
