@@ -77,13 +77,24 @@ export class ScheduleStore {
       .all(conversationId).map((row) => JSON.parse(String(row.body)) as OwnerRoutine);
   }
 
+  setEnabled(id: string, enabled: boolean, now: number): Recurring | undefined {
+    const row = this.db.prepare("SELECT body FROM routines WHERE id = ?").get(id);
+    if (!row) return;
+    const routine = JSON.parse(String(row.body)) as OwnerRoutine;
+    if (routine.kind !== "cron") return;
+    if ((routine.enabled ?? true) === enabled) return routine;
+    const updated = { ...routine, enabled, dueAt: enabled ? nextOccurrence(routine, now) : routine.dueAt };
+    this.save(updated);
+    return updated;
+  }
+
   cancel(id: string): boolean {
     return Number(this.db.prepare("DELETE FROM routines WHERE id = ?").run(id).changes) > 0;
   }
 
   /** The earliest due routine, unparsed, so one corrupt row can be set aside instead of stopping the scheduler. */
   due(now: number): { id: string; body: string } | undefined {
-    const row = this.db.prepare("SELECT id, body FROM routines WHERE due_at <= ? ORDER BY due_at, rowid LIMIT 1").get(now);
+    const row = this.db.prepare("SELECT id, body FROM routines WHERE due_at <= ? AND CASE WHEN json_valid(body) THEN json_extract(body, '$.enabled') IS NOT 0 ELSE 1 END ORDER BY due_at, rowid LIMIT 1").get(now);
     return row && { id: String(row.id), body: String(row.body) };
   }
 
@@ -100,14 +111,14 @@ export class ScheduleStore {
     return row !== undefined && row.status !== "finished";
   }
 
-  skip(routine: Recurring, now: number): void {
-    this.save({ ...routine, dueAt: nextOccurrence(routine, now) });
+  skip(routine: Recurring, now: number, skipReason: Recurring["skipReason"] = "previous-active"): void {
+    this.save({ ...routine, skipReason, dueAt: nextOccurrence(routine, now) });
   }
 
   dispatched(routine: OwnerRoutine, run: Run, now: number): void {
     if (routine.kind === "cron") {
       // Occurrences missed while the host was off collapse into this one run instead of queuing one run each.
-      this.save({ ...routine, lastRunId: run.id, dueAt: nextOccurrence(routine, Math.max(routine.dueAt, now)) });
+      this.save({ ...routine, lastRunId: run.id, skipReason: undefined, dueAt: nextOccurrence(routine, Math.max(routine.dueAt, now)) });
     } else {
       this.db.prepare("DELETE FROM routines WHERE id = ?").run(routine.id);
     }
@@ -149,7 +160,7 @@ export function startScheduler(
       try {
         const routine = JSON.parse(row.body) as OwnerRoutine;
         if (paused(routine.conversationId)) {
-          if (routine.kind === "cron") store.skip(routine, now);
+          if (routine.kind === "cron") store.skip(routine, now, "archived");
           else store.postpone(routine.id, now + PAUSED_RECHECK_MS);
           continue;
         }

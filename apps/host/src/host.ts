@@ -15,7 +15,7 @@ import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { runAppTool } from "@opendual/tools/apps";
 import {
-  createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createConversationSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, updateConversationSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
@@ -534,13 +534,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "commitments" && method === "GET") return respond(response, 200, store.schedule.commitments(id));
       if (action === "routines" && method === "GET") return respond(response, 200, store.schedule.list(id));
       if (action === "routines" && method === "POST") {
-        requireRunnable(id, false);
         const input = await readJson(request, createRoutineSchema);
+        requireRunnable(id, true);
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
         if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
         return respond(response, 201, routine);
       }
+    }
+    if (collection === "routines" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
+      const { enabled } = await readJson(request, routineEnabledSchema);
+      return respond(response, 200, found(store.schedule.setEnabled(id, enabled, options.scheduleClock.now())));
     }
     if (collection === "routines" && id && !action && method === "DELETE" && idSchema.safeParse(id).success) {
       if (!store.schedule.cancel(id)) throw new RequestError(404, "Not found.");

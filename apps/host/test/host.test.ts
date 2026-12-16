@@ -107,10 +107,11 @@ it("creates profiles once, checks revisions and restores archived chat history a
   expect((await app.raw("/v1/conversations", "POST", { counterpartId: randomUUID() })).status).toBe(404);
   const message = asOwner({ type: "owner.speech", conversationId: chat.id, text: "Hello" });
   expect((await app.raw("/v1/presence/events", "POST", message)).status).toBe(409);
-  expect((await app.raw(`/v1/conversations/${chat.id}/routines`, "POST", {})).status).toBe(409);
   const archive = { revision: 1, status: "archived" };
   expect((await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", archive)).status).toBe(409);
   expect((await app.raw(path, "PUT", { ...archive, name: "Engineer" })).status).toBe(200);
+  const scheduled = await app.raw(`/v1/conversations/${chat.id}/routines`, "POST", { cron: "0 9 * * *", prompt: "Briefing." });
+  expect([scheduled.status, (await scheduled.json()).code]).toEqual([409, "counterpart-archived"]);
   const stale = await app.raw(path, "PUT", { revision: 1, name: "Stale" });
   expect([stale.status, await stale.json()]).toEqual([409, { error: "Reload the counterpart before editing.", code: "revision-conflict" }]);
   const closed = await app.raw("/v1/conversations", "POST", { counterpartId: input.id });
@@ -923,6 +924,37 @@ it("fires cron on schedule and persists the occurrence behind a busy conversatio
   expect(provider.requests[1]?.messages.at(-1)?.content).toBe("Summarize my agenda.");
   expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-04T09:01:00Z") }]);
   expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(204);
+});
+
+it("resumes a paused counterpart routine at its next occurrence and only drafts in chat", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([say("Your daily briefing.")]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "custom", templateVersion: 1, name: "Daily",
+    model: { kind: "configured", provider: "anthropic", modelId: "test-model" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const base = `/v1/conversations/${chat.id}`;
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST", {
+    cron: "1 9 * * *", timeZone: "UTC", prompt: "Write my daily briefing.",
+  });
+  const path = `/v1/routines/${routine.id}`;
+  expect(await app.json(path, routineSchema, "PUT", { enabled: false })).toMatchObject({ enabled: false });
+  clock.advance(120_000);
+  expect(await app.json(`${base}/runs`, runsSchema)).toEqual([]);
+  expect(await app.json(path, routineSchema, "PUT", { enabled: true })).toMatchObject({
+    enabled: true, dueAt: Date.parse("2026-12-04T09:01:00Z"),
+  });
+  const stream = app.stream(chat.id);
+  clock.advance(86_340_000);
+  const [run] = await app.json(`${base}/runs`, runsSchema);
+  await stream.until(finished(run!.id));
+  expect(provider.requests[0]?.tools).toEqual([]);
+  expect(await app.json(`${base}/messages`, messagesSchema)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "assistant", text: "Your daily briefing." }),
+  ]));
 });
 
 it("runs a cron routine once after missed occurrences, not once per missed occurrence", async () => {

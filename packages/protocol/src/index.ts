@@ -52,13 +52,14 @@ export const meetingSchema = z.strictObject({
 });
 export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "previous-active"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
 ]);
 /** A commitment whose action ran successfully. Its details are written by the assistant. */
 export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
+export const routineEnabledSchema = z.strictObject({ enabled: z.boolean() });
 export const routinesSchema = z.array(routineSchema);
 export const commitmentsSchema = z.array(commitmentSchema);
 export type OwnerRoutine = z.infer<typeof routineSchema>;

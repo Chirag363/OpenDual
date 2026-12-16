@@ -50,6 +50,13 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const scope = counterpartScope(store, run.conversationId, settings, options.settings, options.grantable, options.embedder);
+      if (scope.tools && run.lane === "normal" && run.origin.type === "schedule" && run.origin.kind === "cron") {
+        const system = scope.system ?? options.system();
+        return {
+          ...scope, tools: [],
+          system: (options.ownerContext?.(system) ?? system) + "\nThis is a scheduled draft. Prepare the result in chat without taking any action.",
+        };
+      }
       if (scope.tools && (run.origin.type !== "message" || run.lane !== "normal")) {
         throw new Error("Scoped profiles support typed requests only.");
       }
