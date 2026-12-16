@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -87,6 +87,13 @@ export interface DesktopApi {
   /** What this computer can grant a counterpart, besides connected apps. */
   abilities(): Promise<Abilities>;
   usage(id: string): Promise<Usage>;
+  /** The folders a counterpart may save in without asking. */
+  standingGrants(id: string): Promise<StandingGrant[]>;
+  allowFolder(id: string, input: CreateGrant): Promise<StandingGrant[]>;
+  revokeGrant(id: string): Promise<StandingGrant[]>;
+  /** What a counterpart did beyond reading, newest first; `before` is the last entry's seq. */
+  audit(id: string, before?: number): Promise<AuditEntry[]>;
+  spending(): Promise<Spending>;
   /** The model for one chat, or null for the counterpart's. */
   setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
   /** The notes about the owner shared with every counterpart. */
@@ -152,6 +159,11 @@ export const channels = {
   updateCounterpart: "opendual:update-counterpart",
   abilities: "opendual:abilities",
   usage: "opendual:usage",
+  standingGrants: "opendual:standing-grants",
+  allowFolder: "opendual:allow-folder",
+  revokeGrant: "opendual:revoke-grant",
+  audit: "opendual:audit",
+  spending: "opendual:spending",
   setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",
   saveOwnerProfile: "opendual:save-owner-profile",

@@ -1,5 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  auditSchema, createGrantSchema, cursorSchema, spendingSchema, standingGrantsSchema,
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
@@ -68,8 +69,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return (await supervisor.client()).request("/v1/routines", routineOverviewSchema);
     },
     async schedule(id: unknown, input: unknown) {
+      const routine = createRoutineSchema.parse(input);
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}/routines`, routineSchema,
-        { ...createRoutineSchema.parse(input), draftOnly: true });
+        routine.saves ? routine : { ...routine, draftOnly: true });
     },
     async enableRoutine(id: unknown, enabled: unknown) {
       return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema,
@@ -123,6 +125,22 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async usage(id: unknown) {
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/usage`, usageSchema);
+    },
+    async standingGrants(id: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/grants`, standingGrantsSchema);
+    },
+    async allowFolder(id: unknown, input: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/grants`, standingGrantsSchema, createGrantSchema.parse(input));
+    },
+    async revokeGrant(id: unknown) {
+      return (await supervisor.client()).request(`/v1/grants/${idSchema.parse(id)}`, standingGrantsSchema, { revoked: true }, "PUT");
+    },
+    async audit(id: unknown, before?: unknown) {
+      const page = before === undefined ? "" : `?before=${cursorSchema.parse(before)}`;
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/audit${page}`, auditSchema);
+    },
+    async spending() {
+      return (await supervisor.client()).request("/v1/spending", spendingSchema);
     },
     async setChatModel(id: unknown, model: unknown) {
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,
