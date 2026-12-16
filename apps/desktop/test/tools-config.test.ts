@@ -1,13 +1,13 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTools } from "@opendual/tools";
 import { afterEach, expect, it, vi } from "vitest";
 import { Credentials } from "../src/main/credentials.ts";
 import { hostService } from "../src/main/service.ts";
 import type { Supervisor } from "../src/main/supervisor.ts";
-import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass } from "../src/main/tools-config.ts";
+import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder } from "../src/main/tools-config.ts";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -192,4 +192,27 @@ it("saves the owner's class for an app tool, keeps other settings, and clears it
   expect(JSON.parse(readFileSync(join(dir, "tools.json"), "utf8")).workspace).toBe("files");
   expect(() => setAppToolClass(dir, "../x", "read")).toThrow();
   expect(() => setAppToolClass(dir, "GMAIL_SEND_EMAIL", "commitment")).toThrow();
+});
+
+it("keeps the project folder away from OpenDual's own data, and starts without a folder that is gone", async () => {
+  const base = mkdtempSync(join(tmpdir(), "opendual-folder-"));
+  dirs.push(base);
+  const dataDir = join(base, "app", "host-data");
+  const project = join(base, "project");
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(project);
+  writeFileSync(join(base, "file.txt"), "");
+  // Saved keys sit in app/, beside host-data, so that folder and everything around it is refused too.
+  for (const bad of [base, join(base, "app"), dataDir, parse(base).root]) expect(() => setWorkspaceFolder(dataDir, bad)).toThrow(/own data|whole drive/);
+  for (const bad of [join(base, "missing"), join(base, "file.txt")]) expect(() => setWorkspaceFolder(dataDir, bad)).toThrow("could not be opened");
+  expect(existsSync(join(dataDir, "tools.json"))).toBe(false);
+
+  setWorkspaceFolder(dataDir, project);
+  expect(basename((await loadTools(dataDir)).workspace)).toBe("project");
+
+  // A path through a file can never be made, like a drive that is not plugged in.
+  writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ workspace: join(base, "file.txt", "gone") }));
+  const loaded = await loadTools(dataDir);
+  expect(loaded.workspace).toBe(join(dataDir, "workspace"));
+  expect(loaded.problems.join()).toContain("not available");
 });

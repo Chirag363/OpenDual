@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { deviceIdSchema } from "@opendual/secure-channel";
 import { z } from "zod";
@@ -99,6 +99,11 @@ async function start() {
     [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.spending]: service.spending,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
+    // The path comes from the system window, never from the page.
+    [channels.chooseFolder]: async () => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
+      return canceled || !filePaths[0] ? null : service.setFolder(filePaths[0]);
+    },
     [channels.openWorkspace]: async () => {
       const { path } = await service.workspace();
       if (!path || !(await stat(path).catch(() => undefined))?.isDirectory() || await shell.openPath(path)) {

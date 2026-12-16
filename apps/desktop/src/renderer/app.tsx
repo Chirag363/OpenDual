@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, Play, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
-import type { DesktopApi, FeedState } from "../shared/bridge.ts";
+import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
 import { ApprovalCard } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
@@ -63,7 +63,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState("");
-  const [workspace, setWorkspace] = useState<WorkspaceStatus>();
+  const [workspace, setWorkspace] = useState<FolderStatus>();
   const [settings, setSettings] = useState<Settings>();
   const [changingAccess, setChangingAccess] = useState(false);
   const [attempt, retry] = useState(0);

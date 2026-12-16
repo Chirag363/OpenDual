@@ -5,16 +5,17 @@ import {
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
-  runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema,
+  runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
-import type { AppsState, AppToolSetting } from "../shared/bridge.ts";
+import { realpathSync } from "node:fs";
+import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.ts";
 import { webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
-import { addServer, appToolClasses, listServers, removeServer, setAppToolClass } from "./tools-config.ts";
+import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder } from "./tools-config.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
@@ -36,6 +37,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     pendingUpdate = update.catch(() => {});
     return update;
   }
+  const folderStatus = (status: WorkspaceStatus): FolderStatus =>
+    ({ ...status, own: status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path) });
+  const workspace = async () => folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema));
   const composioKey = async () => {
     const { key, error } = await credentials.composio();
     if (!key) throw new Error(error ?? "Add your Composio key first.");
@@ -159,12 +163,27 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/memory`,
         savedFactsSchema, memoryChangeSchema.parse(change), "PUT");
     },
-    async workspace() {
-      return (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema);
+    workspace,
+    /** Makes `path` the project folder. The host restarts to use it, so nothing may be running. */
+    async setFolder(path: string) {
+      if ((await workspace()).path === path) return workspace();
+      await updateHost(async () => {
+        const client = await supervisor.client();
+        if ((await client.request("/v1/inbox", inboxSchema)).active.length) {
+          throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
+        }
+        setWorkspaceFolder(supervisor.dataDirectory, path);
+        // Codex was allowed to edit the old folder, not this one.
+        const settings = await client.request("/v1/settings", settingsSchema);
+        if (settings.codexSandbox !== "read-only") {
+          await client.request("/v1/settings", settingsSchema, { ...settings, codexSandbox: "read-only" }, "PUT");
+        }
+      });
+      return workspace();
     },
     async setWorkspaceAccess(codexSandbox: unknown) {
       const value = workspaceAccessSchema.parse({ codexSandbox });
-      return (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema, value, "PUT");
+      return folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema, value, "PUT"));
     },
     credential(kind: unknown, baseUrl?: unknown) {
       return credentials.info(kindSchema.parse(kind), originOf(baseUrl));

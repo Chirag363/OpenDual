@@ -132,9 +132,17 @@ export async function loadTools(dataDir: string, options: {
   mcpToken?: McpTokenResolver;
 } = {}): Promise<LoadedTools> {
   const config = await readToolsConfig(dataDir);
-  const workspace = resolve(dataDir, config.workspace ?? "workspace");
+  const problems: string[] = [];
+  let workspace = resolve(dataDir, config.workspace ?? "workspace");
+  try {
+    await mkdir(workspace, { recursive: true });
+  } catch {
+    // An unplugged drive must not keep OpenDual from starting. Nothing granted for the old folder applies to this one.
+    problems.push("The project folder is not available, so OpenDual's own folder is used until it is back.");
+    workspace = resolve(dataDir, "workspace");
+    await mkdir(workspace, { recursive: true });
+  }
   // read_file runs without asking, so the workspace may never hold the host's token, keys or databases.
-  await mkdir(workspace, { recursive: true });
   const fromWorkspace = relative(await realpath(workspace), await realpath(dataDir));
   if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
     throw new Error(`${TOOLS_CONFIG_FILE}: the workspace may not be the OpenDual data directory or a folder that contains it.`);
@@ -142,7 +150,6 @@ export async function loadTools(dataDir: string, options: {
   const builtIn = [...workspaceTools(workspace), gitChangesTool(workspace), webFetchTool(), shellTool(workspace)];
   const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
   const clients: McpClient[] = [];
-  const problems: string[] = [];
   const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
 
   const sources: [string, () => Promise<McpTransport>, Pick<z.infer<typeof serverSchema>, "class" | "tools">, ((tool: Tool) => void)?][] =

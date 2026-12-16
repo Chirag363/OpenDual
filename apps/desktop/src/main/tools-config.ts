@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { configuredMcpTransport, parseToolsConfig, readToolsConfig, TOOLS_CONFIG_FILE, toolsConfigSchema, type McpServerConfig, type ToolsConfig } from "@opendual/tools";
 import { appToolClassSchema, type AppToolClass } from "@opendual/tools/apps";
@@ -112,6 +112,28 @@ export async function loadMcpCredentials(dataDir: string, credentials: Pick<Cred
     if (token) unlocked.push({ name, url, encryptedToken, token });
   }
   return unlocked;
+}
+
+/** Whether `path` is `folder` or somewhere under it. */
+export function isInside(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/** Saves the folder the file tools work in. Files there are read without asking, so OpenDual's own data may not be in reach. */
+export function setWorkspaceFolder(dataDir: string, path: string): void {
+  let folder: string;
+  try {
+    folder = realpathSync.native(path);
+    if (!statSync(folder).isDirectory()) throw new Error("Not a folder.");
+  } catch {
+    throw new Error("That folder could not be opened.");
+  }
+  if (dirname(folder) === folder) throw new Error("Choose a folder, not a whole drive.");
+  // Saved keys sit next to the data folder.
+  const own = dirname(realpathSync.native(dataDir));
+  if (isInside(folder, own) || isInside(own, folder)) throw new Error("OpenDual's own data is in that folder. Choose a more specific one, such as a project.");
+  updateConfig(dataDir, (config) => ({ ...config, workspace: folder }));
 }
 
 /** The owner's classes for app tools, by Composio slug. */
