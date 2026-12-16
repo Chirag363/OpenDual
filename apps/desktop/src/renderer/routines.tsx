@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type RoutineOverview } from "@opendual/protocol";
-import type { DesktopApi } from "../shared/bridge.ts";
+import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type RoutineOverview } from "@opendual/protocol";
+import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { errorText, zones } from "../shared/model-setup.ts";
 import { Frame } from "./manage.tsx";
 
@@ -32,6 +32,9 @@ export function weekOf(items: RoutineOverview, today: Date) {
 }
 
 export const skipped = {
+  unavailable: "Could not read this account. Check the connection in Settings.",
+  access: "Check account access and read permissions.",
+  model: "Choose an API model for this chat.",
   archived: "Skipped while archived",
   "previous-active": "Skipped because the previous request was still in progress",
   "counterpart-limit": "This counterpart reached its daily limit",
@@ -57,6 +60,11 @@ export function RoutineRow({ item, name, archived, busy, toggle, open }: {
   </article>;
 }
 
+export function availableAccounts(connections: AppConnection[], profile?: CounterpartProfile) {
+  return connections.filter((item) => item.status === "ACTIVE" && (item.app === "gmail" || item.app === "googlecalendar")
+    && (profile?.id === DEFAULT_COUNTERPART_ID || profile?.apps?.some((grant) => grant.account === item.id && grant.app === item.app)));
+}
+
 function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
   api: DesktopApi; profiles: CounterpartProfile[]; who: string; selected: string | null; zone?: string;
   saved: (id: string) => void; cancel: () => void;
@@ -65,6 +73,20 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
   const [id, setId] = useState(active.find((profile) => profile.id === who)?.id ?? DEFAULT_COUNTERPART_ID);
   const [chats, setChats] = useState<Conversation[]>();
   const [chat, setChat] = useState("");
+  const [edited, setEdited] = useState(false);
+  const [event, setEvent] = useState(false);
+  const [connections, setConnections] = useState<AppConnection[]>();
+  const [account, setAccount] = useState("");
+  const accounts = availableAccounts(connections ?? [], active.find((entry) => entry.id === id));
+  const source = accounts.find((entry) => entry.id === account);
+  useEffect(() => {
+    if (!event) return;
+    let live = true;
+    void api.apps().then((apps) => {
+      if (live) { setConnections(apps.connections); setError(apps.error ?? ""); }
+    }).catch(() => { if (live) setError("Could not load your connected accounts."); });
+    return () => { live = false; };
+  }, [api, event]);
   const [clock, setClock] = useState("08:00");
   const [tz, setTz] = useState(zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [draft, setDraft] = useState(suggestion(active.find((profile) => profile.id === id)?.templateId));
@@ -84,7 +106,10 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
     if (!chat || busy || !draft.prompt.trim()) return;
     setBusy(true);
     try {
-      await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz });
+      if (event) {
+        if (!source || (source.app !== "gmail" && source.app !== "googlecalendar")) throw new Error("Select a connected account.");
+        await api.createAppRoutine({ app: source.app, account: source.id, conversationId: chat, prompt: draft.prompt.trim() });
+      } else await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz });
       saved(id);
     } catch (reason) {
       setError(errorText(reason, "Could not save the routine."));
@@ -98,8 +123,8 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
         <label>Who should do it?
           <select value={id} onChange={(event) => {
             const next = event.target.value;
-            setId(next); setChats(undefined); setChat(""); setError("");
-            setDraft(suggestion(active.find((profile) => profile.id === next)?.templateId));
+            setId(next); setAccount(""); setChats(undefined); setChat(""); setError("");
+            if (!edited) setDraft(suggestion(active.find((profile) => profile.id === next)?.templateId));
           }}>{active.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>
         </label>
         <label>Deliver to
@@ -108,22 +133,45 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
             {chats?.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
           </select>
         </label>
-        <label className="routine-wide">What should happen?
-          <textarea rows={3} required value={draft.prompt} onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} />
+        <label className="routine-wide">When?
+          <select value={event ? "event" : "time"} onChange={(change) => {
+            setEvent(change.target.value === "event"); setError(""); setAccount("");
+            if (!edited) setDraft(suggestion(active.find((profile) => profile.id === id)?.templateId));
+          }}>
+            <option value="time">On a schedule</option><option value="event">When something happens in an app</option>
+          </select>
         </label>
-        <label>Repeat<select value={draft.repeat} onChange={(event) => setDraft({ ...draft, repeat: event.target.value })}>
+        {event && <label className="routine-wide">Event and account
+          <select required value={account} onChange={(change) => {
+            const value = change.target.value;
+            setAccount(value);
+            if (!edited) setDraft({ ...draft, prompt: accounts.find((entry) => entry.id === value)?.app === "gmail"
+              ? "Summarize the new mail and draft replies for my review." : "Draft a short briefing for each upcoming meeting." });
+          }}>
+            <option value="">{connections ? "Choose an account" : "Loading accounts…"}</option>
+            {accounts.map((entry) => <option key={entry.id} value={entry.id}>
+              {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} · {entry.alias} [{entry.id}]
+            </option>)}
+          </select>
+          {connections && !accounts.length && "Connect Gmail or Google Calendar in Settings and allow the account in Abilities."}
+        </label>}
+        <label className="routine-wide">What should happen?
+          <textarea rows={3} required maxLength={event ? 2000 : 16000} value={draft.prompt} onChange={(event) => { setEdited(true); setDraft({ ...draft, prompt: event.target.value }); }} />
+        </label>
+        {!event && <><label>Repeat<select value={draft.repeat} onChange={(event) => setDraft({ ...draft, repeat: event.target.value })}>
           <option value="*">Every day</option><option value="1-5">Weekdays</option>
           {days.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
         </select></label>
         <label>Time<input type="time" required value={clock} onChange={(event) => setClock(event.target.value)} /></label>
         <label className="routine-wide">Time zone<select value={tz} onChange={(event) => setTz(event.target.value)}>
           {zones(tz).map((value) => <option key={value}>{value}</option>)}
-        </select></label>
+        </select></label></>}
       </div>
-      <p className="routine-note">Drafts use this chat without opening apps or files. If this computer is off, missed times become one draft when it comes back online.</p>
+      {event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>
+        : <p className="routine-note">Drafts use this chat without opening apps or files. If this computer is off, missed times become one draft when it comes back online.</p>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="routine-bar"><button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
-        <button className="button button-green" disabled={!chat || !draft.prompt.trim()}>Save routine</button></div>
+        <button className="button button-green" disabled={!chat || !draft.prompt.trim() || (event && !source)}>Save routine</button></div>
     </fieldset>
   </form>;
 }
@@ -135,6 +183,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
   const [creating, setCreating] = useState(!!suggest);
   const [filter, setFilter] = useState("");
   const [week, setWeek] = useState(false);
+  const [events, setEvents] = useState<AppRoutine[]>([]);
   const [items, setItems] = useState<RoutineOverview>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -144,8 +193,8 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const rows = await api.routines();
-        if (live) { setItems(rows); setError(""); }
+        const [rows, triggers] = await Promise.all([api.routines(), api.appRoutines()]);
+        if (live) { setEvents(triggers); setItems(rows); setError(""); }
       } catch (reason) {
         if (live) setError(errorText(reason, "Could not load routines."));
       }
@@ -155,16 +204,22 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
     return () => { live = false; clearTimeout(timer); };
   }, [api, busy, creating]);
   const [saveError, setSaveError] = useState("");
-  async function toggle({ routine }: Entry) {
+  async function toggle(routine: Entry["routine"] | AppRoutine) {
     setBusy(true); setSaveError("");
     try {
-      await api.enableRoutine(routine.id, routine.enabled === false);
+      if ("app" in routine) setEvents(await api.enableAppRoutine(routine.id, !routine.enabled));
+      else {
+        const updated = await api.enableRoutine(routine.id, routine.enabled === false);
+        if (updated.kind === "cron") setItems((entries) => entries?.map((item) =>
+          item.routine.id === updated.id ? { ...item, routine: updated, upcoming: [] } : item));
+      }
     } catch (reason) {
       setSaveError(errorText(reason, "Could not change this routine."));
     } finally {
       setBusy(false);
     }
   }
+  const triggers = events.filter((item) => !filter || item.counterpartId === filter);
   const rows = items?.filter((item) => !filter || owner(item) === filter) ?? [];
   const profile = (item: Entry) => profiles.find((entry) => entry.id === owner(item));
   const show = (item: Entry) => open(owner(item), item.conversation.id);
@@ -184,9 +239,25 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
       <p className="routine-note">Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.</p>
       {(saveError || error) && <p className="inline-error" role="alert">{saveError || error}</p>}
       {!items && !error && <p className="routine-note" role="status">Loading routines…</p>}
-      {items && !rows.length && <p className="routine-note">No routines yet. Try a daily briefing or a weekly summary.</p>}
+      {items && !rows.length && !triggers.length && <p className="routine-note">No routines yet. Try a daily briefing or a weekly summary.</p>}
       {!week && rows.map((item) => <RoutineRow key={item.routine.id} item={item} name={profile(item)?.name ?? "Counterpart"}
-        archived={profile(item)?.status === "archived"} busy={busy} toggle={() => void toggle(item)} open={() => show(item)} />)}
+        archived={profile(item)?.status === "archived"} busy={busy} toggle={() => void toggle(item.routine)} open={() => show(item)} />)}
+      {week && !!triggers.length && <p className="routine-note">App events have no fixed time. Switch to List to manage them.</p>}
+      {!week && triggers.map((item) => {
+        const person = profiles.find((entry) => entry.id === item.counterpartId);
+        const archived = person?.status === "archived";
+        return <article key={item.id} className="routine-row">
+          <div>
+            <button className="link-button" onClick={() => open(item.counterpartId, item.conversationId)}>{person?.name} · {item.title}</button>
+            <p>{item.prompt}</p>
+            <small>{item.app === "gmail" ? "Gmail" : "Google Calendar"} [{item.account}] · {archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"} · Drafts only</small>
+            <small>Last · {item.last?.replaceAll("_", " ") ?? "No results yet"}</small>
+            {item.skipped && <small>{skipped[item.skipped]}</small>}
+          </div>
+          <input type="checkbox" role="switch" className="switch" checked={item.enabled && !archived} aria-label={`Enable ${item.prompt}`}
+            disabled={busy || archived} onChange={() => void toggle(item)} />
+        </article>;
+      })}
       {week && !!rows.length && <>
         {weekOf(rows.filter((item) => profile(item)?.status === "active"), new Date()).map(({ start, events }) =>
           <section className="routine-day" key={start.getTime()}>

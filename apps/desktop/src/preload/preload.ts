@@ -9,6 +9,9 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: DesktopApi = {
   list: (counterpartId) => ipcRenderer.invoke(channels.list, counterpartId),
+  appRoutines: () => ipcRenderer.invoke(channels.appRoutines),
+  createAppRoutine: (input) => ipcRenderer.invoke(channels.createAppRoutine, input),
+  enableAppRoutine: (id, enabled) => ipcRenderer.invoke(channels.enableAppRoutine, id, enabled),
   routines: () => ipcRenderer.invoke(channels.routines),
   schedule: (id, input) => ipcRenderer.invoke(channels.schedule, id, input),
   enableRoutine: (id, enabled) => ipcRenderer.invoke(channels.enableRoutine, id, enabled),

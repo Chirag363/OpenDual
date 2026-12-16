@@ -1,6 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
+  createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
@@ -53,6 +53,16 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async list(counterpartId?: unknown) {
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
       return (await supervisor.client()).request(`/v1/conversations${query}`, conversationsSchema);
+    },
+    async appRoutines() {
+      return (await supervisor.client()).request("/v1/app-routines", appRoutinesSchema);
+    },
+    async createAppRoutine(input: unknown) {
+      return (await supervisor.client()).request("/v1/app-routines", appRoutinesSchema, createAppRoutineSchema.parse(input));
+    },
+    async enableAppRoutine(id: unknown, enabled: unknown) {
+      return (await supervisor.client()).request(`/v1/app-routines/${idSchema.parse(id)}`, appRoutinesSchema,
+        routineEnabledSchema.parse({ enabled }), "PUT");
     },
     async routines() {
       return (await supervisor.client()).request("/v1/routines", routineOverviewSchema);
