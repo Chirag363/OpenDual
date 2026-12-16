@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, Search, ShieldCheck, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, Monitor, Moon, Palette, Plug, Search, ShieldCheck, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -9,11 +9,12 @@ import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { PhoneSection } from "./phone.tsx";
+import { SpendingSection } from "./spending.tsx";
 import { StatusSection } from "./status.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "you" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "status" | "appearance";
+export type SettingsTab = "model" | "you" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "spending" | "status" | "appearance";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -23,6 +24,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "apps", label: "Apps", icon: Blocks, keywords: "gmail calendar composio connect watch email" },
     { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server" },
     { id: "phone", label: "Phone", icon: Smartphone, keywords: "android mobile pair companion" },
+    { id: "spending", label: "Spending", icon: Wallet, keywords: "cost tokens usage money budget limit export csv" },
     { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart" },
   ] },
   { label: "You", sections: [
@@ -303,6 +305,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         </>}
         {tab === "mcp" && <McpSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} />}
+        {tab === "spending" && <SpendingSection api={api} />}
         {tab === "status" && <StatusSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>

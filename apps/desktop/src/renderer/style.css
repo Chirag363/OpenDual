@@ -617,8 +617,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .routine-day time, .routine-day button:hover { color: var(--accent-ink); }
 .routine-day time { font-variant-numeric: tabular-nums; margin-right: 10px; }
 
-/* Standing permissions and the record of actions. */
-.allow-more summary { color: var(--text-2); font-size: 12px; font-weight: 500; cursor: pointer; }
+/* Standing permissions, the record of actions, and spending. */
+.allow-more summary, .spend-chart summary { color: var(--text-2); font-size: 12px; font-weight: 500; cursor: pointer; }
 .allow-more form, .limit-form { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 10px; margin-top: 10px; }
 .allow-more label, .limit-form label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--text-2); font-size: 12px; font-weight: 500; }
 .allow-more label:first-child, .allow-more .button { grid-column: 1 / -1; }
@@ -632,3 +632,18 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .audit-list li:first-child { border-top: 0; padding-top: 0; }
 .audit-list strong { color: var(--text); font-size: 13px; font-weight: 500; }
 .audit-list small, .audit-list .link-button { color: var(--text-3); font-size: 12px; text-align: start; }
+.spend-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); font-size: 13px; }
+.spend-total strong { color: var(--text); font-size: 24px; font-weight: 600; }
+.spend-readout { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.spend-readout strong { color: var(--text); font-weight: 500; }
+.spend-plot { position: relative; display: flex; height: 140px; margin-top: 20px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-strong); }
+.spend-top { position: absolute; bottom: 100%; left: 0; color: var(--text-3); font-size: 11px; line-height: 16px; }
+.spend-day { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-width: 0; padding: 0 1px; }
+.spend-day > span { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--live); }
+.spend-day[data-shown] { background: var(--raised); }
+.spend-axis { display: flex; justify-content: space-between; margin: 4px 0 8px; color: var(--text-3); font-size: 11px; }
+.spend-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.spend-table th, .spend-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); text-align: start; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
+.spend-table thead th { color: var(--text-3); font-size: 12px; }
+.spend-table small { display: block; color: var(--text-3); font-size: 12px; }
+.spend-table td { font-variant-numeric: tabular-nums; }
