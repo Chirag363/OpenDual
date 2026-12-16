@@ -4,6 +4,7 @@ import type { Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { Setup } from "../src/renderer/setup.tsx";
+import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
   provider: "anthropic", model: "claude-test", effort: "high", codexSandbox: "read-only", setupDone: false,
@@ -15,12 +16,13 @@ const render = (initial: Settings) => renderToStaticMarkup(<Setup api={api} init
 
 it("starts with the owner, asks for no account, and resumes at the model once the owner is saved", () => {
   const fresh = render(settings);
-  expect(fresh).toContain("Who will it work for?");
+  expect(fresh).toContain("First, who are you?");
   expect(fresh).toContain("No account and no sign-up");
-  expect(fresh).toMatch(/aria-current="step"[^>]*><span[^>]*>1</);
+  expect(fresh).toContain("Step 1 of 4");
+  expect(fresh).toContain("Not awake yet");
   const resumed = render({ ...settings, owner });
-  expect(resumed).toContain("Choose how it thinks");
-  expect(resumed).toContain("<small>Ana</small>");
+  expect(resumed).toContain("Hi Ana. Give your Dual a mind.");
+  expect(resumed).toMatch(/circle-name"[^>]*>Ana</);
   // Nothing to go on with until there is a key.
   expect(resumed).toMatch(/type="submit"[^>]*disabled=""/);
 });
@@ -40,4 +42,16 @@ it("suggests only tasks the setup can do", () => {
   expect(labels(false, true)).toEqual(["Explain my folder", "Set a reminder", "Save a note", "See what it can do"]);
   expect(labels(false, false)).not.toContain("Explain my folder");
   expect(labels(true, true)).toEqual(["Explain my folder", "Plan my day", "See what it can do"]);
+});
+
+it("brings the circles together into the logo, and wakes the Dual once it has a model", () => {
+  const centres = (step: number) => [...renderToStaticMarkup(<TwoCircles step={step} name="Maximiliana Wolfeschlegel" place="Ljubljana" model={step > 1 ? "OpenAI" : undefined} />)
+    .matchAll(/translateX\(([\d.-]+)px\)/g)].map(([, x]) => Number(x));
+  const gaps = [0, 1, 2, 3].map((step) => { const [you, , dual] = centres(step); return dual! - you!; });
+  expect(gaps).toEqual([...gaps].sort((a, b) => b - a));
+  expect(gaps[0]).toBeGreaterThan(2 * 92); // apart
+  expect(gaps[3]).toBe(92); // each reaches the other's centre, like the logo
+  const last = renderToStaticMarkup(<TwoCircles step={3} name="Maximiliana Wolfeschlegel" place="Ljubljana" model="OpenAI" folder="project" />);
+  expect(last).toContain("data-awake");
+  expect(last).toContain("Maximili…");
 });

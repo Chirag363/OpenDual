@@ -11,7 +11,7 @@ OpenDual runs on your own computer. The installer sets up the desktop app; the f
 
 ## First run
 
-There is no account and no sign-up. Setup has four steps, and each is saved as you go. If you close the app partway through, it picks up where you stopped.
+There is no account and no sign-up. Setup has four steps, and each is saved as you go. The two circles are you and your Dual: they come together as setup goes on. If you close the app partway through, it picks up where you stopped.
 
 1. **You:** your name and time zone.
 2. **Model:** where OpenDual's answers come from.
