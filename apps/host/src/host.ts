@@ -24,7 +24,7 @@ import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Ca
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
-import { DEMO_SYSTEM, demoTools } from "./demo.ts";
+import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
@@ -41,7 +41,7 @@ export interface HostOptions {
   provider?: Provider;
   redactProviderError?: (message: string) => string;
   system?: string;
-  /** Replaces the default tools: the demo tools, the built-in tools and the MCP servers in tools.json. */
+  /** Replaces the default tools: the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
@@ -161,7 +161,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
-      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
+      const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
         reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
@@ -222,7 +222,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const withName = withOwner(system, current.owner);
       return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
     },
-    system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir),
+    system: () => withOwnerProfile(withOwner(options.system ?? ASSISTANT_SYSTEM, settings().owner), options.dataDir),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {

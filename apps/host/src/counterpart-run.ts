@@ -4,6 +4,7 @@ import { toolSpec, type Tool } from "@opendual/core/tools";
 import { DEFAULT_COUNTERPART_ID, traitLines, type Abilities, type Conversation, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import { grantedAppTools, type AppCatalog } from "@opendual/tools/apps";
 import type { LoadedServer } from "@opendual/tools";
+import { timeTool } from "./assistant.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 import { memoryTools, type Embedder } from "./memory.ts";
 
@@ -92,7 +93,7 @@ export function counterpartScope(
   const selected = nativeSettings(profile, settings, chat);
   if (!selected) throw new Error("A native provider is required.");
   const allowed = (tool: Tool) => decide(settings.policy, tool.name, tool.actionClass) !== "deny";
-  const tools: Tool[] = memoryTools(store.memory, embedder, id).filter(allowed)
+  const tools: Tool[] = [timeTool, ...memoryTools(store.memory, embedder, id)].filter(allowed)
     .map((tool) => ({ ...tool, alwaysAsk: tool.actionClass === "write" }));
   const { workspace } = grantable;
   const files = new Set(workspace?.tools.map((tool) => tool.name));

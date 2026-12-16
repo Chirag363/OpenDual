@@ -6,7 +6,7 @@
   "exports": {
     ".": "./src/host.ts",
     "./config": "./src/config.ts",
-    "./demo": "./src/demo.ts",
+    "./assistant": "./src/assistant.ts",
     "./private-data": "./src/private-data.ts"
   },
   "dependencies": {

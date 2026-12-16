@@ -28,6 +28,11 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   read_from_app: (_path, input) => `Used an app: ${appAction(input)}`,
   act_in_app: (_path, input) => `Used an app: ${appAction(input)}`,
   write_note: () => "Saved a note",
+  read_notes: () => "Read your notes",
+  remind_me: () => "Set a reminder",
+  prepare_meeting: () => "Scheduled meeting prep",
+  record_commitment: () => "Recorded a promise",
+  run_shell: () => "Ran a command",
 };
 
 /** One tool call in plain words: "Wrote reports/week.md". */
