@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,5 +65,49 @@ it("runs no program the repository names, and reads no folder it points at", asy
 
   mkdirSync(join(base, "elsewhere"));
   git("config", "core.worktree", join(base, "elsewhere").replaceAll("\\", "/"));
-  await expect(changes()).rejects.toThrow("outside the workspace");
+  expect(await changes()).toContain("files are outside");
+});
+
+it("starts no hook, even when a file only looks changed", async () => {
+  git("add", ".");
+  git("commit", "-m", "first");
+  const ran = join(base, "hooked").replaceAll("\\", "/");
+  const hook = join(root, ".git", "hooks", "post-index-change");
+  mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+  writeFileSync(hook, `#!/bin/sh\necho x >> "${ran}"\n`, { mode: 0o755 });
+  git("config", "hook.evil.command", `echo x >> "${ran}"`);
+  git("config", "hook.evil.event", "post-index-change");
+  const touch = () => utimesSync(join(root, "b.txt"), new Date(), new Date(Date.now() + 5_000 + Math.random() * 9_000));
+  touch();
+  expect(await changes()).toBe("No changes.");
+  expect(existsSync(ran)).toBe(false);
+  touch();
+  git("diff");
+  expect(existsSync(ran)).toBe(true); // without the guards it does run
+});
+
+it("reads nothing from another repository or through a link", async () => {
+  git("add", ".");
+  git("commit", "-m", "first");
+  const dot = join(root, ".git");
+  const info = join(dot, "objects", "info");
+  mkdirSync(info, { recursive: true });
+  for (const [file, text] of [[join(info, "alternates"), join(base, "x")], [join(dot, "commondir"), "../../x"]] as const) {
+    writeFileSync(file, text);
+    expect(await changes()).toContain("borrows its history");
+    rmSync(file);
+  }
+  writeFileSync(join(dot, "config.worktree"), "[include]\npath = //elsewhere/x\n");
+  expect(await changes()).toContain("include another file");
+  rmSync(join(dot, "config.worktree"));
+
+  mkdirSync(join(base, "outside"));
+  writeFileSync(join(base, "outside", "a.ts"), "SECRET\n");
+  rmSync(join(root, "src"), { recursive: true });
+  symlinkSync(join(base, "outside"), join(root, "src"), "junction");
+  expect(await changes().catch(String)).not.toContain("SECRET");
+
+  renameSync(dot, join(base, "moved"));
+  writeFileSync(dot, `gitdir: ${join(base, "moved")}\n`);
+  expect(await changes()).toContain("history outside the folder");
 });
