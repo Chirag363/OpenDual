@@ -42,7 +42,8 @@ export async function checkDrafts({ store, settings, catalog, read, now, submit 
     const skip = (skipped: AppRoutine["skipped"]) => {
       if (current() && state.skipped !== skipped) drafts.save({ ...state, skipped });
     };
-    const blocked = () => draftBlock(store, state, settings()) ?? store.schedule.limit(conversationId);
+    const blocked = () => draftBlock(store, state, settings()) ?? store.schedule.limit(conversationId)
+      ?? store.blocked(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID);
     try {
       const last = state.lastRun && store.getRun(state.lastRun);
       if (last && last.status !== "finished") { skip("previous-active"); continue; }

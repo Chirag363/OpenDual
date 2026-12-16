@@ -29,6 +29,8 @@ export interface RunOptions {
   onText?: (delta: string) => void;
   redactProviderError?: (message: string) => string;
   signal?: AbortSignal;
+  /** Tokens left in the owner's daily limit, read before every model call so chats running side by side share it. */
+  tokensLeft?: () => number;
   now?: () => number;
 }
 
@@ -45,7 +47,7 @@ export interface RunResult {
   text: string;
   steps: number;
   outputTokens: number;
-  /** Set when the outcome is provider_error. */
+  /** Says more about a provider_error, or a budget the owner set. */
   error?: string;
 }
 
@@ -113,6 +115,10 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (ended) return ended;
       const tripped = guards.beforeTurn();
       if (tripped) return trip(tripped);
+      if (options.tokensLeft && options.tokensLeft() <= 0) {
+        emit({ type: "guard.tripped", guard: "budget", detail: "daily token limit" });
+        return finish("budget", "This counterpart reached its daily token limit.");
+      }
       if (!breaker.allows()) return finish("provider_unavailable");
 
       if (typeof options.history === "function" && !history) {

@@ -1234,3 +1234,28 @@ it("pausing stops work in progress and queued work, holds routines, and resuming
   const back = await app.send(chat.id, "Welcome back");
   expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });
 });
+
+it("ends a request, refuses messages and skips routines once a counterpart uses up its daily tokens", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([
+    { calls: [{ name: "recall", input: { query: "cobalt" } }], outputTokens: 1_200 }, say("Never reached."),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const path = `/v1/counterparts/${DEFAULT_COUNTERPART_ID}`;
+  expect((await app.raw(path, "PUT", { revision: 1, dailyTokens: 10 })).status).toBe(400);
+  await app.json(path, counterpartProfileSchema, "PUT", { revision: 1, dailyTokens: 1_000 });
+  const chat = await app.create();
+  const base = `/v1/conversations/${chat.id}`;
+  await app.json(`${base}/routines`, routineSchema, "POST", { cron: "1 9 * * *", timeZone: "UTC", prompt: "Brief me." });
+  const stream = app.stream(chat.id);
+  const run = await app.send(chat.id, "Look it up");
+  expect((await stream.until(finished(run.id))).data).toMatchObject({ run: { outcome: "budget", error: expect.stringContaining("daily token limit") } });
+  expect(provider.requests).toHaveLength(1);
+  const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Again" }));
+  expect([refused.status, (await refused.json()).code]).toEqual([409, "daily-limit"]);
+  clock.advance(120_000);
+  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.routine.skipReason).toBe("daily-limit");
+  await app.json(path, counterpartProfileSchema, "PUT", { revision: 2, dailyTokens: null });
+  const back = await app.send(chat.id, "Again");
+  expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });
+});

@@ -83,6 +83,19 @@ export class SqliteStore implements Store {
     return profile.paused ? "paused" : undefined;
   }
 
+  /** Tokens left in a counterpart's daily limit. ponytail: compaction's own model call is not in the log, so it is not counted. */
+  tokensLeft(id: string, now = Date.now()): number {
+    const limit = this.getCounterpart(id)?.dailyTokens;
+    if (!limit) return Infinity;
+    const { inputTokens, outputTokens } = this.usage(id, now - 86_400_000);
+    return limit - inputTokens - outputTokens;
+  }
+
+  /** Why new work must wait: the owner stopped the counterpart, or it used up its day. */
+  blocked(id: string): "archived" | "paused" | "daily-limit" | undefined {
+    return this.held(id) ?? (this.tokensLeft(id) <= 0 ? "daily-limit" : undefined);
+  }
+
   listCounterparts(): CounterpartProfile[] {
     return this.db.prepare("SELECT body FROM counterparts ORDER BY rowid").all()
       .map((row) => counterpartProfileSchema.parse(decode(row)));

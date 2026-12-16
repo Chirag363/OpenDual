@@ -58,7 +58,7 @@ export const meetingSchema = z.strictObject({
 });
 export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), saves: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), saves: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
@@ -97,7 +97,7 @@ export const createAppRoutineSchema = z.strictObject({
 export type CreateAppRoutine = z.infer<typeof createAppRoutineSchema>;
 export const appRoutineSchema = createAppRoutineSchema.extend({
   id: idSchema, enabled: z.boolean(), counterpartId: idSchema, title: z.string(),
-  skipped: z.enum(["archived", "paused", "previous-active", "counterpart-limit", "host-limit", "unavailable", "access", "model"]).optional(),
+  skipped: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit", "unavailable", "access", "model"]).optional(),
   last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
 });
 export const appRoutinesSchema = z.array(appRoutineSchema);
@@ -196,7 +196,7 @@ export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
 /** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
-export const errorCodes = ["counterpart-archived", "counterpart-paused", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
+export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 /** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
 export const inboxSchema = z.object({

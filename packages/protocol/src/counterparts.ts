@@ -88,6 +88,8 @@ export const counterpartProfileSchema = z.strictObject({
   status: z.enum(["active", "archived"]),
   /** Paused by the owner: nothing starts until they resume it. */
   paused: z.boolean().optional(),
+  /** Most tokens it may use in any 24 hours, read and written together. */
+  dailyTokens: z.int().min(1_000).max(1_000_000_000).nullable().optional(),
   color: z.enum(counterpartColors).optional(),
   traits: traitsSchema.optional(),
 });
@@ -149,5 +151,6 @@ export const updateCounterpartSchema = editable.extend({
   revision: version,
   status: counterpartProfileSchema.shape.status.optional(),
   paused: counterpartProfileSchema.shape.paused,
+  dailyTokens: counterpartProfileSchema.shape.dailyTokens,
 }).refine((input) => Object.keys(input).some((key) => key !== "revision"));
 export type UpdateCounterpart = z.input<typeof updateCounterpartSchema>;

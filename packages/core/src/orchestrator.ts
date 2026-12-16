@@ -77,6 +77,8 @@ export interface RunnerContext {
   approve(request: ApprovalRequest): Promise<Answer>;
   /** Queues background work in the same conversation. */
   handOff(text: string): Run | undefined;
+  /** Tokens left in the owner's daily limit for this counterpart. */
+  tokensLeft?: () => number;
 }
 
 /** Executes one run. Every runner reports through the same events and messages, under the same run lifecycle. */
@@ -115,6 +117,7 @@ export interface OrchestratorOptions {
     system?: string;
     tools?: readonly Tool[];
     workspace?: string;
+    tokensLeft?: () => number;
   };
   /**
    * The id of the owner's standing permission that covers this call, recording its use. Read on every call, so one
@@ -331,7 +334,7 @@ export class Orchestrator {
     try {
       const kind = scheduledKind(run.origin);
       result = await this.options.runners[chooseRunner(settings, run)]({
-        run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools,
+        run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools, tokensLeft: scope?.tokensLeft,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approve: async (request) => {

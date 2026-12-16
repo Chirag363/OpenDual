@@ -29,6 +29,8 @@ export function agentRunner(options: AgentRunnerOptions): Runner {
       tools: context.kind === "follow_up" ? options.followUpTools : context.kind === "reminder" ? [] : context.scopedTools ?? options.tools,
       history: (request) => options.memory.history(context.run.id, provider, request),
       signal: context.signal,
+      // A reminder is a few words the owner is waiting for, so it arrives even past the limit.
+      tokensLeft: context.kind === "reminder" ? undefined : context.tokensLeft,
       redactProviderError: options.redactProviderError,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent, approver: context.approve,
     });

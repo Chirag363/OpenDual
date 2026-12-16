@@ -37,6 +37,7 @@ export const skipped = {
   model: "Choose an API model for this chat.",
   archived: "Skipped while archived",
   paused: "Skipped while its counterpart was paused",
+  "daily-limit": "Skipped because its counterpart used up its daily tokens",
   "previous-active": "Skipped because the previous request was still in progress",
   "counterpart-limit": "This counterpart reached its daily limit",
   "host-limit": "This computer reached its daily limit",

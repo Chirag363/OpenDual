@@ -357,10 +357,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!nativeSettings(profile, settings(), conversation)) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
-  /** New work is refused while the owner has the counterpart paused; its chats and settings stay usable. */
+  const counterpartOf = (conversationId: string) => store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
+
+  /** New work is refused while the owner has the counterpart paused or it used up its day; its chats and settings stay usable. */
   function requireStarted(conversationId: string): void {
-    const id = store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
-    if (store.held(id) === "paused") throw new RequestError(409, `${store.getCounterpart(id)!.name} is paused. Resume it to send a message.`, "counterpart-paused");
+    const id = counterpartOf(conversationId);
+    const reason = store.blocked(id);
+    const name = store.getCounterpart(id)?.name;
+    if (reason === "paused") throw new RequestError(409, `${name} is paused. Resume it to send a message.`, "counterpart-paused");
+    if (reason === "daily-limit") throw new RequestError(409, `${name} reached its daily token limit. Raise the limit in its profile, or try again later.`, "daily-limit");
   }
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -573,7 +578,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const input = await readJson(request, createRoutineSchema);
         requireRunnable(id, true);
         if (input.saves) {
-          const profile = found(store.getCounterpart(store.getConversation(id)?.counterpartId ?? DEFAULT_COUNTERPART_ID));
+          const profile = found(store.getCounterpart(counterpartOf(id)));
           if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
         }
         if ((input.draftOnly || input.saves) && settings().provider === "codex" && !store.getConversation(id)?.model
@@ -712,7 +717,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     manager.start();
     indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
-      ({ conversationId }) => store.held(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID));
+      // Reminders and meeting prep cost little or nothing, so only a pause holds them.
+      ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)));
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();
