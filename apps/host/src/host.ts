@@ -357,6 +357,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!nativeSettings(profile, settings(), conversation)) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
+  /** New work is refused while the owner has the counterpart paused; its chats and settings stay usable. */
+  function requireStarted(conversationId: string): void {
+    const id = store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
+    if (store.held(id) === "paused") throw new RequestError(409, `${store.getCounterpart(id)!.name} is paused. Resume it to send a message.`, "counterpart-paused");
+  }
+
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
     if (request.method === "GET" && url.pathname === "/v1/identity") {
@@ -374,6 +380,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "owner.message":
         case "owner.speech": {
           requireRunnable(event.conversationId, event.type === "owner.message");
+          requireStarted(event.conversationId);
           const origin = { type: event.type === "owner.speech" ? "speech" : "message", presence: presence.kind } as const;
           const run = manager.submit({ conversationId: event.conversationId, text: event.text, origin });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
@@ -481,12 +488,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           }
           // Losing write access ends its standing permissions, so giving access back later starts by asking again.
           if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
-          if (id !== DEFAULT_COUNTERPART_ID) {
+          // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
+          const halted = store.held(id) !== undefined;
+          if (halted || id !== DEFAULT_COUNTERPART_ID) {
             const chats = new Set(store.listConversations(id).map((chat) => chat.id));
             for (const run of store.unfinishedRuns()) {
-              if (chats.has(run.conversationId) && (updated.status === "archived" || run.status === "running")) {
-                manager.stop(run);
-              }
+              if (chats.has(run.conversationId) && (halted || run.status === "running")) manager.stop(run);
             }
           }
           return respond(response, 200, updated);
@@ -585,7 +592,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createAppRoutineSchema);
         requireRunnable(input.conversationId, true);
-        if (draftBlock(store, input, settings())) throw new RequestError(409, "Check this chat’s model, account access and read permissions.");
+        const block = draftBlock(store, input, settings());
+        if (block && block !== "paused") throw new RequestError(409, "Check this chat’s model, account access and read permissions.");
         if (!options.grantable?.apps) throw new RequestError(409, "Connect the account in Settings first.");
         const existing = drafts.all();
         if (existing.length >= MAX_ROUTINES) throw new RequestError(409, "This computer has reached the app routine limit.");
@@ -704,7 +712,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     manager.start();
     indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
-      (conversationId) => store.getCounterpart(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID)?.status === "archived");
+      ({ conversationId }) => store.held(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID));
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();

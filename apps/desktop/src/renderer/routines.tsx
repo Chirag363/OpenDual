@@ -36,6 +36,7 @@ export const skipped = {
   access: "Check account access and read permissions.",
   model: "Choose an API model for this chat.",
   archived: "Skipped while archived",
+  paused: "Skipped while its counterpart was paused",
   "previous-active": "Skipped because the previous request was still in progress",
   "counterpart-limit": "This counterpart reached its daily limit",
   "host-limit": "This computer reached its daily limit",

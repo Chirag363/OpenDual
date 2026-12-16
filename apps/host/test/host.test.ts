@@ -1208,3 +1208,29 @@ it("saves a weekly summary to one folder without asking, until the owner takes t
   expect(await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema)).toEqual([]);
   expect(existsSync(join(root, "reports/three.md"))).toBe(false);
 }, 20_000);
+
+it("pausing stops work in progress and queued work, holds routines, and resuming starts fresh", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([call({ name: "remember", input: { fact: "Use cobalt" } }), say("Back.")]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const path = `/v1/counterparts/${DEFAULT_COUNTERPART_ID}`;
+  const chat = await app.create();
+  const base = `/v1/conversations/${chat.id}`;
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST", { cron: "1 9 * * *", timeZone: "UTC", prompt: "Brief me." });
+  const stream = app.stream(chat.id);
+  const first = await app.send(chat.id, "Remember this color");
+  await stream.until((event) => event.data.type === "approval.updated");
+  await app.send(chat.id, "And this one");
+  expect(await app.json(path, counterpartProfileSchema, "PUT", { revision: 1, paused: true })).toMatchObject({ paused: true });
+  await stream.until(finished(first.id));
+  expect((await app.json(`${base}/runs`, runsSchema)).map(({ outcome }) => outcome)).toEqual(["stopped", "stopped"]);
+  expect((await app.json(`${base}/approvals`, approvalsSchema)).map(({ status }) => status)).toEqual(["cancelled"]);
+  const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Hi" }));
+  expect([refused.status, (await refused.json()).code]).toEqual([409, "counterpart-paused"]);
+  clock.advance(120_000);
+  expect(await app.json(`${base}/runs`, runsSchema)).toHaveLength(2);
+  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.routine).toMatchObject({ id: routine.id, skipReason: "paused" });
+  await app.json(path, counterpartProfileSchema, "PUT", { revision: 2, paused: false });
+  const back = await app.send(chat.id, "Welcome back");
+  expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });
+});

@@ -86,6 +86,8 @@ export const counterpartProfileSchema = z.strictObject({
   web: z.boolean().optional(),
   mode: z.enum(["copilot", "supervised", "autonomous"]),
   status: z.enum(["active", "archived"]),
+  /** Paused by the owner: nothing starts until they resume it. */
+  paused: z.boolean().optional(),
   color: z.enum(counterpartColors).optional(),
   traits: traitsSchema.optional(),
 });
@@ -146,5 +148,6 @@ export const updateCounterpartSchema = editable.extend({
   ...grants,
   revision: version,
   status: counterpartProfileSchema.shape.status.optional(),
+  paused: counterpartProfileSchema.shape.paused,
 }).refine((input) => Object.keys(input).some((key) => key !== "revision"));
 export type UpdateCounterpart = z.input<typeof updateCounterpartSchema>;

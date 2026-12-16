@@ -76,6 +76,13 @@ export class SqliteStore implements Store {
     return row && counterpartProfileSchema.parse(decode(row));
   }
 
+  /** Why a counterpart may not start work now, or undefined when it may. */
+  held(id: string): "archived" | "paused" | undefined {
+    const profile = this.getCounterpart(id);
+    if (profile?.status !== "active") return "archived";
+    return profile.paused ? "paused" : undefined;
+  }
+
   listCounterparts(): CounterpartProfile[] {
     return this.db.prepare("SELECT body FROM counterparts ORDER BY rowid").all()
       .map((row) => counterpartProfileSchema.parse(decode(row)));

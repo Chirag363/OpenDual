@@ -12,7 +12,9 @@ const action = { gmail: "GMAIL_FETCH_EMAILS", googlecalendar: "GOOGLECALENDAR_EV
 export function draftBlock(store: SqliteStore, input: CreateAppRoutine, settings: Settings): AppRoutine["skipped"] {
   const chat = store.getConversation(input.conversationId);
   const profile = chat?.counterpartId && store.getCounterpart(chat.counterpartId);
-  if (!profile || profile.status !== "active") return "archived";
+  if (!profile) return "archived";
+  const held = store.held(profile.id);
+  if (held) return held;
   if (!nativeSettings(profile, settings, chat)) return "model";
   if (profile.id !== DEFAULT_COUNTERPART_ID && !profile.apps?.some(({ account, app }) =>
     account === input.account && app === input.app)) return "access";

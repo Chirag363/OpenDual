@@ -81,7 +81,7 @@ export function counterpartScope(
   const id = chat?.counterpartId;
   if (!id) throw new Error("Missing conversation.");
   const profile = store.getCounterpart(id);
-  if (profile?.status !== "active") throw new Error("Inactive counterpart.");
+  if (!profile || store.held(id)) throw new Error("Inactive counterpart.");
   const { name, revision, role, style, responsibilities, traits } = profile;
   if (id === DEFAULT_COUNTERPART_ID) {
     // Its own model is the one in Settings, which may be Codex; a chat can still pick an API model.

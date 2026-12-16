@@ -121,7 +121,7 @@ it("holds an archived counterpart's routines: a recurring one skips, a one-off o
   const stop = startScheduler(store.schedule, { now: () => now, poll: () => () => {} }, ({ text }) => {
     queued.push(text);
     return undefined;
-  }, (id) => id === conversationId);
+  }, (routine) => routine.conversationId === conversationId ? "archived" : undefined);
   stop();
   expect(queued).toEqual([]);
   expect(store.schedule.list(conversationId).map(({ prompt, dueAt }) => [prompt, dueAt])).toEqual(expect.arrayContaining([

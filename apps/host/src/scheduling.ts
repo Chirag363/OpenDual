@@ -9,7 +9,7 @@ import type { SqliteStore } from "./sqlite-store.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-/** How often a one-off routine of an archived counterpart checks again, so it is at most this late after a restore. */
+/** How often a one-off routine of a held counterpart checks again, so it is at most this late once work may start. */
 const PAUSED_RECHECK_MS = 5 * 60_000;
 /** Per conversation. Reminders come from the model, so they get a tighter cap than owner routines. */
 export const MAX_ROUTINES = 100;
@@ -193,8 +193,8 @@ export function startScheduler(
   store: ScheduleStore,
   clock: SchedulerClock,
   enqueue: (trigger: Trigger, onQueued: (run: Run) => void) => Run | undefined,
-  /** An archived counterpart's routines wait: a recurring one skips the occurrence, a one-off one checks again shortly. */
-  paused: (conversationId: string) => boolean = () => false,
+  /** Why a routine must wait, such as a paused counterpart: a recurring one skips the occurrence, a one-off one checks again shortly. */
+  held: (routine: OwnerRoutine) => Recurring["skipReason"] = () => undefined,
 ): () => void {
   const tick = () => {
     const now = clock.now();
@@ -204,8 +204,9 @@ export function startScheduler(
       if (!row) return;
       try {
         const routine = JSON.parse(row.body) as OwnerRoutine;
-        if (paused(routine.conversationId)) {
-          if (routine.kind === "cron") store.skip(routine, now, "archived");
+        const reason = held(routine);
+        if (reason) {
+          if (routine.kind === "cron") store.skip(routine, now, reason);
           else store.postpone(routine.id, now + PAUSED_RECHECK_MS);
           continue;
         }
