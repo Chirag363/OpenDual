@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, wri
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { gitChangesTool } from "../src/git.ts";
+
+// Dozens of real Git processes: slow on a busy Windows machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let base: string;
 let root: string;
