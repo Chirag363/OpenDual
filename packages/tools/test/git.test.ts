@@ -118,8 +118,8 @@ it("reads nothing from another repository or through a link", async () => {
   writeFileSync(join(root, "nested", ".git"), "gitdir: ../.git/modules/nested\n");
   expect(await changes()).not.toContain("outside the folder");
   // Not scanned as a repository, or a link behind a name that Windows shortens.
-  for (const target of ["../fake", "../jn./.git"]) {
-    writeFileSync(join(root, "nested", ".git"), `gitdir: ${target}\n`);
+  for (const target of ["../fake", "../jn./.git", "../j\xff/.git", "../jn/../.git"]) {
+    writeFileSync(join(root, "nested", ".git"), `gitdir: ${target}\n`, "latin1");
     expect(await changes()).toContain("outside the folder");
   }
   rmSync(join(root, "nested", ".git"));

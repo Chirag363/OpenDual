@@ -52,6 +52,8 @@ const info = (path: string) => lstat(path).catch(() => undefined);
 
 /** Whether a path written in a .git or commondir file leads to a .git folder in the project, which the walk below checks. By name only: opening it could reach another computer. */
 async function staysInside(root: string, from: string, target: string): Promise<boolean> {
+  // A byte that is not text hides the real name, and "link/.." leads outside where the link is followed first.
+  if (target.includes("\uFFFD") || /(^|[\\/])(?!\.{1,2}[\\/])[^\\/]+[\\/]+(\.[\\/]+)*\.\.([\\/]|$)/.test(target)) return false;
   const path = relative(root, resolve(from, target));
   if (!path || isAbsolute(path) || path.startsWith("..")) return false;
   const parts = path.toLowerCase().split(/[\\/]/);
