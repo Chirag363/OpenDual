@@ -6,7 +6,7 @@ import { toolSpec, type Tool } from "./tools.ts";
 
 const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
 import {
-  DEFAULT_LIMITS, ProviderError,
+  DAILY_LIMIT, DEFAULT_LIMITS, ProviderError,
   type EventSink, type Limits, type Message, type MessageParam, type Outcome, type Provider, type RunEvent,
   type ToolResultBlock, type ToolUseBlock, type TurnRequest,
 } from "./types.ts";
@@ -117,7 +117,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (tripped) return trip(tripped);
       if (options.tokensLeft && options.tokensLeft() <= 0) {
         emit({ type: "guard.tripped", guard: "budget", detail: "daily token limit" });
-        return finish("budget", "This counterpart reached its daily token limit.");
+        return finish("budget", DAILY_LIMIT);
       }
       if (!breaker.allows()) return finish("provider_unavailable");
 

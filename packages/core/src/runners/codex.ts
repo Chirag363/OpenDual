@@ -4,7 +4,7 @@
 // app-server protocol; the host starts the process and hands it over as an EngineProcess.
 import type { RunResult } from "../loop.ts";
 import type { Memory, Runner, RunnerContext } from "../orchestrator.ts";
-import { DEFAULT_LIMITS, type EventSink, type MessageParam } from "../types.ts";
+import { DAILY_LIMIT, DEFAULT_LIMITS, type EventSink, type MessageParam } from "../types.ts";
 
 /** A running engine process, as the host gives it: JSON lines out, JSON lines in. */
 export interface EngineProcess {
@@ -51,6 +51,7 @@ type CodexItem = {
   tool?: string;
   query?: string;
 };
+interface Tokens { inputTokens: number; outputTokens: number }
 interface CodexNotice {
   threadId?: string;
   turnId?: string;
@@ -58,7 +59,8 @@ interface CodexNotice {
   delta?: string;
   item?: CodexItem;
   turn?: { id: string; status: string; error?: { message?: string } };
-  tokenUsage?: { last?: { inputTokens: number; outputTokens: number } };
+  /** `last` is the latest model call, `total` the whole thread. */
+  tokenUsage?: { last?: Tokens; total?: Tokens };
 }
 interface RpcFrame {
   id?: number | string;
@@ -113,6 +115,10 @@ export function codexRunner(options: CodexRunnerOptions): Runner {
 async function runCodex(options: CodexRunnerOptions, context: RunnerContext): Promise<RunResult> {
   const { engine } = options;
   const { settings, run } = context;
+  // Codex runs its own loop, so the limit can only be checked before it starts, also for work that waited in the queue.
+  if (context.tokensLeft && context.tokensLeft() <= 0) {
+    return { outcome: "budget", added: [], text: "", steps: 0, outputTokens: 0, error: DAILY_LIMIT };
+  }
   const writable = settings.codexSandbox === "workspace-write";
   if (writable && !engine.workspace) return failed("Choose a workspace before enabling Codex file edits.");
   const cwd = engine.workspace ?? engine.scratch;
@@ -133,6 +139,7 @@ async function runCodex(options: CodexRunnerOptions, context: RunnerContext): Pr
   let terminal: CodexNotice["turn"];
   let inputTokens = 0;
   let outputTokens = 0;
+  let before: Tokens | undefined;
   const messages = new Map<string, string>();
   const tools = new Map<string, number>();
 
@@ -161,7 +168,11 @@ async function runCodex(options: CodexRunnerOptions, context: RunnerContext): Pr
     if (method === "item/agentMessage/delta" && data.itemId && typeof data.delta === "string") {
       append(data.itemId, data.delta);
     } else if (method === "thread/tokenUsage/updated" && data.tokenUsage?.last) {
-      ({ inputTokens, outputTokens } = data.tokenUsage.last);
+      // Count the whole turn: what the thread's total grew by. The same update can arrive twice, so calls are not added up.
+      const { last, total = last } = data.tokenUsage;
+      before ??= { inputTokens: total.inputTokens - last.inputTokens, outputTokens: total.outputTokens - last.outputTokens };
+      inputTokens = total.inputTokens - before.inputTokens;
+      outputTokens = total.outputTokens - before.outputTokens;
     } else if (method === "turn/completed") {
       terminal = data.turn;
     } else if ((method === "item/started" || method === "item/completed") && data.item) {
@@ -265,7 +276,8 @@ async function runCodex(options: CodexRunnerOptions, context: RunnerContext): Pr
   const reply = [...messages.values()].join("\n\n").trim();
   if (reply) context.onMessage({ role: "assistant", content: [{ type: "text", text: reply, citations: null }] });
   const steps = terminal?.status === "completed" ? 1 : 0;
-  if (steps) emit({ type: "model.response", step: steps, stopReason: "end_turn", outputTokens, inputTokens });
+  // A stopped or failed turn used tokens too.
+  if (steps || inputTokens || outputTokens) emit({ type: "model.response", step: 1, stopReason: steps ? "end_turn" : null, outputTokens, inputTokens });
   const outcome = context.signal.aborted ? "stopped" : timeout.signal.aborted ? "deadline" : problem ? "provider_error" : "done";
   const error = outcome === "provider_error" && problem ? (options.redactError?.(problem) ?? problem).slice(0, 1_000) : undefined;
   emit({ type: "run.finished", outcome, steps, outputTokens, ...(error ? { error } : {}) });

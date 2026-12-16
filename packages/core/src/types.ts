@@ -57,6 +57,9 @@ export interface Limits {
   maxTokensPerTurn: number;
 }
 
+/** Why a run ended at the limit the owner set for a counterpart. */
+export const DAILY_LIMIT = "This counterpart reached its daily token limit.";
+
 export const DEFAULT_LIMITS: Limits = {
   maxSteps: 25,
   maxOutputTokens: 200_000,

@@ -1,6 +1,6 @@
 import type { Settings } from "@opendual/protocol";
 import { expect, it, vi } from "vitest";
-import type { Memory } from "../src/orchestrator.ts";
+import type { Memory, RunnerContext } from "../src/orchestrator.ts";
 import { codexRunner, type CodexEngine, type CodexRunnerOptions, type EngineProcess } from "../src/runners/codex.ts";
 import { settings, setup, typed } from "./orchestrator-fixture.ts";
 
@@ -8,7 +8,7 @@ const codexSettings: Settings = { ...settings, provider: "codex", model: "defaul
 type Frame = { id?: number; method?: string; params?: Record<string, unknown> };
 
 /** Codex's app server in memory: answers each request the runner writes. `complete: false` streams "Hel" and hangs. */
-function fakeCodex(options: { complete?: boolean; resumeFails?: boolean } = {}) {
+function fakeCodex(options: { complete?: boolean; resumeFails?: boolean; usage?: object[] } = {}) {
   const queue: string[] = [];
   const sent: Frame[] = [];
   const closes: number[] = [];
@@ -40,6 +40,7 @@ function fakeCodex(options: { complete?: boolean; resumeFails?: boolean } = {}) 
       if (frame.method === "thread/start") push({ id: frame.id, result: { thread: { id: "thread1" } } });
       if (frame.method === "turn/start") {
         push({ id: frame.id, result: { turn: { id: "turn1" } } });
+        for (const tokenUsage of options.usage ?? []) push({ method: "thread/tokenUsage/updated", params: { threadId: "thread1", turnId: "turn1", tokenUsage } });
         if (options.complete === false) return push(delta("Hel"));
         push(delta("Hello"));
         push({ method: "turn/completed", params: { threadId: "thread1", turn: { id: "turn1", status: "completed" } } });
@@ -150,5 +151,28 @@ it("starts no Codex process when the conversation cannot be read", async () => {
   const app = withCodex(codex, {}, codexSettings, { memory: { transcript: () => { throw new Error("database is locked"); } } });
   const run = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Hi" })!;
   expect(await app.finished(run.id)).toMatchObject({ outcome: "host_error", error: "The host could not complete this run." });
+  expect(codex.start).not.toHaveBeenCalled();
+});
+
+it("counts every model call of a turn once, also when the turn is stopped", async () => {
+  const tokens = (inputTokens: number, outputTokens: number) => ({ inputTokens, outputTokens });
+  const second = { last: tokens(30, 3), total: tokens(1050, 105) };
+  for (const complete of [true, false]) {
+    const app = withCodex(fakeCodex({ complete, usage: [{ last: tokens(20, 2), total: tokens(1020, 102) }, second, second] }));
+    const run = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Hi" })!;
+    await vi.waitFor(() => expect(app.published.some((event) => event.data.type === "text.delta")).toBe(true));
+    if (!complete) app.orchestrator.stop(app.runs.get(run.id)!);
+    await app.finished(run.id);
+    expect(app.published.flatMap(({ data }) => data.type === "harness.event" && data.event.type === "model.response" ? [data.event] : []))
+      .toMatchObject([{ inputTokens: 50, outputTokens: 5 }]);
+  }
+});
+
+it("does not start Codex for work that waited until the daily limit was used up", async () => {
+  const codex = fakeCodex();
+  const runner = codexRunner({ memory: { transcript: () => [] }, replyStyle: "", engine: {
+    start: codex.start, workspace: undefined, scratch: "/scratch", threads: { get: () => undefined, save: () => {} },
+  } });
+  expect(await runner({ settings: codexSettings, tokensLeft: () => 0 } as RunnerContext)).toMatchObject({ outcome: "budget" });
   expect(codex.start).not.toHaveBeenCalled();
 });
