@@ -120,8 +120,8 @@ export function isInside(folder: string, path: string): boolean {
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 
-/** Saves the folder the file tools work in. Files there are read without asking, so OpenDual's own data may not be in reach. */
-export function setWorkspaceFolder(dataDir: string, path: string): void {
+/** The real path of a folder the file tools may work in. Files there are read without asking, so OpenDual's own data may not be in reach. */
+export function usableFolder(dataDir: string, path: string): string {
   let folder: string;
   try {
     folder = realpathSync.native(path);
@@ -133,6 +133,10 @@ export function setWorkspaceFolder(dataDir: string, path: string): void {
   // Saved keys sit next to the data folder.
   const own = dirname(realpathSync.native(dataDir));
   if (isInside(folder, own) || isInside(own, folder)) throw new Error("OpenDual's own data is in that folder. Choose a more specific one, such as a project.");
+  return folder;
+}
+
+export function setWorkspaceFolder(dataDir: string, folder: string): void {
   updateConfig(dataDir, (config) => ({ ...config, workspace: folder }));
 }
 

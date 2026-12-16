@@ -52,7 +52,7 @@ const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
   { id: "dark", label: "Dark", icon: Moon },
 ];
 
-function FolderSection({ api }: { api: DesktopApi }) {
+function FolderSection({ api, moved }: { api: DesktopApi; moved: (folder: FolderStatus) => void }) {
   const [folder, setFolder] = useState<FolderStatus>();
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -63,7 +63,7 @@ function FolderSection({ api }: { api: DesktopApi }) {
   return <fieldset>
     <legend>Project folder</legend>
     <p className="settings-note">The one folder OpenDual can work in. It reads files there when a task needs them, and asks before it saves or runs anything.</p>
-    <FolderPicker api={api} folder={folder} changed={setFolder} />
+    <FolderPicker api={api} folder={folder} changed={(next) => { setFolder(next); moved(next); }} />
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     <p className="settings-note">After a change, counterparts that worked in the old folder have no file access until you turn it on again in their Abilities tab.
       Nothing in the old folder is moved or deleted.</p>
@@ -232,7 +232,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       const fastModel = settings.provider === "codex" ? undefined : input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
-      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
+      let next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
+      // Codex's access is kept with the folder, so it is sent only when it was changed here.
+      if (next.provider === "codex" && saved && settings.codexSandbox !== saved.codexSandbox) {
+        next = { ...next, codexSandbox: (await api.setWorkspaceAccess(settings.codexSandbox)).codexSandbox };
+      }
       setSettings(next);
       setSaved(next);
       // Notes written before the app could edit them reach every counterpart only once saved here, from this section.
@@ -309,7 +313,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       </nav>
       <div className="settings-body">
         {tab === "appearance" && <AppearanceSection />}
-        {tab === "folder" && <FolderSection api={api} />}
+        {tab === "folder" && <FolderSection api={api} moved={({ codexSandbox }) => {
+          setSaved((current) => current && { ...current, codexSandbox });
+          setSettings((current) => current && { ...current, codexSandbox });
+        }} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
           <AppsSection api={api} />

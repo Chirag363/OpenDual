@@ -15,7 +15,7 @@ import { realpathSync } from "node:fs";
 import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.ts";
 import { webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
-import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder } from "./tools-config.ts";
+import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
@@ -172,12 +172,10 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
         if ((await client.request("/v1/inbox", inboxSchema)).active.length) {
           throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
         }
-        setWorkspaceFolder(supervisor.dataDirectory, path);
-        // Codex was allowed to edit the old folder, not this one.
-        const settings = await client.request("/v1/settings", settingsSchema);
-        if (settings.codexSandbox !== "read-only") {
-          await client.request("/v1/settings", settingsSchema, { ...settings, codexSandbox: "read-only" }, "PUT");
-        }
+        const folder = usableFolder(supervisor.dataDirectory, path);
+        // Codex was allowed to edit the old folder, not this one. Taken back first, so a failure in between is safe.
+        await client.request("/v1/workspace", workspaceStatusSchema, { codexSandbox: "read-only" }, "PUT");
+        setWorkspaceFolder(supervisor.dataDirectory, folder);
       });
       return workspace();
     },

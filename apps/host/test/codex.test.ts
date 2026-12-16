@@ -115,7 +115,7 @@ it("resumes a Codex thread with its current message and reply style", async () =
 it("changes workspace access for subsequent runs and gives Codex the bounded write policy", async () => {
   const app = await codexHost({}, { model: "gpt-test" });
   const workspace = await app.json("/v1/workspace", workspaceStatusSchema);
-  expect(workspace).toEqual({ provider: "codex", path: app.workspace, codexSandbox: "read-only" });
+  expect(workspace).toEqual({ provider: "codex", path: app.workspace, unavailable: null, codexSandbox: "read-only" });
   await app.json("/v1/workspace", workspaceStatusSchema, "PUT", { codexSandbox: "workspace-write" });
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Edit" });
   const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Write a file" }));

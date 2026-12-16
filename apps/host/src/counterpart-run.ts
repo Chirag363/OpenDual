@@ -30,6 +30,8 @@ export interface FileWorkspace {
 
 /** Everything a counterpart can be granted. Its profile says which of these it has. */
 export interface Grantable {
+  /** The folder the owner chose, when it cannot be opened and OpenDual's own stands in. */
+  unavailable?: string;
   workspace?: FileWorkspace;
   web?: Tool;
   servers?: readonly LoadedServer[];

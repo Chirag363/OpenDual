@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check as Done } from "lucide-react";
 import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
@@ -9,6 +9,7 @@ import { tasksFor } from "./identity.tsx";
 const steps = ["profile", "model", "folder", "first"] as const;
 type Step = typeof steps[number];
 const STEP_KEY = "opendual.setup";
+const LATER_KEY = "opendual.setup.model-later";
 const stepNames: Record<Step, string> = { profile: "You", model: "Model", folder: "Project folder", first: "First task" };
 
 /** Where to pick up: the profile is saved in Settings, the later steps are remembered on this computer. */
@@ -27,7 +28,9 @@ export type AfterSetup = { draft: string } | { create: true } | undefined;
 export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Settings; finish: (settings: Settings, next: AfterSetup) => void }) {
   const [settings, setSettings] = useState(initial);
   const [step, setStep] = useState<Step>(() => resumeAt(initial));
-  const [modelSkipped, skipModel] = useState(false);
+  const [modelSkipped, setModelSkipped] = useState(() => { try { return localStorage.getItem(LATER_KEY) !== null; } catch { return false; } });
+  const main = useRef<HTMLElement>(null);
+  const shown = useRef(step);
   const [folder, setFolder] = useState<FolderStatus>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -38,6 +41,16 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
     return () => { current = false; };
   }, [api]);
 
+  // The button that was pressed is gone, so a new step takes the focus and is read out. The first one focuses its field.
+  useEffect(() => {
+    if (shown.current !== step) main.current?.querySelector<HTMLElement>("h1")?.focus();
+    shown.current = step;
+  }, [step]);
+
+  function skipModel(skipped: boolean) {
+    setModelSkipped(skipped);
+    try { if (skipped) localStorage.setItem(LATER_KEY, "1"); else localStorage.removeItem(LATER_KEY); } catch { /* only a label */ }
+  }
   function go(next: Step) { remember(next); setProblem(""); setStep(next); }
   async function save(change: Partial<Settings>) {
     setBusy(true);
@@ -57,6 +70,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
     const saved = await save({ setupDone: true });
     if (!saved) return;
     remember(null);
+    skipModel(false);
     finish(saved, next);
   }
 
@@ -80,13 +94,13 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
         </ol>
         <p>No account and no sign-up. Your chats, notes and memory are kept on this computer. Only what a task needs goes to the model you choose.</p>
       </aside>
-      <main className="setup-main">
+      <main className="setup-main" ref={main}>
         {step === "profile" && <Profile settings={settings} busy={busy} save={(owner) => void save({ owner }).then((saved) => { if (saved) go("model"); })} />}
         {step === "model" && <Model api={api} settings={settings} saving={busy} back={() => go("profile")}
           later={() => { skipModel(true); go("folder"); }}
           save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); go("folder"); } })} />}
         {step === "folder" && <section aria-labelledby="setup-title">
-          <h1 id="setup-title">Give it a folder to work in</h1>
+          <h1 id="setup-title" tabIndex={-1}>Give it a folder to work in</h1>
           <p>Choose a project or a folder of documents. {codex ? "Codex starts there." : "OpenDual's file tools stay inside it."}</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
           <ul className="setup-list">
@@ -100,7 +114,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
           </div>
         </section>}
         {step === "first" && <section aria-labelledby="setup-title">
-          <h1 id="setup-title">What should it do first?</h1>
+          <h1 id="setup-title" tabIndex={-1}>What should it do first?</h1>
           <p>Pick one and it goes in the message box for you to read and send.
             {codex ? " Codex works in its own sandbox and doesn't stop to ask." : " When a task saves something, a card in the chat asks you first."}</p>
           <div className="setup-tasks">
@@ -125,11 +139,11 @@ function Profile({ settings, busy, save }: { settings: Settings; busy: boolean; 
   const [name, setName] = useState(settings.owner?.name ?? "");
   const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   return <form aria-labelledby="setup-title" onSubmit={(event) => { event.preventDefault(); save({ name: name.trim(), timeZone }); }}>
-    <h1 id="setup-title">Who will it work for?</h1>
+    <h1 id="setup-title" tabIndex={-1}>Who will it work for?</h1>
     <p>OpenDual is an assistant that runs on your computer. It uses your name when it writes, and your time zone for reminders.</p>
     <fieldset disabled={busy}>
       <div className="settings-grid">
-        <label>Your name<input required autoFocus maxLength={80} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label>Your name<input required autoFocus={!settings.owner} maxLength={80} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Time zone<select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
           {zones(timeZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
         </select></label>
@@ -236,7 +250,7 @@ function Model({ api, settings, saving, back, later, save }: {
   }
 
   return <form aria-labelledby="setup-title" onSubmit={(event) => void connect(event)}>
-    <h1 id="setup-title">Choose how it thinks</h1>
+    <h1 id="setup-title" tabIndex={-1}>Choose how it thinks</h1>
     <p>OpenDual doesn't come with a model of its own. Use one you already have.</p>
     <fieldset disabled={busy}>
       <legend className="sr-only">Where the model comes from</legend>

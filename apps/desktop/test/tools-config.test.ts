@@ -1,13 +1,17 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTools } from "@opendual/tools";
+import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
+import { startHost } from "@opendual/host";
+import { readToken } from "@opendual/host/config";
+import { hostClient } from "@opendual/host-client";
 import { afterEach, expect, it, vi } from "vitest";
 import { Credentials } from "../src/main/credentials.ts";
 import { hostService } from "../src/main/service.ts";
 import type { Supervisor } from "../src/main/supervisor.ts";
-import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder } from "../src/main/tools-config.ts";
+import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "../src/main/tools-config.ts";
 
 vi.mock("electron", () => ({
   safeStorage: {
@@ -202,17 +206,54 @@ it("keeps the project folder away from OpenDual's own data, and starts without a
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(project);
   writeFileSync(join(base, "file.txt"), "");
+  symlinkSync(join(base, "app"), join(project, "link"), "junction");
   // Saved keys sit in app/, beside host-data, so that folder and everything around it is refused too.
-  for (const bad of [base, join(base, "app"), dataDir, parse(base).root]) expect(() => setWorkspaceFolder(dataDir, bad)).toThrow(/own data|whole drive/);
-  for (const bad of [join(base, "missing"), join(base, "file.txt")]) expect(() => setWorkspaceFolder(dataDir, bad)).toThrow("could not be opened");
+  for (const bad of [base, join(base, "app"), dataDir, parse(base).root, join(project, "link")]) expect(() => usableFolder(dataDir, bad)).toThrow(/own data|whole drive/);
+  for (const bad of [join(base, "missing"), join(base, "file.txt")]) expect(() => usableFolder(dataDir, bad)).toThrow("could not be opened");
   expect(existsSync(join(dataDir, "tools.json"))).toBe(false);
 
-  setWorkspaceFolder(dataDir, project);
+  setWorkspaceFolder(dataDir, usableFolder(dataDir, project));
   expect(basename((await loadTools(dataDir)).workspace)).toBe("project");
 
-  // A path through a file can never be made, like a drive that is not plugged in.
-  writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ workspace: join(base, "file.txt", "gone") }));
+  renameSync(project, join(base, "moved"));
   const loaded = await loadTools(dataDir);
   expect(loaded.workspace).toBe(join(dataDir, "workspace"));
-  expect(loaded.problems.join()).toContain("not available");
+  expect(basename(loaded.unavailable ?? "")).toBe("project");
+  expect(existsSync(project)).toBe(false);
+});
+
+it("takes back Codex's edit access with the folder, and changes nothing while work waits", async () => {
+  const base = mkdtempSync(join(tmpdir(), "opendual-move-"));
+  dirs.push(base);
+  const directory = join(base, "app", "host-data");
+  const project = join(base, "project");
+  mkdirSync(directory, { recursive: true });
+  mkdirSync(project);
+  const provider = scriptedProvider([call({ name: "write_note", input: { text: "x" } }), say("Saved.")]);
+  const start = () => startHost({ dataDir: directory, port: 0, provider });
+  let host = await start();
+  const client = async () => hostClient(Number(new URL(host.url).port), readToken(directory));
+  const supervisor = { dataDirectory: directory, client, restart: async () => { await host.close(); host = await start(); return client(); } };
+  const service = hostService(supervisor as unknown as Supervisor, credentials(directory), async () => {});
+  try {
+    const settings = await service.settings();
+    await service.saveSettings({ ...settings, provider: "codex", model: "default" });
+    const editing = await service.setWorkspaceAccess("workspace-write");
+    expect([editing.codexSandbox, editing.own]).toEqual(["workspace-write", true]);
+    const stale = await service.settings();
+    expect(stale.codexSandbox).toBe("workspace-write");
+    expect(await service.setFolder(project)).toMatchObject({ codexSandbox: "read-only", own: false, unavailable: null });
+    // A settings window opened before the change still holds the old access.
+    await service.saveSettings(stale);
+    expect((await service.workspace()).codexSandbox).toBe("read-only");
+
+    await service.saveSettings(settings);
+    const chat = await service.create("Waiting");
+    const run = await service.send(chat.id, "Save a note");
+    await expect.poll(async () => (await service.inbox()).active[0]?.state).toBe("waiting");
+    await expect(service.setFolder(base)).rejects.toThrow("still working");
+    await service.stop(run.id);
+  } finally {
+    await host.close();
+  }
 });

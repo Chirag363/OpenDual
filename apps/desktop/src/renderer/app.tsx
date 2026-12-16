@@ -412,6 +412,10 @@ export function App({ api }: { api: DesktopApi }) {
               <option value="workspace-write">Allow workspace edits</option>
             </select>
           </div>}
+          {workspace?.unavailable && <div className="state-notice" role="status">
+            <span><strong>Your project folder can't be opened.</strong> OpenDual is using its own empty folder until it is back.</span>
+            <button type="button" className="button button-line" onClick={() => setSettingsOpen("folder")}>Check folder</button>
+          </div>}
           {suggestFor === who && me && !archived && <div className="state-notice">
             <button className="link-button" onClick={() => { setSuggestFor(undefined); setRoutines("suggest"); }}>Set up a suggested routine for {me.name}</button>
             <button className="quiet-button" onClick={() => setSuggestFor(undefined)}>Dismiss</button>
@@ -461,7 +465,7 @@ export function App({ api }: { api: DesktopApi }) {
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
-      {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
+      {creating && <CounterpartWizard api={api} dismiss={() => { setCreating(false); reload(); /* the folder may have changed */ }} finish={(conversation, firstTask) => {
         setCreating(false);
         retry((count) => count + 1); // picks up the new profile
         const id = conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;

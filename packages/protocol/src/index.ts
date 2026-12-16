@@ -146,7 +146,7 @@ export const providerKinds = ["anthropic", "openai-compatible", "codex"] as cons
 export const keyKinds = ["anthropic", "openai-compatible"] as const;
 export const codexSandboxSchema = z.enum(["read-only", "workspace-write"]);
 export const workspaceAccessSchema = z.strictObject({ codexSandbox: codexSandboxSchema });
-export const workspaceStatusSchema = workspaceAccessSchema.extend({ path: z.string().nullable(), provider: z.enum(providerKinds) });
+export const workspaceStatusSchema = workspaceAccessSchema.extend({ path: z.string().nullable(), unavailable: z.string().nullable().default(null), provider: z.enum(providerKinds) });
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
 const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)

@@ -34,6 +34,7 @@ export function FolderPicker({ api, folder, changed, disabled }: {
       <button type="button" className="button button-line" disabled={disabled || busy || !folder} onClick={() => void choose()}>
         {busy ? "Opening…" : own ? "Choose a folder" : "Change"}</button>
     </div>
+    {folder?.unavailable && <p className="inline-error">{folder.unavailable} can't be opened, so OpenDual is using its own folder. Reconnect the drive and restart OpenDual, or choose another folder.</p>}
     {problem && <p className="inline-error" role="alert">{problem}</p>}
   </>;
 }

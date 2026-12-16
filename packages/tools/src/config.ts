@@ -1,6 +1,6 @@
 // The owner's tools config (tools.json in the data directory) and the tool set it produces.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Tool } from "@opendual/core/tools";
 import { actionClassSchema } from "@opendual/protocol";
@@ -115,6 +115,8 @@ export interface LoadedTools {
   apps?: AppCatalog;
   /** The owner's workspace folder: the only place file tools (and a writing Codex run) may change. */
   workspace: string;
+  /** The folder the owner chose, when it cannot be opened and OpenDual's own stands in. */
+  unavailable?: string;
   /** Servers or tools that could not be offered, for the host's log. */
   problems: string[];
   /** Disconnects every MCP server. */
@@ -134,14 +136,14 @@ export async function loadTools(dataDir: string, options: {
   const config = await readToolsConfig(dataDir);
   const problems: string[] = [];
   let workspace = resolve(dataDir, config.workspace ?? "workspace");
-  try {
-    await mkdir(workspace, { recursive: true });
-  } catch {
-    // An unplugged drive must not keep OpenDual from starting. Nothing granted for the old folder applies to this one.
+  let unavailable: string | undefined;
+  // A folder chosen elsewhere is never made here: one that was moved, or is on an unplugged drive, must not come back empty.
+  if (config.workspace && isAbsolute(config.workspace) && !(await stat(workspace).catch(() => undefined))?.isDirectory()) {
+    unavailable = workspace;
     problems.push("The project folder is not available, so OpenDual's own folder is used until it is back.");
     workspace = resolve(dataDir, "workspace");
-    await mkdir(workspace, { recursive: true });
   }
+  await mkdir(workspace, { recursive: true });
   // read_file runs without asking, so the workspace may never hold the host's token, keys or databases.
   const fromWorkspace = relative(await realpath(workspace), await realpath(dataDir));
   if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
@@ -205,6 +207,7 @@ export async function loadTools(dataDir: string, options: {
     servers,
     apps,
     workspace,
+    unavailable,
     problems,
     close: async () => {
       await Promise.allSettled(clients.map((client) => client.close()));

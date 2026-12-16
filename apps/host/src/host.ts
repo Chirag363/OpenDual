@@ -178,6 +178,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
     };
     const grantable: Grantable | undefined = loaded && {
+      unavailable: loaded.unavailable,
       workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
@@ -415,11 +416,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
       const current = settings();
       const path = folder ?? options.codex?.workspace ?? null;
-      if (update && (current.provider !== "codex" || (update.codexSandbox === "workspace-write" && !path))) {
+      if (update?.codexSandbox === "workspace-write" && (current.provider !== "codex" || !path)) {
         throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
       }
       if (update) store.saveSettings({ ...current, ...update });
-      return respond(response, 200, { path, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
+      return respond(response, 200, { path, unavailable: options.grantable?.unavailable ?? null, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
     }
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
@@ -667,7 +668,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const previous = settings();
         // Only saving the notes themselves shares them, so this mark is the host's to set.
         const { ownerNotesShared: _, ...input } = await readJson(request, settingsSchema);
-        const updated = previous.ownerNotesShared ? { ...input, ownerNotesShared: true } : input;
+        // Codex's access belongs to the folder it was given for, so only /v1/workspace changes it, never a form loaded earlier.
+        const updated = { ...input, codexSandbox: previous.codexSandbox, ...(previous.ownerNotesShared && { ownerNotesShared: true }) };
         store.saveSettings(updated);
         if (!isDeepStrictEqual(previous.policy, updated.policy)) {
           for (const run of store.unfinishedRuns()) {
