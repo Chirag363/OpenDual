@@ -30,6 +30,31 @@ const settings: Settings = { provider: "anthropic", model: "test", effort: "low"
 const details = { what: "Send the report", to: "Finance", by: "2026-12-10T09:00:00Z" };
 const context = { signal: new AbortController().signal, runId: "run-1" };
 
+it("shares the rolling draft budget across chats and excludes manual requests", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  const second = randomUUID();
+  store.createConversation({ id: second, title: "Second", createdAt: 0 });
+  const run: Run = { id: randomUUID(), status: "queued", lane: "normal", origin: { type: "message" },
+    conversationId, createdAt: 100, startedAt: null, finishedAt: null, error: null, outcome: null };
+  store.saveRun(run);
+  for (let n = 1; n <= 100; n++) {
+    store.saveRun({ ...run, id: randomUUID(), origin: { type: "schedule", kind: "cron" } });
+    if (n === 23) expect(store.schedule.limit(second, 200)).toBeUndefined();
+    if (n === 24) expect(store.schedule.limit(second, 200)).toBe("counterpart-limit");
+  }
+  expect(store.schedule.limit(null, 200)).toBe("host-limit");
+  expect(store.schedule.limit(second, 86_400_100)).toBeUndefined();
+});
+
+it("keeps the same local briefing hour across daylight saving changes", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  const now = Date.parse("2026-03-07T10:00:00Z");
+  store.schedule.createRoutine(conversationId, { cron: "0 8 * * *", prompt: "Briefing", timeZone: "America/New_York" }, now);
+  expect(store.schedule.overview(now)[0]?.upcoming.slice(0, 2)).toEqual([
+    Date.parse("2026-03-07T13:00:00Z"), Date.parse("2026-03-08T12:00:00Z"),
+  ]);
+});
+
 it("records a commitment only after its action ran without error", async () => {
   const recorded = vi.fn();
   const failing = withCommitmentDetails(defineTool({
@@ -96,7 +121,7 @@ it("holds an archived counterpart's routines: a recurring one skips, a one-off o
   const stop = startScheduler(store.schedule, { now: () => now, poll: () => () => {} }, ({ text }) => {
     queued.push(text);
     return undefined;
-  }, (id) => id === conversationId);
+  }, (routine) => routine.conversationId === conversationId ? "archived" : undefined);
   stop();
   expect(queued).toEqual([]);
   expect(store.schedule.list(conversationId).map(({ prompt, dueAt }) => [prompt, dueAt])).toEqual(expect.arrayContaining([

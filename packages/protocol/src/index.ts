@@ -1,6 +1,8 @@
-import { activitySchema, configuredModelSchema } from "./counterparts.ts";
+import { appGrantSchema, activitySchema, configuredModelSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./counterparts.ts";
+export * from "./grants.ts";
+export * from "./records.ts";
 
 export const idSchema = z.uuid();
 const timestamp = z.int().nonnegative();
@@ -20,7 +22,9 @@ export const runEventSchema = z.discriminatedUnion("type", [
   z.object({ ...eventFields, type: z.literal("model.response"), step: z.int(), stopReason: z.string().nullable(), outputTokens: z.int(), inputTokens: z.int() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.call"), step: z.int(), input: z.unknown() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("policy.decision"), actionClass: actionClassSchema, decision: decisionSchema,
-    result: policyResultSchema }),
+    result: policyResultSchema,
+    /** The standing permission that answered for the owner. */
+    grant: z.string().optional() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.result"), isError: z.boolean(), ms: z.number(), truncated: z.boolean() }),
   z.object({ ...eventFields, type: z.literal("guard.tripped"), guard: outcomeSchema, detail: z.string() }),
   z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),
@@ -33,6 +37,9 @@ export const createConversationSchema = z.strictObject({
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
 export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
 export const createRoutineSchema = z.strictObject({
+  draftOnly: z.literal(true).optional(),
+  /** May use the project folder: saves without asking only where the owner always allows it. */
+  saves: z.literal(true).optional(),
   cron: z.string().trim().min(1).max(120),
   timeZone: z.string().trim().min(1).max(100).default("UTC"),
   prompt: sendMessageSchema.shape.text,
@@ -52,13 +59,14 @@ export const meetingSchema = z.strictObject({
 });
 export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), saves: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
 ]);
 /** A commitment whose action ran successfully. Its details are written by the assistant. */
 export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
+export const routineEnabledSchema = z.strictObject({ enabled: z.boolean() });
 export const routinesSchema = z.array(routineSchema);
 export const commitmentsSchema = z.array(commitmentSchema);
 export type OwnerRoutine = z.infer<typeof routineSchema>;
@@ -76,6 +84,25 @@ export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
 });
 const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
+export const routineOverviewSchema = z.array(z.object({
+  routine: routineSchema.options[0], conversation: conversationSchema,
+  last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
+  upcoming: z.array(timestamp),
+}));
+export type RoutineOverview = z.infer<typeof routineOverviewSchema>;
+export type CreateRoutine = z.input<typeof createRoutineSchema>;
+export const createAppRoutineSchema = z.strictObject({
+  conversationId: idSchema, app: z.enum(["gmail", "googlecalendar"]), account: appGrantSchema.shape.account,
+  prompt: z.string().trim().min(1).max(2000),
+});
+export type CreateAppRoutine = z.infer<typeof createAppRoutineSchema>;
+export const appRoutineSchema = createAppRoutineSchema.extend({
+  id: idSchema, enabled: z.boolean(), counterpartId: idSchema, title: z.string(),
+  skipped: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit", "unavailable", "access", "model"]).optional(),
+  last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
+});
+export const appRoutinesSchema = z.array(appRoutineSchema);
+export type AppRoutine = z.infer<typeof appRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;
 export type Lane = (typeof lanes)[number];
 export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"] as const;
@@ -87,11 +114,11 @@ export const runOriginSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("speech"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up", "meeting"]), routineId: idSchema.optional(), commitmentId: idSchema.optional(),
-    meeting: meetingSchema.optional() }),
+    meeting: meetingSchema.optional(), draftOnly: z.literal(true).optional(), saves: z.literal(true).optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
   /** Something happened in a connected app, such as a new email. */
-  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email"]) }),
+  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting"]), routineId: idSchema.optional() }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({
@@ -170,7 +197,7 @@ export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
 /** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
-export const errorCodes = ["counterpart-archived", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
+export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 /** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
 export const inboxSchema = z.object({

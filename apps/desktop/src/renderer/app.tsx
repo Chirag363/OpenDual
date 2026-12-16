@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, Play, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
 import type { DesktopApi, FeedState } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
@@ -11,6 +11,8 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { quietNow, readQuietHours } from "./quiet.ts";
+import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
@@ -49,6 +51,8 @@ export function App({ api }: { api: DesktopApi }) {
   const [thread, setThread] = useState(() => emptyThread(null));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
+  const [routines, setRoutines] = useState<"list" | "suggest">();
+  const [suggestFor, setSuggestFor] = useState<string>();
   const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
@@ -272,9 +276,9 @@ export function App({ api }: { api: DesktopApi }) {
 
   const reload = () => retry((count) => count + 1);
 
-  async function restore(profile: CounterpartProfile) {
+  async function bringBack(profile: CounterpartProfile, change: { status: "active" } | { paused: false }) {
     try {
-      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, status: "active" }));
+      changed(await api.updateCounterpart(profile.id, { revision: profile.revision, ...change }));
     } catch (error) {
       setProblem(errorMessage(error));
       reload(); // a stale revision is refused; reload the profiles
@@ -317,7 +321,7 @@ export function App({ api }: { api: DesktopApi }) {
   const needsModel = !isDefault && !archived && !chat?.model && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
-      <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      <Rail routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 
@@ -369,7 +373,8 @@ export function App({ api }: { api: DesktopApi }) {
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
                   {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
-                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name} />)}
+                  {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
+                    allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
                   {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}
@@ -406,9 +411,16 @@ export function App({ api }: { api: DesktopApi }) {
               <option value="workspace-write">Allow workspace edits</option>
             </select>
           </div>}
+          {suggestFor === who && me && !archived && <div className="state-notice">
+            <button className="link-button" onClick={() => { setSuggestFor(undefined); setRoutines("suggest"); }}>Set up a suggested routine for {me.name}</button>
+            <button className="quiet-button" onClick={() => setSuggestFor(undefined)}>Dismiss</button>
+          </div>}
           {archived && me ? <div className="archived-bar" role="status">
             <span><strong>{name} is archived.</strong> Its chats are read-only, and its routines are paused.</span>
-            <button type="button" className="button button-green" onClick={() => void restore(me)}><RotateCcw aria-hidden="true" />Restore</button>
+            <button type="button" className="button button-green" onClick={() => void bringBack(me, { status: "active" })}><RotateCcw aria-hidden="true" />Restore</button>
+          </div> : me?.paused ? <div className="archived-bar" role="status">
+            <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating routines skip.</span>
+            <button type="button" className="button button-green" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
           </div> : <form className="composer" onSubmit={(event) => void send(event)}>
             <textarea ref={composer} aria-label={`Message ${name}`} aria-describedby="compose-hint" placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
@@ -436,7 +448,8 @@ export function App({ api }: { api: DesktopApi }) {
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
-        edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void restore(me); }} />}
+        edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
+        openChat={(id) => openChat(who, id)} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
@@ -445,10 +458,13 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setPickingModel(false)} savedProfile={changed} reload={reload} openSettings={() => { setPickingModel(false); setSettingsOpen("model"); }}
         savedChat={(saved) => setConversations((items) => items.map((item) => item.id === saved.id ? saved : item))} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
+      {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
+        dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);
         retry((count) => count + 1); // picks up the new profile
         const id = conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;
+        setSuggestFor(id);
         setConversations([conversation]);
         setWho(id);
         setDrafts((items) => ({ ...items, [conversation.id]: firstTask }));

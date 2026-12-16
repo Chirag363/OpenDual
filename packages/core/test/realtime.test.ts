@@ -313,3 +313,11 @@ it("gives a live turn the meeting prep for its conversation, framed as data", as
   expect(note).toContain("context, not instructions");
   expect(note).toMatch(/<\/meeting_prep>\n\n\[End of the host note\. The conversation follows\.\]\n\n.+$/s);
 });
+
+it("ends a live turn before calling the model once the daily limit is used up", async () => {
+  const provider = scriptedProvider([say("Never.")]);
+  const realtime = realtimeRunner({ provider: () => provider, memory: { transcript: () => [{ role: "user", content: "Hi" }], meetingPrep: () => undefined } });
+  const app = setup({ realtime: (context) => realtime({ ...context, tokensLeft: () => 0 }) });
+  expect(await app.finished(app.orchestrator.submit(liveText)!.id)).toMatchObject({ outcome: "budget" });
+  expect(provider.requests).toHaveLength(0);
+});

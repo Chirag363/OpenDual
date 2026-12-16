@@ -1,3 +1,4 @@
+import { grantMigration } from "./grants.ts";
 import { memoryMigration } from "./memory-migration.ts";
 import { schedulingMigration } from "./scheduling-migration.ts";
 import { codexMigration } from "./codex-migration.ts";
@@ -61,4 +62,5 @@ export const migrations = [
   watchMigration,
   counterpartMigration,
   scopedMemoryMigration,
+  grantMigration,
 ] as const;

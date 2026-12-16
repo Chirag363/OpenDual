@@ -24,14 +24,14 @@ const list = (items: string[]) => items.length > 3 ? `${items.slice(0, 2).join("
 
 /** What a counterpart may do, in a few plain words, for the composer. */
 export function accessSummary(profile: CounterpartProfile | undefined, folder: string | null): string {
-  if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Asks before it writes";
+  if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Writes with your approval";
   const { access, web, apps, servers } = grantsOf(profile, folder);
   const uses = [...new Set([...apps.map((item) => appName(item.app)), ...servers.map((item) => item.name), ...(web ? ["web pages"] : [])])];
   const acts = servers.length > 0 || apps.some((item) => item.access === "write");
   const parts = [
     access !== "none" && "Reads your project",
     uses.length > 0 && `${access === "none" ? "Uses" : "uses"} ${list(uses)}`,
-    acts ? "asks before acting" : access === "write" ? "asks before writing" : access === "read" ? "cannot write" : uses.length > 0 && "cannot change anything",
+    acts ? "asks before acting" : access === "write" ? "writes with your approval" : access === "read" ? "cannot write" : uses.length > 0 && "cannot change anything",
   ].filter(Boolean);
   return uses.length || access !== "none" ? parts.join(" · ") : "No file access";
 }
@@ -151,7 +151,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     <Ability icon={FolderOpen} on={grants.access !== "none"} name="Project folder" title={folder ?? undefined}
       detail={!folder ? "No project folder is set up for OpenDual" : grants.access === "none" ? folder
-        : join(grants.access === "write" ? "Reads files; every write asks you" : "Reads files, cannot change them", abilities?.files ? tokens(abilities.files[grants.access]) : undefined)}>
+        : join(grants.access === "write" ? "Reads files; writes ask you unless always allowed below" : "Reads files, cannot change them", abilities?.files ? tokens(abilities.files[grants.access]) : undefined)}>
       {folder ? <select aria-label={`${name}'s access to the project folder`} value={grants.access} disabled={disabled}
         onChange={(event) => change({ access: event.target.value as Grants["access"] })}>
         <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>

@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -67,6 +67,12 @@ export interface FeedStatus { conversationId: string; state: FeedState }
 export interface DesktopApi {
   list(counterpartId?: string): Promise<Conversation[]>;
   inbox(): Promise<Inbox>;
+  routines(): Promise<RoutineOverview>;
+  appRoutines(): Promise<AppRoutine[]>;
+  createAppRoutine(input: CreateAppRoutine): Promise<AppRoutine[]>;
+  enableAppRoutine(id: string, enabled: boolean): Promise<AppRoutine[]>;
+  schedule(id: string, input: CreateRoutine): Promise<OwnerRoutine>;
+  enableRoutine(id: string, enabled: boolean): Promise<OwnerRoutine>;
   create(title: string, counterpartId?: string): Promise<Conversation>;
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
@@ -81,6 +87,13 @@ export interface DesktopApi {
   /** What this computer can grant a counterpart, besides connected apps. */
   abilities(): Promise<Abilities>;
   usage(id: string): Promise<Usage>;
+  /** The folders a counterpart may save in without asking. */
+  standingGrants(id: string): Promise<StandingGrant[]>;
+  allowFolder(id: string, input: CreateGrant): Promise<StandingGrant[]>;
+  revokeGrant(id: string): Promise<StandingGrant[]>;
+  /** What a counterpart did beyond reading, newest first; `before` is the last entry's seq. */
+  audit(id: string, before?: number): Promise<AuditEntry[]>;
+  spending(): Promise<Spending>;
   /** The model for one chat, or null for the counterpart's. */
   setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
   /** The notes about the owner shared with every counterpart. */
@@ -136,10 +149,21 @@ export const channels = {
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
   inbox: "opendual:inbox",
+  routines: "opendual:routines",
+  appRoutines: "opendual:app-routines",
+  createAppRoutine: "opendual:create-app-routine",
+  enableAppRoutine: "opendual:enable-app-routine",
+  schedule: "opendual:schedule",
+  enableRoutine: "opendual:enable-routine",
   createCounterpart: "opendual:create-counterpart",
   updateCounterpart: "opendual:update-counterpart",
   abilities: "opendual:abilities",
   usage: "opendual:usage",
+  standingGrants: "opendual:standing-grants",
+  allowFolder: "opendual:allow-folder",
+  revokeGrant: "opendual:revoke-grant",
+  audit: "opendual:audit",
+  spending: "opendual:spending",
   setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",
   saveOwnerProfile: "opendual:save-owner-profile",

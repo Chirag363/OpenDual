@@ -1,7 +1,8 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
-import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
+import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
 import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
@@ -24,17 +25,24 @@ function storedMessage(row: Row): StoredMessage {
   };
 }
 
+/** Stands in for the mail or calendar text an app routine drafted from, once that draft is over. */
+const PAST_APP_EVENT: MessageParam = {
+  role: "user", content: "[Note from the OpenDual host, not typed by the owner] An app routine ran here. The app content it read is left out; its draft follows.",
+};
+
 export class SqliteStore implements Store {
   private readonly db: DatabaseSync;
   readonly memory: MemoryStore;
   readonly schedule: ScheduleStore;
   readonly watches: WatchStore;
+  readonly grants: GrantStore;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.memory = new MemoryStore(this.db);
     this.schedule = new ScheduleStore(this.db);
     this.watches = new WatchStore(this.db);
+    this.grants = new GrantStore(this.db);
     try {
       this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
       this.transaction(() => {
@@ -71,6 +79,26 @@ export class SqliteStore implements Store {
   getCounterpart(id: string): CounterpartProfile | undefined {
     const row = this.db.prepare("SELECT body FROM counterparts WHERE id = ?").get(id);
     return row && counterpartProfileSchema.parse(decode(row));
+  }
+
+  /** Why a counterpart may not start work now, or undefined when it may. */
+  held(id: string): "archived" | "paused" | undefined {
+    const profile = this.getCounterpart(id);
+    if (profile?.status !== "active") return "archived";
+    return profile.paused ? "paused" : undefined;
+  }
+
+  /** Tokens left in a counterpart's daily limit. ponytail: compaction's own model call is not in the log, so it is not counted. */
+  tokensLeft(id: string, now = Date.now()): number {
+    const limit = this.getCounterpart(id)?.dailyTokens;
+    if (!limit) return Infinity;
+    const { inputTokens, outputTokens } = this.usage(id, now - 86_400_000);
+    return limit - inputTokens - outputTokens;
+  }
+
+  /** Why new work must wait: the owner stopped the counterpart, or it used up its day. */
+  blocked(id: string): "archived" | "paused" | "daily-limit" | undefined {
+    return this.held(id) ?? (this.tokensLeft(id) <= 0 ? "daily-limit" : undefined);
   }
 
   listCounterparts(): CounterpartProfile[] {
@@ -152,6 +180,63 @@ export class SqliteStore implements Store {
     return { messages: Number(row.messages), inputTokens: Number(row.input), outputTokens: Number(row.output) };
   }
 
+  /** What a counterpart did beyond reading, newest first, with who or what allowed it. */
+  // ponytail: reads the counterpart's whole log; asked for only when the list opens. Index decisions if it gets slow.
+  audit(counterpartId: string, before: number, limit: number): AuditEntry[] {
+    const rows = this.db.prepare(`
+      SELECT events.seq, events.run_id AS run, events.body, json_extract(runs.body, '$.origin.type') AS origin, conversations.body AS chat
+      FROM conversations JOIN events ON events.conversation_id = conversations.id JOIN runs ON runs.id = events.run_id
+      WHERE conversations.counterpart_id = ? AND events.seq < ?
+        AND json_extract(events.body, '$.data.event.type') = 'policy.decision' AND json_extract(events.body, '$.data.event.actionClass') != 'read'
+      ORDER BY events.seq DESC LIMIT ?
+    `).all(counterpartId, before, limit);
+    // A model can reuse a call id in a later step, so the call is the last one before the decision and the result the first after.
+    const near = (compare: "<" | ">", order: "ASC" | "DESC") => this.db.prepare(`
+      SELECT body FROM events WHERE run_id = ? AND seq ${compare} ? AND json_extract(body, '$.data.event.callId') = ?
+        AND json_extract(body, '$.data.event.type') = ? ORDER BY seq ${order} LIMIT 1
+    `);
+    const call = near("<", "DESC");
+    const result = near(">", "ASC");
+    const eventOf = (row: Row | undefined) => row && (decode<{ data: { event: Record<string, unknown> } }>(row)).data.event;
+    return rows.map((row) => {
+      const decision = eventOf(row)!;
+      const at = [row.run!, row.seq!, String(decision.callId)] as const;
+      const input = (eventOf(call.get(...at, "tool.call"))?.input ?? {}) as Record<string, unknown>;
+      const allowed = decision.result === "allowed" || decision.result === "approved";
+      const ended = allowed ? eventOf(result.get(...at, "tool.result")) : undefined;
+      const grant = typeof decision.grant === "string" ? this.grants.folderOf(decision.grant) : undefined;
+      const chat = JSON.parse(String(row.chat)) as Conversation;
+      return {
+        seq: Number(row.seq), at: Number(decision.at), conversationId: chat.id, title: chat.title, tool: String(decision.tool),
+        input: Object.fromEntries(["path", "account", "action"].flatMap((key) => typeof input[key] === "string" ? [[key, input[key].slice(0, 300)]] : [])),
+        origin: String(row.origin ?? "message"), result: String(decision.result),
+        ...(grant !== undefined && { grant }), ...(ended && { outcome: ended.isError ? "failed" as const : "done" as const }),
+      };
+    });
+  }
+
+  /** Tokens used on each of the last `days` days, by counterpart and model. */
+  // ponytail: reads the JSON of every event of those days' runs; asked for only when Spending opens. Keep daily totals if it gets slow.
+  spending(days: number, now: number): Spending {
+    const list = Array.from({ length: days }, (_, index) => {
+      const date = new Date(now);
+      date.setDate(date.getDate() - (days - 1 - index));
+      return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+    });
+    const rows = this.db.prepare(`
+      SELECT date(json_extract(events.body, '$.at') / 1000, 'unixepoch', 'localtime') AS day, conversations.counterpart_id AS counterpart,
+        COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
+        SUM(json_extract(events.body, '$.data.event.inputTokens')) AS input, SUM(json_extract(events.body, '$.data.event.outputTokens')) AS output
+      FROM runs CROSS JOIN events ON events.run_id = runs.id JOIN conversations ON conversations.id = events.conversation_id
+      WHERE json_extract(events.body, '$.data.event.type') = 'model.response' AND json_extract(runs.body, '$.createdAt') >= ?
+      GROUP BY 1, 2, 3, 4 HAVING day >= ? ORDER BY 1, 2, 3, 4
+    `).all(now - (days + 1) * 86_400_000, list[0]!);
+    return { days: list, rows: rows.map((row) => ({
+      day: String(row.day), counterpartId: String(row.counterpart), provider: String(row.provider), model: String(row.model),
+      inputTokens: Number(row.input), outputTokens: Number(row.output),
+    })) };
+  }
+
   unfinishedRuns(): Run[] {
     return this.db.prepare("SELECT body FROM runs WHERE status IN ('queued', 'running') ORDER BY rowid").all().map(decode<Run>);
   }
@@ -194,9 +279,14 @@ export class SqliteStore implements Store {
   historyRows(runId: string, afterRunId?: string): StoredMessage[] {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
     // A run from the other lane that was queued later but finished before this one started happened first, so it
-    // is history too. Compaction never advances past this run while it is unfinished, so nothing is skipped.
+    // is history too. What strangers wrote reached only the tool-free draft it was for: later runs can have tools, so
+    // they see a note in its place. Compaction never advances past this run while it is unfinished, so nothing is skipped.
     return this.db.prepare(`
-      SELECT m.id, m.run_id, m.created_at, m.body FROM messages m
+      SELECT m.id, m.run_id, m.created_at, CASE
+        WHEN m.role = 'user' AND r.id != current.id AND json_extract(r.body, '$.origin.type') = 'connector'
+          AND json_extract(r.body, '$.origin.routineId') IS NOT NULL THEN ?
+        ELSE m.body END AS body
+      FROM messages m
       JOIN runs r ON r.id = m.run_id
       JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.id = current.id OR (
@@ -206,7 +296,7 @@ export class SqliteStore implements Store {
         AND EXISTS (SELECT 1 FROM messages WHERE run_id = r.id AND role = 'assistant')
       )
       ORDER BY r.id = current.id, r.rowid, m.id
-    `).all(runId, afterRunId ?? null).map(storedMessage);
+    `).all(JSON.stringify(PAST_APP_EVENT), runId, afterRunId ?? null).map(storedMessage);
   }
 
   appendMessage(runId: string, createdAt: number, message: MessageParam): void {

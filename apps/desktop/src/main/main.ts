@@ -89,11 +89,15 @@ async function start() {
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
     [channels.list]: service.list, [channels.create]: service.create,
+    [channels.appRoutines]: service.appRoutines, [channels.createAppRoutine]: service.createAppRoutine,
+    [channels.enableAppRoutine]: service.enableAppRoutine,
+    [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
     [channels.conversation]: service.conversation, [channels.send]: service.send,
     [channels.stop]: service.stop, [channels.decide]: service.decide,
     [channels.workspace]: service.workspace, [channels.setWorkspaceAccess]: service.setWorkspaceAccess,
     [channels.counterparts]: service.counterparts, [channels.templates]: service.templates, [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,
-    [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.setChatModel]: service.setChatModel,
+    [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.spending]: service.spending,
+    [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
     [channels.openWorkspace]: async () => {
       const { path } = await service.workspace();

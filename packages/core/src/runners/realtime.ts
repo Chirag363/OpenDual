@@ -95,7 +95,7 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
     return runAgent({
       runId: run.id, provider, breaker, policy,
       system: `${context.system}\n\nAnswer briefly. Use hand_off for work that needs a longer turn.`,
-      history, tools: [handOff], signal: context.signal,
+      history, tools: [handOff], signal: context.signal, tokensLeft: context.tokensLeft,
       limits: { maxSteps: MAX_STEPS, maxOutputTokens: MAX_OUTPUT_TOKENS, maxTokensPerTurn: MAX_TOKENS_PER_TURN, deadlineMs: DEADLINE_MS },
       redactProviderError: options.redactProviderError,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent,

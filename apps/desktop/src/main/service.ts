@@ -1,5 +1,7 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  auditSchema, createGrantSchema, cursorSchema, spendingSchema, standingGrantsSchema,
+  createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
@@ -53,6 +55,28 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
       return (await supervisor.client()).request(`/v1/conversations${query}`, conversationsSchema);
     },
+    async appRoutines() {
+      return (await supervisor.client()).request("/v1/app-routines", appRoutinesSchema);
+    },
+    async createAppRoutine(input: unknown) {
+      return (await supervisor.client()).request("/v1/app-routines", appRoutinesSchema, createAppRoutineSchema.parse(input));
+    },
+    async enableAppRoutine(id: unknown, enabled: unknown) {
+      return (await supervisor.client()).request(`/v1/app-routines/${idSchema.parse(id)}`, appRoutinesSchema,
+        routineEnabledSchema.parse({ enabled }), "PUT");
+    },
+    async routines() {
+      return (await supervisor.client()).request("/v1/routines", routineOverviewSchema);
+    },
+    async schedule(id: unknown, input: unknown) {
+      const routine = createRoutineSchema.parse(input);
+      return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}/routines`, routineSchema,
+        routine.saves ? routine : { ...routine, draftOnly: true });
+    },
+    async enableRoutine(id: unknown, enabled: unknown) {
+      return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema,
+        routineEnabledSchema.parse({ enabled }), "PUT");
+    },
     async inbox() {
       return (await supervisor.client()).request("/v1/inbox", inboxSchema);
     },
@@ -101,6 +125,22 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async usage(id: unknown) {
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/usage`, usageSchema);
+    },
+    async standingGrants(id: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/grants`, standingGrantsSchema);
+    },
+    async allowFolder(id: unknown, input: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/grants`, standingGrantsSchema, createGrantSchema.parse(input));
+    },
+    async revokeGrant(id: unknown) {
+      return (await supervisor.client()).request(`/v1/grants/${idSchema.parse(id)}`, standingGrantsSchema, { revoked: true }, "PUT");
+    },
+    async audit(id: unknown, before?: unknown) {
+      const page = before === undefined ? "" : `?before=${cursorSchema.parse(before)}`;
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/audit${page}`, auditSchema);
+    },
+    async spending() {
+      return (await supervisor.client()).request("/v1/spending", spendingSchema);
     },
     async setChatModel(id: unknown, model: unknown) {
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,

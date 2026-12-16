@@ -30,6 +30,10 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   write_note: () => "Saved a note",
 };
 
+/** One tool call in plain words: "Wrote reports/week.md". */
+export const stepLabel = (tool: string, input: unknown): string =>
+  (Object.hasOwn(verbs, tool) ? verbs[tool] : undefined)?.(pathOf(input), input) ?? words(tool);
+
 /** What the counterpart did in one run, in order: each tool call, with its outcome. */
 export function workSteps(events: readonly StreamEvent[], runId: string, waiting = false): Step[] {
   const steps = new Map<string, Step>();
@@ -37,8 +41,7 @@ export function workSteps(events: readonly StreamEvent[], runId: string, waiting
     if (owner !== runId || data.type !== "harness.event") continue;
     const item = data.event;
     if (item.type === "tool.call") {
-      const label = verbs[item.tool]?.(pathOf(item.input), item.input) ?? words(item.tool);
-      steps.set(item.callId, { id: item.callId, label, state: "running" });
+      steps.set(item.callId, { id: item.callId, label: stepLabel(item.tool, item.input), state: "running" });
     } else if (item.type === "policy.decision") {
       const step = steps.get(item.callId);
       if (!step) continue;

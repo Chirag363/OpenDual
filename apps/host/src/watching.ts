@@ -4,8 +4,9 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Trigger } from "@opendual/core/orchestrator";
-import type { Meeting, Run, Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Meeting, type Run, type Settings } from "@opendual/protocol";
 import { MAX_PENDING_REMINDERS, MEETING_PREP_LEAD_MS } from "./scheduling.ts";
+import { DraftStore } from "./draft-store.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /** How often the host checks. ponytail: one pace for every watch; give each its own if a quota gets tight. */
@@ -104,9 +105,11 @@ interface CalendarState { conversationId: string; meetings: Record<string, { rou
 /** What each watch has seen. */
 export class WatchStore {
   private readonly db: DatabaseSync;
+  readonly drafts: DraftStore;
 
   constructor(db: DatabaseSync) {
     this.db = db;
+    this.drafts = new DraftStore(db);
   }
 
   get(kind: "email"): EmailState | undefined;
@@ -133,6 +136,7 @@ interface WatchOptions {
   settings: () => Settings;
   /** Runs an app tool through the owner's Composio key; absent when no key is set, which turns every watch off. */
   runTool?: RunAppTool;
+  checkDrafts?: (closed: () => boolean) => Promise<void>;
   submit: (trigger: Trigger) => Run | undefined;
   now?: () => number;
   /** Makes a log line safe: Composio's error text can echo what was sent. */
@@ -155,11 +159,13 @@ export function watchApps(options: WatchOptions) {
     const last = state.lastRun === undefined ? undefined : store.getRun(state.lastRun);
     const runs = (state.runs ?? []).filter((time) => time > at - DAY_MS);
     if ((last && last.status !== "finished") || runs.length >= EMAIL_RUNS_PER_DAY) return;
+    if (store.blocked(DEFAULT_COUNTERPART_ID) || store.schedule.limit(null)) return;
     const after = Math.floor(Math.max(state.since, at - 2 * DAY_MS) / 1000);
     const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
       query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,
     }));
-    if (closed) return;
+    // Checked again after the wait: mail found while the owner was pausing is offered again later, not lost.
+    if (closed || store.blocked(DEFAULT_COUNTERPART_ID)) return;
     if (!emails) throw new Error("Gmail answered in a shape OpenDual does not know.");
     const known = new Set(state.seen);
     const fresh = emails.filter(({ id }) => !known.has(id)).slice(0, EMAILS_PER_RUN);
@@ -255,12 +261,15 @@ export function watchApps(options: WatchOptions) {
   /** Checks now, or once the check under way ends, since settings may have changed meanwhile. */
   function check(): Promise<void> {
     const runTool = options.runTool;
-    if (closed || !runTool) return Promise.resolve();
+    if (closed || (!runTool && !options.checkDrafts)) return Promise.resolve();
     if (current) {
       again = true;
       return current;
     }
-    current = checkAll(runTool).finally(() => {
+    current = (async () => {
+      if (runTool) await checkAll(runTool);
+      if (!closed) await options.checkDrafts?.(() => closed);
+    })().catch(() => { console.warn("OpenDual could not check app routines. Retrying in five minutes."); }).finally(() => {
       current = undefined;
       if (again && !closed) {
         again = false;

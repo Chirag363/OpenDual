@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { approvalPreview, approvalTitle, words } from "@opendual/conversation";
 import type { Approval, ApprovalDecision } from "@opendual/protocol";
+import { folderOf } from "./standing.tsx";
 
-export function ApprovalCard({ approval, decide, who }: {
+export function ApprovalCard({ approval, decide, allow, who }: {
   approval: Approval;
   /** Names the asker when the approval predates counterpart names. */
   who?: string;
   decide: (id: string, decision: ApprovalDecision) => Promise<void>;
+  /** Lets the asker save in a folder without asking from now on. */
+  allow?: (counterpartId: string, folder: string) => Promise<void>;
 }) {
   const [now, setNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
   const pending = approval.status === "pending";
   useEffect(() => {
     if (!pending) return;
@@ -21,13 +25,29 @@ export function ApprovalCard({ approval, decide, who }: {
   const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const preview = approvalPreview(approval);
 
-  async function answer(decision: ApprovalDecision) {
+  const asker = approval.counterpart;
+  const folder = allow && asker && approval.tool === "write_file" ? folderOf(approval.input) : undefined;
+
+  /** Approves this save, then allows the folder. The save stands even if allowing the folder fails. */
+  async function always() {
+    if (!await answer("approve") || !allow || !asker || !folder) return;
+    try {
+      await allow(asker.id, folder);
+      setNote(`${asker.name} can save in ${folder} without asking for 30 days. You can change this in Abilities.`);
+    } catch (cause) {
+      setError(`This save was approved, but the folder was not allowed. ${cause instanceof Error ? cause.message : ""}`);
+    }
+  }
+
+  async function answer(decision: ApprovalDecision): Promise<boolean> {
     setSaving(true);
     setError("");
     try {
       await decide(approval.id, decision);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The decision could not be saved.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -49,8 +69,11 @@ export function ApprovalCard({ approval, decide, who }: {
       {pending && <div className="approval-actions">
         <span className="timer">{seconds ? `Expires in ${countdown}` : "Expiring"}</span>
         <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => void answer("reject")}>Decline</button>
+        {folder && <button type="button" className="button button-line" disabled={saving || !seconds} title={`For 30 days, up to 10 saves a day in ${folder}`}
+          onClick={() => void always()}>Approve and always allow in {folder}</button>}
         <button type="button" className="button button-green" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
       </div>}
+      {note && <p className="settings-note" role="status">{note}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
     </section>
   );

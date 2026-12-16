@@ -2,17 +2,19 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { defineTool, toolSpec, type Tool } from "@opendual/core/tools";
-import { commitmentDetailsSchema, meetingSchema, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
 import { CronExpressionParser } from "cron-parser";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-/** How often a one-off routine of an archived counterpart checks again, so it is at most this late after a restore. */
+/** How often a one-off routine of a held counterpart checks again, so it is at most this late once work may start. */
 const PAUSED_RECHECK_MS = 5 * 60_000;
 /** Per conversation. Reminders come from the model, so they get a tighter cap than owner routines. */
 export const MAX_ROUTINES = 100;
+export const COUNTERPART_DAILY_LIMIT = 24;
+export const HOST_DAILY_LIMIT = 100;
 export const MAX_PENDING_REMINDERS = 20;
 /** Meeting prep runs this long before the meeting starts, so the notes reflect what memory holds by then. */
 export const MEETING_PREP_LEAD_MS = 15 * 60 * 1_000;
@@ -77,13 +79,67 @@ export class ScheduleStore {
       .all(conversationId).map((row) => JSON.parse(String(row.body)) as OwnerRoutine);
   }
 
+  /** Persisted run creation times include queued drafts and survive a host restart. */
+  limit(conversationId: string | null, now = Date.now()): "host-limit" | "counterpart-limit" | undefined {
+    const row = this.db.prepare(`
+      SELECT count(*) AS total, sum(c.counterpart_id = coalesce((SELECT counterpart_id FROM conversations WHERE id = ?), ?)) AS personal
+      FROM runs r JOIN conversations c ON c.id = r.conversation_id
+      WHERE json_extract(r.body, '$.createdAt') > ?
+        AND (json_extract(r.body, '$.origin.kind') = 'cron' OR json_extract(r.body, '$.origin.type') = 'connector')
+    `).get(conversationId, DEFAULT_COUNTERPART_ID, now - DAY_MS)!;
+    if (Number(row.total) >= HOST_DAILY_LIMIT) return "host-limit";
+    if (Number(row.personal) >= COUNTERPART_DAILY_LIMIT) return "counterpart-limit";
+    return undefined;
+  }
+
+  overview(now: number): RoutineOverview {
+    const rows = this.db.prepare(`
+      SELECT r.body, c.body AS chat, runs.status, json_extract(runs.body, '$.outcome') AS outcome
+      FROM routines r JOIN conversations c ON c.id = r.conversation_id
+      LEFT JOIN runs ON runs.id = json_extract(r.body, '$.lastRunId')
+      WHERE CASE WHEN json_valid(r.body) THEN json_extract(r.body, '$.kind') = 'cron' ELSE 0 END
+      ORDER BY r.due_at, r.rowid
+    `).all();
+    return rows.map((row) => {
+      const routine = JSON.parse(String(row.body)) as Recurring;
+      const upcoming: number[] = [];
+      if (routine.enabled !== false && routine.dueAt < now + 8 * DAY_MS) {
+        // Bound very frequent schedules and use the same DST rules as dispatch.
+        try {
+          const expression = CronExpressionParser.parse(routine.cron, { tz: routine.timeZone, currentDate: Math.max(now, routine.dueAt) });
+          let at = Math.max(routine.dueAt, now);
+          while (at < now + 8 * DAY_MS && upcoming.length < 100) {
+            upcoming.push(at);
+            at = expression.next().getTime();
+          }
+        } catch {
+          // A retired time zone must not hide the other routines or prevent pausing this one.
+          upcoming.length = 0;
+        }
+      }
+      return { routine, conversation: JSON.parse(String(row.chat)), upcoming,
+        last: (row.status === "finished" ? row.outcome : row.status) as RoutineOverview[number]["last"] };
+    });
+  }
+
+  setEnabled(id: string, enabled: boolean, now: number): Recurring | undefined {
+    const row = this.db.prepare("SELECT body FROM routines WHERE id = ?").get(id);
+    if (!row) return;
+    const routine = JSON.parse(String(row.body)) as OwnerRoutine;
+    if (routine.kind !== "cron") return;
+    if ((routine.enabled ?? true) === enabled) return routine;
+    const updated = { ...routine, enabled, dueAt: enabled ? nextOccurrence(routine, now) : routine.dueAt };
+    this.save(updated);
+    return updated;
+  }
+
   cancel(id: string): boolean {
     return Number(this.db.prepare("DELETE FROM routines WHERE id = ?").run(id).changes) > 0;
   }
 
   /** The earliest due routine, unparsed, so one corrupt row can be set aside instead of stopping the scheduler. */
   due(now: number): { id: string; body: string } | undefined {
-    const row = this.db.prepare("SELECT id, body FROM routines WHERE due_at <= ? ORDER BY due_at, rowid LIMIT 1").get(now);
+    const row = this.db.prepare("SELECT id, body FROM routines WHERE due_at <= ? AND CASE WHEN json_valid(body) THEN json_extract(body, '$.enabled') IS NOT 0 ELSE 1 END ORDER BY due_at, rowid LIMIT 1").get(now);
     return row && { id: String(row.id), body: String(row.body) };
   }
 
@@ -100,14 +156,14 @@ export class ScheduleStore {
     return row !== undefined && row.status !== "finished";
   }
 
-  skip(routine: Recurring, now: number): void {
-    this.save({ ...routine, dueAt: nextOccurrence(routine, now) });
+  skip(routine: Recurring, now: number, skipReason: Recurring["skipReason"] = "previous-active"): void {
+    this.save({ ...routine, skipReason, dueAt: nextOccurrence(routine, now) });
   }
 
   dispatched(routine: OwnerRoutine, run: Run, now: number): void {
     if (routine.kind === "cron") {
       // Occurrences missed while the host was off collapse into this one run instead of queuing one run each.
-      this.save({ ...routine, lastRunId: run.id, dueAt: nextOccurrence(routine, Math.max(routine.dueAt, now)) });
+      this.save({ ...routine, lastRunId: run.id, skipReason: undefined, dueAt: nextOccurrence(routine, Math.max(routine.dueAt, now)) });
     } else {
       this.db.prepare("DELETE FROM routines WHERE id = ?").run(routine.id);
     }
@@ -137,8 +193,8 @@ export function startScheduler(
   store: ScheduleStore,
   clock: SchedulerClock,
   enqueue: (trigger: Trigger, onQueued: (run: Run) => void) => Run | undefined,
-  /** An archived counterpart's routines wait: a recurring one skips the occurrence, a one-off one checks again shortly. */
-  paused: (conversationId: string) => boolean = () => false,
+  /** Why a routine must wait, such as a paused counterpart: a recurring one skips the occurrence, a one-off one checks again shortly. */
+  held: (routine: OwnerRoutine) => Recurring["skipReason"] = () => undefined,
 ): () => void {
   const tick = () => {
     const now = clock.now();
@@ -148,8 +204,9 @@ export function startScheduler(
       if (!row) return;
       try {
         const routine = JSON.parse(row.body) as OwnerRoutine;
-        if (paused(routine.conversationId)) {
-          if (routine.kind === "cron") store.skip(routine, now);
+        const reason = held(routine);
+        if (reason) {
+          if (routine.kind === "cron") store.skip(routine, now, reason);
           else store.postpone(routine.id, now + PAUSED_RECHECK_MS);
           continue;
         }
@@ -157,8 +214,17 @@ export function startScheduler(
           store.skip(routine, now);
           continue;
         }
+        if (routine.kind === "cron") {
+          const limit = store.limit(routine.conversationId);
+          if (limit) {
+            store.skip(routine, now, limit);
+            continue;
+          }
+        }
         const origin = {
           type: "schedule", kind: routine.kind, routineId: routine.id,
+          ...(routine.kind === "cron" && routine.draftOnly && { draftOnly: true as const }),
+          ...(routine.kind === "cron" && routine.saves && { saves: true as const }),
           ...(routine.kind === "follow_up" && { commitmentId: routine.commitmentId }),
           ...(routine.kind === "meeting" && { meeting: routine.meeting }),
         } as const;

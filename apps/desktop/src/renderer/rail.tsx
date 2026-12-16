@@ -1,4 +1,4 @@
-import { Archive, Inbox, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
+import { Archive, CalendarClock, Inbox, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
@@ -11,7 +11,7 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, switchTo, openChat, newChat, create, edit, archive, settings }: {
+export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, edit, archive, settings }: {
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
@@ -23,6 +23,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   connection: FeedState;
   inboxOpen: boolean;
   inbox: () => void;
+  routines: () => void;
   switchTo: (id: string) => void;
   openChat: (counterpartId: string, conversationId: string | null) => void;
   newChat: () => void;
@@ -47,7 +48,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </div>
       <nav className="counterpart-list" aria-label="Counterparts">
         {profiles.filter((profile) => profile.status === "active").map((profile) => {
-          const status = statusOf(profile.id, activity);
+          const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
           const fresh = profile.id !== who && unread(profile.id, recent, seen(profile.id));
           return (
             <div className="counterpart-row" key={profile.id}>
@@ -89,6 +90,8 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
         {!conversations.length && <p className="sidebar-empty">No chats yet</p>}
       </nav>
 
+      <div className="sidebar-label">Tools</div>
+      <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" />Routines</button>
       <footer className="sidebar-footer">
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
         <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />

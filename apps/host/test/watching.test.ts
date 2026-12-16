@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
-import type { Run, Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Run, type Settings } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { SqliteStore } from "../src/sqlite-store.ts";
 import { EMAIL_RUNS_PER_DAY, emailsIn, meetingsIn, watchApps, type RunAppTool } from "../src/watching.ts";
@@ -197,4 +197,20 @@ it("checks again after a check asked for mid-way, and stops cleanly in the middl
   await stopped;
   await app.watcher.check();
   expect(runTool).toHaveBeenCalledTimes(2);
+});
+
+it("offers mail again after a pause that began while it was being read", async () => {
+  let reading = () => {};
+  const app = await setup({ email: true }, async () => {
+    reading();
+    return { messages: [{ messageId: "new", sender: "Ana", subject: "Lunch", messageText: "" }] };
+  });
+  const pause = (revision: number, paused: boolean) => app.store.updateCounterpart({ ...app.store.getCounterpart(DEFAULT_COUNTERPART_ID)!, revision, paused });
+  await app.watcher.check();
+  reading = () => { pause(2, true); reading = () => {}; };
+  await app.watcher.check();
+  expect(app.triggers).toEqual([]);
+  pause(3, false);
+  await app.watcher.check();
+  expect(app.triggers).toHaveLength(1);
 });

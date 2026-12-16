@@ -1,0 +1,27 @@
+// What counterparts did and what it took, read back from the run log.
+import { z } from "zod";
+
+/** One action beyond reading. What it acted on is named; what was written or sent stays in its chat. */
+export const auditEntrySchema = z.object({
+  seq: z.int(), at: z.int(), conversationId: z.uuid(), title: z.string(), tool: z.string(),
+  input: z.object({ path: z.string(), account: z.string(), action: z.string() }).partial(),
+  /** What started the request: the owner, a routine, an app event or a hand-off. */
+  origin: z.string(),
+  /** How it was decided: a standing permission, the owner's rules, or the owner's answer. */
+  result: z.string(),
+  /** The folder of the standing permission that allowed it. */
+  grant: z.string().optional(),
+  /** Missing when it was not run, or OpenDual stopped before it reported back. */
+  outcome: z.enum(["done", "failed"]).optional(),
+});
+export const auditSchema = z.array(auditEntrySchema);
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
+
+/** Tokens by day (this computer's time zone), counterpart and model. Cached input counts as input. */
+export const spendingSchema = z.object({
+  days: z.array(z.string()),
+  rows: z.array(z.object({
+    day: z.string(), counterpartId: z.uuid(), provider: z.string(), model: z.string(), inputTokens: z.int(), outputTokens: z.int(),
+  })),
+});
+export type Spending = z.infer<typeof spendingSchema>;

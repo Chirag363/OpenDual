@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { realpathSync, writeFileSync } from "node:fs";
-import { abilitiesOf, nativeSettings, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,14 +9,14 @@ import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
-import { DEFAULT_POLICY } from "@opendual/core/policy";
+import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { runAppTool } from "@opendual/tools/apps";
 import {
-  createConversationSchema, createRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
+  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, updateConversationSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -31,6 +31,8 @@ import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
+import { MAX_GRANTS } from "./grants.ts";
+import { checkDrafts, draftBlock } from "./app-routines.ts";
 import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
 export interface HostOptions {
@@ -69,6 +71,8 @@ const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
+/** How many actions one page of the audit list holds. */
+const AUDIT_PAGE = 50;
 
 class RequestError extends Error {
   readonly status: number;
@@ -171,7 +175,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const codex = { ...options.codex, workspace: options.codex?.workspace ?? loaded?.workspace };
     const workspace = loaded && {
       root: realpathSync(loaded.workspace),
-      tools: loaded.tools.filter((tool) => ["read_file", "list_files", "write_file"].includes(tool.name)),
+      tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
     };
     const grantable: Grantable | undefined = loaded && {
       workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
@@ -203,6 +207,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
     grantable: options.grantable,
+    standingGrant: (run, request) => {
+      const profile = run.counterpart && store.getCounterpart(run.counterpart.id);
+      if (request.tool !== "write_file" || !folder || !profile || !mayWrite(profile, folder)) return undefined;
+      // The run keeps the rules it started with; a permission must not outlive the owner forbidding saves meanwhile.
+      if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
+      return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
+    },
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, tools: options.tools,
     // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
@@ -350,6 +361,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!nativeSettings(profile, settings(), conversation)) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
+  const counterpartOf = (conversationId: string) => store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
+
+  /** New work is refused while the owner has the counterpart paused or it used up its day; its chats and settings stay usable. */
+  function requireStarted(conversationId: string): void {
+    const id = counterpartOf(conversationId);
+    const reason = store.blocked(id);
+    const name = store.getCounterpart(id)?.name;
+    if (reason === "paused") throw new RequestError(409, `${name} is paused. Resume it to send a message.`, "counterpart-paused");
+    if (reason === "daily-limit") throw new RequestError(409, `${name} reached its daily token limit. Raise the limit in its profile, or try again later.`, "daily-limit");
+  }
+
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
     if (request.method === "GET" && url.pathname === "/v1/identity") {
@@ -367,6 +389,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "owner.message":
         case "owner.speech": {
           requireRunnable(event.conversationId, event.type === "owner.message");
+          requireStarted(event.conversationId);
           const origin = { type: event.type === "owner.speech" ? "speech" : "message", presence: presence.kind } as const;
           const run = manager.submit({ conversationId: event.conversationId, text: event.text, origin });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
@@ -472,12 +495,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");
           }
-          if (id !== DEFAULT_COUNTERPART_ID) {
+          // Losing write access ends its standing permissions, so giving access back later starts by asking again.
+          if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
+          // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
+          const halted = store.held(id) !== undefined;
+          if (halted || id !== DEFAULT_COUNTERPART_ID) {
             const chats = new Set(store.listConversations(id).map((chat) => chat.id));
             for (const run of store.unfinishedRuns()) {
-              if (chats.has(run.conversationId) && (updated.status === "archived" || run.status === "running")) {
-                manager.stop(run);
-              }
+              if (chats.has(run.conversationId) && (halted || run.status === "running")) manager.stop(run);
             }
           }
           return respond(response, 200, updated);
@@ -487,6 +512,34 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "counterparts" && action === "usage" && method === "GET" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));
       return respond(response, 200, { days: USAGE_DAYS, ...store.usage(id, Date.now() - USAGE_DAYS * 86_400_000) });
+    }
+    if (collection === "counterparts" && action === "audit" && method === "GET" && id && idSchema.safeParse(id).success) {
+      found(store.getCounterpart(id));
+      const before = url.searchParams.get("before");
+      if (before !== null && !/^\d+$/.test(before)) throw new RequestError(400, "Invalid page.");
+      return respond(response, 200, store.audit(id, before === null ? Number.MAX_SAFE_INTEGER : validate(cursorSchema, Number(before)), AUDIT_PAGE));
+    }
+    if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
+    if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {
+      found(store.getCounterpart(id));
+      const now = options.scheduleClock.now();
+      const grants = () => folder ? store.grants.list(id, folder, now) : [];
+      if (method === "GET") return respond(response, 200, grants());
+      if (method === "POST") {
+        const input = await readJson(request, createGrantSchema);
+        activeCounterpart(id);
+        const profile = found(store.getCounterpart(id)); // read after the body, so access removed meanwhile counts
+        if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+        if (grants().length >= MAX_GRANTS) throw new RequestError(409, `A counterpart can have at most ${MAX_GRANTS} permissions like this.`);
+        store.grants.create(id, folder, input, now);
+        return respond(response, 201, grants());
+      }
+    }
+    if (collection === "grants" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
+      await readJson(request, revokeGrantSchema);
+      const now = options.scheduleClock.now();
+      const counterpartId = found(store.grants.revoke(id, now));
+      return respond(response, 200, folder ? store.grants.list(counterpartId, folder, now) : []);
     }
     if (collection === "counterparts" && action === "memory" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));
@@ -534,13 +587,53 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "commitments" && method === "GET") return respond(response, 200, store.schedule.commitments(id));
       if (action === "routines" && method === "GET") return respond(response, 200, store.schedule.list(id));
       if (action === "routines" && method === "POST") {
-        requireRunnable(id, false);
         const input = await readJson(request, createRoutineSchema);
+        requireRunnable(id, true);
+        if (input.saves) {
+          const profile = found(store.getCounterpart(counterpartOf(id)));
+          if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+        }
+        if ((input.draftOnly || input.saves) && settings().provider === "codex" && !store.getConversation(id)?.model
+          && store.getConversation(id)?.counterpartId === DEFAULT_COUNTERPART_ID) {
+          throw new RequestError(409, "Choose an API model for this chat before scheduling drafts.", "model-missing");
+        }
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
         if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
         return respond(response, 201, routine);
       }
+    }
+    if (collection === "app-routines" && !action) {
+      const drafts = store.watches.drafts;
+      if (id === undefined && method === "GET") return respond(response, 200, drafts.list());
+      if (id === undefined && method === "POST") {
+        const input = await readJson(request, createAppRoutineSchema);
+        requireRunnable(input.conversationId, true);
+        const block = draftBlock(store, input, settings());
+        if (block && block !== "paused") throw new RequestError(409, "Check this chat’s model, account access and read permissions.");
+        if (!options.grantable?.apps) throw new RequestError(409, "Connect the account in Settings first.");
+        const existing = drafts.all();
+        if (existing.length >= MAX_ROUTINES) throw new RequestError(409, "This computer has reached the app routine limit.");
+        if (existing.some((item) => item.conversationId === input.conversationId && item.app === input.app && item.account === input.account)) {
+          throw new RequestError(409, "This chat already has a routine for that account.");
+        }
+        drafts.create(input, options.scheduleClock.now());
+        void watches.check();
+        return respond(response, 201, drafts.list());
+      }
+      if (id && idSchema.safeParse(id).success && method === "PUT") {
+        const { enabled } = await readJson(request, routineEnabledSchema);
+        drafts.enable(found(drafts.get(id)), enabled, options.scheduleClock.now());
+        if (enabled) void watches.check();
+        return respond(response, 200, drafts.list());
+      }
+    }
+    if (collection === "routines" && id === undefined && method === "GET") {
+      return respond(response, 200, store.schedule.overview(options.scheduleClock.now()));
+    }
+    if (collection === "routines" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
+      const { enabled } = await readJson(request, routineEnabledSchema);
+      return respond(response, 200, found(store.schedule.setEnabled(id, enabled, options.scheduleClock.now())));
     }
     if (collection === "routines" && id && !action && method === "DELETE" && idSchema.safeParse(id).success) {
       if (!store.schedule.cancel(id)) throw new RequestError(404, "Not found.");
@@ -616,6 +709,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const composioKey = process.env.COMPOSIO_API_KEY || undefined;
   const watches = watchApps({
     store, settings, submit: (trigger) => manager.submit(trigger),
+    checkDrafts: (closed) => checkDrafts({
+      store, settings, catalog: options.grantable?.apps, now: () => options.scheduleClock.now(),
+      submit: (trigger, queued) => manager.submit(trigger, queued),
+      read: (slug, args, account) => runAppTool(options.grantable!.apps!.key, slug, args, { account }),
+    }, closed),
     runTool: options.runAppTool ?? (composioKey ? (slug, args) => runAppTool(composioKey, slug, args) : undefined),
     now: () => options.scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
   });
@@ -631,7 +729,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     manager.start();
     indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
-      (conversationId) => store.getCounterpart(store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID)?.status === "archived");
+      // Reminders and meeting prep cost little or nothing, so only a pause holds them.
+      ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)));
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();
