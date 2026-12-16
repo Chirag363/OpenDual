@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  appRoutinesSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -1152,3 +1152,59 @@ it("keeps an approved commitment and asks the owner to review its follow-up draf
   await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: followUp.data.approval.id, decision: "approve" }));
   await stream.until(finished(followUp.runId));
 });
+
+it("saves a weekly summary to one folder without asking, until the owner takes that back", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const write = (path: string) => call({ name: "write_file", input: { path, content: "Summary" } });
+  const provider = scriptedProvider([
+    write("reports/one.md"), say("Saved"), write("reports/two.md"), write("elsewhere.md"), write("reports/three.md"),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const id = randomUUID();
+  const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "custom", templateVersion: 1, name: "Dev", model: { kind: "configured", provider: "anthropic", modelId: "m" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const base = `/v1/conversations/${chat.id}`;
+  const weekly = { cron: "1 9 * * *", timeZone: "UTC", prompt: "Save a summary in reports.", saves: true };
+  // Without write access there is nothing to allow.
+  expect((await app.raw(`/v1/counterparts/${id}/grants`, "POST", { folder: "reports" })).status).toBe(409);
+  expect((await app.raw(`${base}/routines`, "POST", weekly)).status).toBe(409);
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, workspace: { root, access: "write" } });
+  expect((await app.raw(`/v1/counterparts/${id}/grants`, "POST", { folder: ".." })).status).toBe(400);
+  const [grant] = await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema, "POST", { folder: "reports" });
+  await app.json(`${base}/routines`, routineSchema, "POST", weekly);
+
+  const stream = app.stream(chat.id);
+  clock.advance(120_000);
+  const [run] = await app.json(`${base}/runs`, runsSchema);
+  await stream.until(finished(run!.id));
+  expect(provider.requests[0]?.tools.map(({ name }) => name)).toEqual(["read_file", "list_files", "write_file"]);
+  expect(provider.requests[0]?.system).toContain('["reports"]');
+  expect(readFileSync(join(root, "reports/one.md"), "utf8")).toBe("Summary");
+  expect(await app.json(`${base}/approvals`, approvalsSchema)).toEqual([]);
+  expect(stream.received.map(({ data }) => data.type === "harness.event" && data.event.type === "policy.decision" && data.event).filter(Boolean))
+    .toMatchObject([{ decision: "ask", result: "allowed", grant: grant!.id }]);
+
+  // In one request: the folder is covered, another place asks, and after the owner removes the permission the folder asks too.
+  const asked = await app.send(chat.id, "Save more.");
+  const pending = async (path: string) => {
+    const event = await stream.until(({ data }) => data.type === "approval.updated" && data.approval.status === "pending"
+      && (data.approval.input as { path: string }).path === path);
+    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
+    return event.data.approval.id;
+  };
+  const elsewhere = await pending("elsewhere.md");
+  expect(existsSync(join(root, "reports/two.md"))).toBe(true);
+  expect(await app.json(`/v1/grants/${grant!.id}`, standingGrantsSchema, "PUT", { revoked: true })).toEqual([]);
+  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: elsewhere, decision: "reject" }))).status).toBe(200);
+  await pending("reports/three.md");
+  // Taking write access away ends every permission for good.
+  await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema, "POST", { folder: "reports" });
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 2, workspace: { root, access: "read" } });
+  await stream.until(finished(asked.id));
+  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 3, workspace: { root, access: "write" } });
+  expect(await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema)).toEqual([]);
+  expect(existsSync(join(root, "reports/three.md"))).toBe(false);
+}, 20_000);

@@ -19,6 +19,9 @@ export function nativeSettings(profile: CounterpartProfile, settings: Settings, 
   };
 }
 
+/** The tools that work in the project folder. */
+export const FILE_TOOLS: readonly string[] = ["read_file", "list_files", "write_file"];
+
 export interface FileWorkspace {
   root: string;
   tools: readonly Tool[];
@@ -65,6 +68,10 @@ export function abilitiesOf({ workspace, web, servers = [], apps }: Grantable): 
     servers: servers.map(({ name, id, tools }) => ({ name, id, tools: tools.length, reads: reads(tools).length, tokens: tokensOf(tools) })),
   };
 }
+
+/** Whether a counterpart may save files in the project folder at all. The default Dual follows the owner's rules alone. */
+export const mayWrite = (profile: CounterpartProfile, root: string): boolean =>
+  profile.id === DEFAULT_COUNTERPART_ID || (profile.workspace?.root === root && profile.workspace.access === "write");
 
 export function counterpartScope(
   store: SqliteStore, conversationId: string, settings: Settings, currentSettings: () => Settings,

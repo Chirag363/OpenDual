@@ -3,7 +3,7 @@
 // crash. Storage, time, ids, memory and engine processes are adapters the host passes in, so this stays portable.
 import type { Approval, ApprovalDecision, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import type { HistoryRequest, RunResult } from "./loop.ts";
-import { handOffPolicy, type ApprovalRequest } from "./policy.ts";
+import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { Tool } from "./tools.ts";
 import type { EventSink, MessageParam, Provider } from "./types.ts";
@@ -73,8 +73,8 @@ export interface RunnerContext {
   onEvent: EventSink;
   /** Each message as the run adds it, saved straight away so a crash keeps every completed step. */
   onMessage(message: MessageParam): void;
-  /** Asks the owner. Resolves false when they reject, the approval expires, or the run stops. */
-  approve(request: ApprovalRequest): Promise<boolean>;
+  /** Asks the owner, unless a standing permission covers the call. Resolves false when they reject, the approval expires, or the run stops. */
+  approve(request: ApprovalRequest): Promise<Answer>;
   /** Queues background work in the same conversation. */
   handOff(text: string): Run | undefined;
 }
@@ -116,6 +116,11 @@ export interface OrchestratorOptions {
     tools?: readonly Tool[];
     workspace?: string;
   };
+  /**
+   * The id of the owner's standing permission that covers this call, recording its use. Read on every call, so one
+   * revoked during a run no longer counts. Never asked for commitments, or for work nobody asked for in the conversation.
+   */
+  standingGrant?: (run: Run, request: ApprovalRequest) => string | undefined;
   store: RunStore;
   clock: Clock;
   newId: () => string;
@@ -329,7 +334,10 @@ export class Orchestrator {
         run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
-        approve: (request) => this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace),
+        approve: async (request) => {
+          const grant = unasked || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
+          return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace);
+        },
         handOff: (task) => {
           if (controller.signal.aborted) return undefined;
           const request = this.store.listMessages(run.conversationId).find((stored) => stored.runId === run.id)?.message.content;

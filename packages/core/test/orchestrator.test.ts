@@ -94,6 +94,33 @@ it("asks before every change in handed-off work, even where the owner allows it"
   expect(save).toHaveBeenCalledOnce();
 });
 
+it("lets a standing permission answer for the owner, but never for work they did not ask for or for commitments", async () => {
+  const standingGrant = vi.fn(() => "grant-1");
+  const turns = () => [call({ name: "save", input: { text: "note" } }), say("Saved.")];
+  const { save, agent } = saving(...turns(), ...turns(), ...turns());
+  const app = setup({ agent }, { standingGrant });
+  const own = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Save a note." })!;
+  expect(await app.finished(own.id)).toMatchObject({ outcome: "done" });
+  expect(app.approvals.size).toBe(0);
+  expect(save).toHaveBeenCalledOnce();
+  for (const [index, origin] of ([{ type: "hand_off" }, { type: "connector", app: "gmail", event: "new_email" }] as const).entries()) {
+    const run = app.orchestrator.submit({ conversationId: "a", origin, text: "Save a note." })!;
+    await vi.waitFor(() => expect(app.approvals.size).toBe(index + 1));
+    app.orchestrator.stop(app.runs.get(run.id)!);
+    await app.finished(run.id);
+  }
+  expect(save).toHaveBeenCalledOnce();
+
+  const promise = defineTool({ name: "promise", description: "Promise", actionClass: "commitment", input: z.object({}), run: () => "promised" });
+  const promising = setup({ agent: agentRunner({
+    provider: () => scriptedProvider([call({ name: "promise", input: {} })]), memory: { history: async () => [] }, tools: [promise], followUpTools: [],
+  }) }, { standingGrant });
+  promising.orchestrator.submit({ conversationId: "a", origin: typed, text: "Promise it." });
+  await vi.waitFor(() => expect([...promising.approvals.values()]).toMatchObject([{ tool: "promise", status: "pending" }]));
+  expect(standingGrant).toHaveBeenCalledOnce();
+  await promising.orchestrator.close();
+});
+
 it("makes every change ask in the hand-off policy, keeps reads and denials as the owner set them", () => {
   const policy = handOffPolicy({
     ...DEFAULT_POLICY,

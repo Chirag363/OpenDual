@@ -2,7 +2,7 @@
 import type { Approval, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { vi } from "vitest";
 import type { RunResult } from "../src/loop.ts";
-import { Orchestrator, type Memory, type RunStore, type Runner, type Runners } from "../src/orchestrator.ts";
+import { Orchestrator, type Memory, type OrchestratorOptions, type RunStore, type Runner, type Runners } from "../src/orchestrator.ts";
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import type { StoredMessage } from "../src/store.ts";
 
@@ -37,7 +37,7 @@ function memoryStore() {
 }
 
 /** An orchestrator on in-memory adapters, a fake clock and counting ids. Runners not given throw if chosen. */
-export function setup(runners: Partial<Runners>, options: { settings?: Settings | (() => Settings); system?: () => string } = {}) {
+export function setup(runners: Partial<Runners>, options: { settings?: Settings | (() => Settings); system?: () => string; standingGrant?: OrchestratorOptions["standingGrant"] } = {}) {
   const adapters = memoryStore();
   const { store, runs } = adapters;
   const published: StreamEvent[] = [];
@@ -65,6 +65,7 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings 
     meetingPrep: (conversationId) => preps.get(conversationId),
   };
   const orchestrator = new Orchestrator({
+    standingGrant: options.standingGrant,
     store, clock, newId: () => `id${++ids}`, memory, settings: () => typeof options.settings === "function" ? options.settings() : options.settings ?? settings,
     runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
     publish: (event) => published.push(event),

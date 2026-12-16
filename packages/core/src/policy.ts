@@ -10,8 +10,11 @@ export interface ApprovalRequest {
   signal: AbortSignal;
 }
 
+/** The owner's answer, or the standing permission that already answers for them. */
+export type Answer = boolean | { grant: string };
+
 /** Asks the owner. Resolves true to approve, false to reject. The harness enforces the timeout. */
-export type Approver = (request: ApprovalRequest) => Promise<boolean>;
+export type Approver = (request: ApprovalRequest) => Promise<Answer>;
 
 export interface Policy {
   classes: Record<ActionClass, Decision>;
@@ -48,7 +51,7 @@ export async function gate(
   approver: Approver | undefined,
   request: Omit<ApprovalRequest, "signal">,
   signal: AbortSignal,
-): Promise<{ decision: Decision; result: GateResult }> {
+): Promise<{ decision: Decision; result: GateResult; grant?: string }> {
   const decision = decide(policy, request.tool, request.actionClass, request.alwaysAsk);
   if (decision === "allow") return { decision, result: "allowed" };
   // No approver means nobody can say yes, so an ask cannot pass.
@@ -60,5 +63,6 @@ export async function gate(
   const asked = Promise.resolve().then(() => approver({ ...request, signal: both })).catch(() => false);
   const answer = await Promise.race([asked, whenAborted(both).then(() => "ended" as const)]);
   if (answer === "ended" || both.aborted) return { decision, result: signal.aborted ? "stopped" : "expired" };
+  if (typeof answer === "object") return { decision, result: "allowed", grant: answer.grant };
   return { decision, result: answer ? "approved" : "rejected" };
 }

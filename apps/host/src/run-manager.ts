@@ -2,7 +2,7 @@
 // memory, the Codex process) and the wiring that joins them. Every orchestration decision lives in the orchestrator.
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { Orchestrator, type Memory } from "@opendual/core/orchestrator";
+import { Orchestrator, type Memory, type OrchestratorOptions } from "@opendual/core/orchestrator";
 import { agentRunner } from "@opendual/core/runners/agent";
 import { codexRunner } from "@opendual/core/runners/codex";
 import { realtimeRunner } from "@opendual/core/runners/realtime";
@@ -12,7 +12,7 @@ import type { Provider } from "@opendual/core/types";
 import type { Settings, StreamEvent } from "@opendual/protocol";
 import { startCodex, type CodexCommand } from "./codex.ts";
 import { draftBlock } from "./app-routines.ts";
-import { counterpartScope, type Grantable } from "./counterpart-run.ts";
+import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
 import { REPLY_STYLE } from "./demo.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
@@ -23,6 +23,8 @@ export { INTERRUPTED_NOTE } from "@opendual/core/orchestrator";
 interface RunManagerOptions {
   /** What scoped counterparts can be granted. */
   grantable?: Grantable;
+  /** The owner's standing permission for a call, with its use recorded. */
+  standingGrant?: OrchestratorOptions["standingGrant"];
   store: SqliteStore;
   settings: () => Settings;
   provider: (settings: Settings) => Provider;
@@ -57,22 +59,29 @@ export function runManager(options: RunManagerOptions): Orchestrator {
           throw new Error("This app routine is no longer available.");
         }
       }
-      const scheduledDraft = run.origin.type === "schedule" && run.origin.kind === "cron" && (scope.tools || run.origin.draftOnly);
+      const scheduledDraft = run.origin.type === "schedule" && run.origin.kind === "cron" && (scope.tools || run.origin.draftOnly || run.origin.saves);
       const appDraft = run.origin.type === "connector" && run.origin.routineId;
       if (run.lane === "normal" && (scheduledDraft || appDraft)) {
         if (scope.settings.provider === "codex") throw new Error("Scheduled drafts require an API model.");
-        if (!scope.tools) return { ...scope, tools: [], system: options.system() + "\nPrepare a draft in chat without taking any action." };
-        const system = scope.system ?? options.system();
-        return {
-          ...scope, tools: [],
-          system: (options.ownerContext?.(system) ?? system) + "\nThis is a scheduled draft. Prepare the result in chat without taking any action.",
-        };
+        const system = scope.system ? options.ownerContext?.(scope.system) ?? scope.system : options.system();
+        const root = options.grantable?.workspace?.root;
+        if (run.origin.type === "schedule" && run.origin.saves && root) {
+          const folders = store.grants.list(scope.id, root, clock.now()).map(({ folder }) => folder);
+          return {
+            ...scope, tools: (scope.tools ?? options.tools).filter((tool) => FILE_TOOLS.includes(tool.name)),
+            system: system + "\nThis is a scheduled task. Do it with the project files, and say in chat what you saved and where. "
+              + (folders.length ? `You can save in these folders without asking: ${JSON.stringify(folders)}. Saving anywhere else asks the owner, who may be away.`
+                : "Saving a file asks the owner, who may be away."),
+          };
+        }
+        return { ...scope, tools: [], system: system + "\nThis is a scheduled draft. Prepare the result in chat without taking any action." };
       }
       if (scope.tools && (run.origin.type !== "message" || run.lane !== "normal")) {
         throw new Error("Scoped profiles support typed requests only.");
       }
       return scope.system && options.ownerContext ? { ...scope, system: options.ownerContext(scope.system) } : scope;
     },
+    standingGrant: options.standingGrant,
     store, clock, newId: randomUUID, memory, settings: options.settings, publish: options.publish,
     runners: {
       agent: agentRunner({

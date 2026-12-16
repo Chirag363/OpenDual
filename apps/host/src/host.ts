@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { realpathSync, writeFileSync } from "node:fs";
-import { abilitiesOf, nativeSettings, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,7 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
+  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, updateConversationSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -31,6 +31,7 @@ import { runManager } from "./run-manager.ts";
 import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
+import { MAX_GRANTS } from "./grants.ts";
 import { checkDrafts, draftBlock } from "./app-routines.ts";
 import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
@@ -172,7 +173,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const codex = { ...options.codex, workspace: options.codex?.workspace ?? loaded?.workspace };
     const workspace = loaded && {
       root: realpathSync(loaded.workspace),
-      tools: loaded.tools.filter((tool) => ["read_file", "list_files", "write_file"].includes(tool.name)),
+      tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
     };
     const grantable: Grantable | undefined = loaded && {
       workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
@@ -204,6 +205,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
     grantable: options.grantable,
+    standingGrant: (run, request) => {
+      const profile = run.counterpart && store.getCounterpart(run.counterpart.id);
+      if (request.tool !== "write_file" || !folder || !profile || !mayWrite(profile, folder)) return undefined;
+      return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
+    },
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, tools: options.tools,
     // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
@@ -473,6 +479,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");
           }
+          // Losing write access ends its standing permissions, so giving access back later starts by asking again.
+          if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
           if (id !== DEFAULT_COUNTERPART_ID) {
             const chats = new Set(store.listConversations(id).map((chat) => chat.id));
             for (const run of store.unfinishedRuns()) {
@@ -488,6 +496,26 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "counterparts" && action === "usage" && method === "GET" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));
       return respond(response, 200, { days: USAGE_DAYS, ...store.usage(id, Date.now() - USAGE_DAYS * 86_400_000) });
+    }
+    if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {
+      const profile = found(store.getCounterpart(id));
+      const now = options.scheduleClock.now();
+      const grants = () => folder ? store.grants.list(id, folder, now) : [];
+      if (method === "GET") return respond(response, 200, grants());
+      if (method === "POST") {
+        const input = await readJson(request, createGrantSchema);
+        activeCounterpart(id);
+        if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+        if (grants().length >= MAX_GRANTS) throw new RequestError(409, `A counterpart can have at most ${MAX_GRANTS} permissions like this.`);
+        store.grants.create(id, folder, input, now);
+        return respond(response, 201, grants());
+      }
+    }
+    if (collection === "grants" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
+      await readJson(request, revokeGrantSchema);
+      const now = options.scheduleClock.now();
+      const counterpartId = found(store.grants.revoke(id, now));
+      return respond(response, 200, folder ? store.grants.list(counterpartId, folder, now) : []);
     }
     if (collection === "counterparts" && action === "memory" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));
@@ -537,7 +565,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "routines" && method === "POST") {
         const input = await readJson(request, createRoutineSchema);
         requireRunnable(id, true);
-        if (input.draftOnly && settings().provider === "codex" && !store.getConversation(id)?.model
+        if (input.saves) {
+          const profile = found(store.getCounterpart(store.getConversation(id)?.counterpartId ?? DEFAULT_COUNTERPART_ID));
+          if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
+        }
+        if ((input.draftOnly || input.saves) && settings().provider === "codex" && !store.getConversation(id)?.model
           && store.getConversation(id)?.counterpartId === DEFAULT_COUNTERPART_ID) {
           throw new RequestError(409, "Choose an API model for this chat before scheduling drafts.", "model-missing");
         }

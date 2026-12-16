@@ -223,6 +223,7 @@ export function startScheduler(
         const origin = {
           type: "schedule", kind: routine.kind, routineId: routine.id,
           ...(routine.kind === "cron" && routine.draftOnly && { draftOnly: true as const }),
+          ...(routine.kind === "cron" && routine.saves && { saves: true as const }),
           ...(routine.kind === "follow_up" && { commitmentId: routine.commitmentId }),
           ...(routine.kind === "meeting" && { meeting: routine.meeting }),
         } as const;

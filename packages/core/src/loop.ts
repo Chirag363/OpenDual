@@ -238,7 +238,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const gated = await gate(policy, options.approver, {
         tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: true } : {}),
       }, signal);
-      emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass, decision: gated.decision, result: gated.result });
+      emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass, decision: gated.decision, result: gated.result,
+        ...(gated.grant && { grant: gated.grant }) });
       if (gated.result === "stopped" || signal.aborted || guards.deadline()) {
         notRun(call, index, "the run was stopped", started);
         continue;
