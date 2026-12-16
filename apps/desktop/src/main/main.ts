@@ -89,6 +89,7 @@ async function start() {
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
     [channels.list]: service.list, [channels.create]: service.create,
+    [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
     [channels.conversation]: service.conversation, [channels.send]: service.send,
     [channels.stop]: service.stop, [channels.decide]: service.decide,
     [channels.workspace]: service.workspace, [channels.setWorkspaceAccess]: service.setWorkspaceAccess,

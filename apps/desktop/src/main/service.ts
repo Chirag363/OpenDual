@@ -1,5 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
@@ -52,6 +53,17 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async list(counterpartId?: unknown) {
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
       return (await supervisor.client()).request(`/v1/conversations${query}`, conversationsSchema);
+    },
+    async routines() {
+      return (await supervisor.client()).request("/v1/routines", routineOverviewSchema);
+    },
+    async schedule(id: unknown, input: unknown) {
+      return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}/routines`, routineSchema,
+        { ...createRoutineSchema.parse(input), draftOnly: true });
+    },
+    async enableRoutine(id: unknown, enabled: unknown) {
+      return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema,
+        routineEnabledSchema.parse({ enabled }), "PUT");
     },
     async inbox() {
       return (await supervisor.client()).request("/v1/inbox", inboxSchema);

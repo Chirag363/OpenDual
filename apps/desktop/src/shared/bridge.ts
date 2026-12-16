@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, CreateRoutine, OwnerRoutine, RoutineOverview, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -67,6 +67,9 @@ export interface FeedStatus { conversationId: string; state: FeedState }
 export interface DesktopApi {
   list(counterpartId?: string): Promise<Conversation[]>;
   inbox(): Promise<Inbox>;
+  routines(): Promise<RoutineOverview>;
+  schedule(id: string, input: CreateRoutine): Promise<OwnerRoutine>;
+  enableRoutine(id: string, enabled: boolean): Promise<OwnerRoutine>;
   create(title: string, counterpartId?: string): Promise<Conversation>;
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
@@ -136,6 +139,9 @@ export const channels = {
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
   inbox: "opendual:inbox",
+  routines: "opendual:routines",
+  schedule: "opendual:schedule",
+  enableRoutine: "opendual:enable-routine",
   createCounterpart: "opendual:create-counterpart",
   updateCounterpart: "opendual:update-counterpart",
   abilities: "opendual:abilities",

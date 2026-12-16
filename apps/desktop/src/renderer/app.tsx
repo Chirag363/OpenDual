@@ -11,6 +11,7 @@ import { MessageMarkdown } from "./message-markdown.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
@@ -49,6 +50,8 @@ export function App({ api }: { api: DesktopApi }) {
   const [thread, setThread] = useState(() => emptyThread(null));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
+  const [routines, setRoutines] = useState<"list" | "suggest">();
+  const [suggestFor, setSuggestFor] = useState<string>();
   const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
@@ -317,7 +320,7 @@ export function App({ api }: { api: DesktopApi }) {
   const needsModel = !isDefault && !archived && !chat?.model && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
-      <Rail profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      <Rail routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 
@@ -406,6 +409,10 @@ export function App({ api }: { api: DesktopApi }) {
               <option value="workspace-write">Allow workspace edits</option>
             </select>
           </div>}
+          {suggestFor === who && me && !archived && <div className="state-notice">
+            <button className="link-button" onClick={() => { setSuggestFor(undefined); setRoutines("suggest"); }}>Set up a suggested routine for {me.name}</button>
+            <button className="quiet-button" onClick={() => setSuggestFor(undefined)}>Dismiss</button>
+          </div>}
           {archived && me ? <div className="archived-bar" role="status">
             <span><strong>{name} is archived.</strong> Its chats are read-only, and its routines are paused.</span>
             <button type="button" className="button button-green" onClick={() => void restore(me)}><RotateCcw aria-hidden="true" />Restore</button>
@@ -445,10 +452,13 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setPickingModel(false)} savedProfile={changed} reload={reload} openSettings={() => { setPickingModel(false); setSettingsOpen("model"); }}
         savedChat={(saved) => setConversations((items) => items.map((item) => item.id === saved.id ? saved : item))} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
+      {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
+        dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
       {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
         setCreating(false);
         retry((count) => count + 1); // picks up the new profile
         const id = conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;
+        setSuggestFor(id);
         setConversations([conversation]);
         setWho(id);
         setDrafts((items) => ({ ...items, [conversation.id]: firstTask }));
