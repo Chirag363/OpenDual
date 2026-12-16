@@ -164,6 +164,8 @@ async function runCodex(options: CodexRunnerOptions, context: RunnerContext): Pr
     if (!data || !threadId || data.threadId !== threadId) return;
     const updateId = data.turnId ?? data.turn?.id;
     if (turnId && updateId && updateId !== turnId) return;
+    // A resumed thread can report an earlier turn's usage before this turn has an id.
+    if (!turnId && method === "thread/tokenUsage/updated") return;
     turnId ??= updateId;
     if (method === "item/agentMessage/delta" && data.itemId && typeof data.delta === "string") {
       append(data.itemId, data.delta);
