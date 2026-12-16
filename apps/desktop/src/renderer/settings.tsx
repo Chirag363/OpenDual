@@ -8,6 +8,7 @@ import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
+import { builtInTools } from "../shared/tool-list.ts";
 import { PhoneSection } from "./phone.tsx";
 import { SpendingSection } from "./spending.tsx";
 import { StatusSection } from "./status.tsx";
@@ -269,7 +270,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     }
   }
 
-  const tools = [...new Set(["current_time", "write_note", ...Object.keys(settings?.policy.tools ?? {})])];
+  const tools = [...new Set([...Object.keys(builtInTools), ...Object.keys(settings?.policy.tools ?? {})])];
   return (
     <dialog ref={dialog} className="settings" aria-labelledby="settings-title" onCancel={dismiss}>
       <header className="settings-heading"><h2 id="settings-title">Settings</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={dismiss}><X aria-hidden="true" /></button></header>
@@ -438,8 +439,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>
             <fieldset disabled={busy}>
               <legend>Per tool</legend>
-              <p className="settings-note">A choice here wins over the rule for the tool's kind.</p>
-              {tools.map((tool) => <label key={tool} className="policy-row">{words(tool)}
+              <p className="settings-note">Everything OpenDual can do on this computer. A choice here wins over the rules above.
+                {settings.provider === "codex" && " Codex brings its own tools and does not use these."}</p>
+              {tools.map((tool) => { const known = Object.hasOwn(builtInTools, tool) ? builtInTools[tool] : undefined; return <label key={tool} className="policy-row">
+                <span className="policy-tool">{known?.label ?? words(tool)}{known && <small>{known.detail}</small>}</span>
                 <select value={Object.hasOwn(settings.policy.tools ?? {}, tool) ? settings.policy.tools?.[tool] : ""}
                   onChange={(event) => {
                     const value = event.target.value as Decision | "";
@@ -448,9 +451,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                     else delete overrides[tool];
                     setSettings({ ...settings, policy: { ...settings.policy, tools: overrides } });
                   }}>
-                  <option value="">Follow its kind</option>{decisions.map((value) => <option key={value} value={value}>{words(value)}</option>)}
+                  <option value="">{known?.alwaysAsks ? "Always asks" : "Follow the rules"}</option>
+                  {decisions.filter((value) => !known?.alwaysAsks || value === "deny" || value === settings.policy.tools?.[tool])
+                    .map((value) => <option key={value} value={value}>{words(value)}</option>)}
                 </select>
-              </label>)}
+              </label>; })}
             </fieldset></>}
           </form>
         ) : !feedback && <p className="key-state">Loading settings…</p>)}
