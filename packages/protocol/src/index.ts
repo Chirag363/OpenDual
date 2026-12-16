@@ -53,7 +53,7 @@ export const meetingSchema = z.strictObject({
 });
 export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "previous-active"]).optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),

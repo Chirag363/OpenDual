@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { defineTool, toolSpec, type Tool } from "@opendual/core/tools";
-import { commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
 import { CronExpressionParser } from "cron-parser";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -13,6 +13,8 @@ const HOUR_MS = 3_600_000;
 const PAUSED_RECHECK_MS = 5 * 60_000;
 /** Per conversation. Reminders come from the model, so they get a tighter cap than owner routines. */
 export const MAX_ROUTINES = 100;
+export const COUNTERPART_DAILY_LIMIT = 24;
+export const HOST_DAILY_LIMIT = 100;
 export const MAX_PENDING_REMINDERS = 20;
 /** Meeting prep runs this long before the meeting starts, so the notes reflect what memory holds by then. */
 export const MEETING_PREP_LEAD_MS = 15 * 60 * 1_000;
@@ -75,6 +77,19 @@ export class ScheduleStore {
   list(conversationId: string): OwnerRoutine[] {
     return this.db.prepare("SELECT body FROM routines WHERE conversation_id = ? ORDER BY due_at, rowid")
       .all(conversationId).map((row) => JSON.parse(String(row.body)) as OwnerRoutine);
+  }
+
+  /** Persisted run creation times include queued drafts and survive a host restart. */
+  limit(conversationId: string | null, now = Date.now()): "host-limit" | "counterpart-limit" | undefined {
+    const row = this.db.prepare(`
+      SELECT count(*) AS total, sum(c.counterpart_id = coalesce((SELECT counterpart_id FROM conversations WHERE id = ?), ?)) AS personal
+      FROM runs r JOIN conversations c ON c.id = r.conversation_id
+      WHERE json_extract(r.body, '$.createdAt') > ?
+        AND (json_extract(r.body, '$.origin.kind') = 'cron' OR json_extract(r.body, '$.origin.type') = 'connector')
+    `).get(conversationId, DEFAULT_COUNTERPART_ID, now - DAY_MS)!;
+    if (Number(row.total) >= HOST_DAILY_LIMIT) return "host-limit";
+    if (Number(row.personal) >= COUNTERPART_DAILY_LIMIT) return "counterpart-limit";
+    return undefined;
   }
 
   overview(now: number): RoutineOverview {
@@ -197,6 +212,13 @@ export function startScheduler(
         if (routine.kind === "cron" && store.stillRunning(routine)) {
           store.skip(routine, now);
           continue;
+        }
+        if (routine.kind === "cron") {
+          const limit = store.limit(routine.conversationId);
+          if (limit) {
+            store.skip(routine, now, limit);
+            continue;
+          }
         }
         const origin = {
           type: "schedule", kind: routine.kind, routineId: routine.id,

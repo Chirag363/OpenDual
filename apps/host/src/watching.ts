@@ -155,6 +155,7 @@ export function watchApps(options: WatchOptions) {
     const last = state.lastRun === undefined ? undefined : store.getRun(state.lastRun);
     const runs = (state.runs ?? []).filter((time) => time > at - DAY_MS);
     if ((last && last.status !== "finished") || runs.length >= EMAIL_RUNS_PER_DAY) return;
+    if (store.schedule.limit(null)) return;
     const after = Math.floor(Math.max(state.since, at - 2 * DAY_MS) / 1000);
     const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
       query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,

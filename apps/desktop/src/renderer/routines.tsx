@@ -31,6 +31,13 @@ export function weekOf(items: RoutineOverview, today: Date) {
   });
 }
 
+export const skipped = {
+  archived: "Skipped while archived",
+  "previous-active": "Skipped because the previous request was still in progress",
+  "counterpart-limit": "This counterpart reached its daily limit",
+  "host-limit": "This computer reached its daily limit",
+};
+
 export function RoutineRow({ item, name, archived, busy, toggle, open }: {
   item: Entry; name: string; archived: boolean; busy: boolean; toggle: () => void; open: () => void;
 }) {
@@ -43,7 +50,7 @@ export function RoutineRow({ item, name, archived, busy, toggle, open }: {
       <button type="button" className="link-button" onClick={open}>{name} · {conversation.title}</button>
       <p>{routine.prompt}</p>
       <small>{status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {drafts ? "Drafts only" : "Tools allowed"}</small>
-      {routine.skipReason && <small>{routine.skipReason === "archived" ? "Skipped while archived" : "Skipped because the previous request was still in progress"}</small>}
+      {routine.skipReason && <small>{skipped[routine.skipReason]}</small>}
     </div>
     <input className="switch" type="checkbox" role="switch" aria-label={`Enable ${routine.prompt}`} checked={enabled && !archived}
       disabled={busy || archived} onChange={toggle} />
@@ -174,6 +181,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
         <button className="quiet-button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
         <button className="button button-green" onClick={() => setCreating(true)}>New routine</button>
       </div>
+      <p className="routine-note">Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.</p>
       {(saveError || error) && <p className="inline-error" role="alert">{saveError || error}</p>}
       {!items && !error && <p className="routine-note" role="status">Loading routines…</p>}
       {items && !rows.length && <p className="routine-note">No routines yet. Try a daily briefing or a weekly summary.</p>}

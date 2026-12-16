@@ -30,6 +30,22 @@ const settings: Settings = { provider: "anthropic", model: "test", effort: "low"
 const details = { what: "Send the report", to: "Finance", by: "2026-12-10T09:00:00Z" };
 const context = { signal: new AbortController().signal, runId: "run-1" };
 
+it("shares the rolling draft budget across chats and excludes manual requests", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  const second = randomUUID();
+  store.createConversation({ id: second, title: "Second", createdAt: 0 });
+  const run: Run = { id: randomUUID(), status: "queued", lane: "normal", origin: { type: "message" },
+    conversationId, createdAt: 100, startedAt: null, finishedAt: null, error: null, outcome: null };
+  store.saveRun(run);
+  for (let n = 1; n <= 100; n++) {
+    store.saveRun({ ...run, id: randomUUID(), origin: { type: "schedule", kind: "cron" } });
+    if (n === 23) expect(store.schedule.limit(second, 200)).toBeUndefined();
+    if (n === 24) expect(store.schedule.limit(second, 200)).toBe("counterpart-limit");
+  }
+  expect(store.schedule.limit(null, 200)).toBe("host-limit");
+  expect(store.schedule.limit(second, 86_400_100)).toBeUndefined();
+});
+
 it("keeps the same local briefing hour across daylight saving changes", async () => {
   const { store, conversationId } = await storeWithConversation();
   const now = Date.parse("2026-03-07T10:00:00Z");
