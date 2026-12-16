@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  appRoutinesSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, auditSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -1207,6 +1207,22 @@ it("saves a weekly summary to one folder without asking, until the owner takes t
   await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 3, workspace: { root, access: "write" } });
   expect(await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema)).toEqual([]);
   expect(existsSync(join(root, "reports/three.md"))).toBe(false);
+
+  // The record names each file, what allowed it and how it ended, and never what was in it.
+  const audit = await app.json(`/v1/counterparts/${id}/audit`, auditSchema);
+  expect(audit.map(({ input, origin, result, grant: folder, outcome }) => [input.path, origin, result, folder, outcome])).toEqual([
+    ["reports/three.md", "message", "stopped", undefined, undefined],
+    ["elsewhere.md", "message", "rejected", undefined, undefined],
+    ["reports/two.md", "message", "allowed", "reports", "done"],
+    ["reports/one.md", "schedule", "allowed", "reports", "done"],
+  ]);
+  expect(JSON.stringify(audit)).not.toContain("Summary");
+  expect(await app.json(`/v1/counterparts/${id}/audit?before=${audit[2]!.seq}`, auditSchema)).toEqual([audit[3]]);
+  expect((await app.raw(`/v1/counterparts/${id}/audit?before=x`)).status).toBe(400);
+  expect(await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/audit`, auditSchema)).toEqual([]);
+  const spending = await app.json("/v1/spending", spendingSchema);
+  expect(spending.days).toHaveLength(30);
+  expect(spending.rows).toEqual([{ day: spending.days.at(-1), counterpartId: id, provider: "anthropic", model: "m", inputTokens: 0, outputTokens: 50 }]);
 }, 20_000);
 
 it("pausing stops work in progress and queued work, holds routines, and resuming starts fresh", async () => {

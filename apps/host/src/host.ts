@@ -71,6 +71,8 @@ const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
+/** How many actions one page of the audit list holds. */
+const AUDIT_PAGE = 50;
 
 class RequestError extends Error {
   readonly status: number;
@@ -509,6 +511,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       found(store.getCounterpart(id));
       return respond(response, 200, { days: USAGE_DAYS, ...store.usage(id, Date.now() - USAGE_DAYS * 86_400_000) });
     }
+    if (collection === "counterparts" && action === "audit" && method === "GET" && id && idSchema.safeParse(id).success) {
+      found(store.getCounterpart(id));
+      const before = url.searchParams.get("before");
+      if (before !== null && !/^\d+$/.test(before)) throw new RequestError(400, "Invalid page.");
+      return respond(response, 200, store.audit(id, before === null ? Number.MAX_SAFE_INTEGER : validate(cursorSchema, Number(before)), AUDIT_PAGE));
+    }
+    if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
     if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {
       const profile = found(store.getCounterpart(id));
       const now = options.scheduleClock.now();

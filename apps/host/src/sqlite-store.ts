@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
-import type { Approval, Conversation, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
 import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
@@ -173,6 +173,63 @@ export class SqliteStore implements Store {
       FROM events JOIN mine ON mine.id = events.run_id WHERE json_extract(events.body, '$.data.event.type') = 'model.response'
     `).get(counterpartId, since)!;
     return { messages: Number(row.messages), inputTokens: Number(row.input), outputTokens: Number(row.output) };
+  }
+
+  /** What a counterpart did beyond reading, newest first, with who or what allowed it. */
+  // ponytail: reads the counterpart's whole log; asked for only when the list opens. Index decisions if it gets slow.
+  audit(counterpartId: string, before: number, limit: number): AuditEntry[] {
+    const rows = this.db.prepare(`
+      SELECT events.seq, events.run_id AS run, events.body, json_extract(runs.body, '$.origin.type') AS origin, conversations.body AS chat
+      FROM conversations JOIN events ON events.conversation_id = conversations.id JOIN runs ON runs.id = events.run_id
+      WHERE conversations.counterpart_id = ? AND events.seq < ?
+        AND json_extract(events.body, '$.data.event.type') = 'policy.decision' AND json_extract(events.body, '$.data.event.actionClass') != 'read'
+      ORDER BY events.seq DESC LIMIT ?
+    `).all(counterpartId, before, limit);
+    // A model can reuse a call id in a later step, so the call is the last one before the decision and the result the first after.
+    const near = (compare: "<" | ">", order: "ASC" | "DESC") => this.db.prepare(`
+      SELECT body FROM events WHERE run_id = ? AND seq ${compare} ? AND json_extract(body, '$.data.event.callId') = ?
+        AND json_extract(body, '$.data.event.type') = ? ORDER BY seq ${order} LIMIT 1
+    `);
+    const call = near("<", "DESC");
+    const result = near(">", "ASC");
+    const eventOf = (row: Row | undefined) => row && (decode<{ data: { event: Record<string, unknown> } }>(row)).data.event;
+    return rows.map((row) => {
+      const decision = eventOf(row)!;
+      const at = [row.run!, row.seq!, String(decision.callId)] as const;
+      const input = (eventOf(call.get(...at, "tool.call"))?.input ?? {}) as Record<string, unknown>;
+      const allowed = decision.result === "allowed" || decision.result === "approved";
+      const ended = allowed ? eventOf(result.get(...at, "tool.result")) : undefined;
+      const grant = typeof decision.grant === "string" ? this.grants.folderOf(decision.grant) : undefined;
+      const chat = JSON.parse(String(row.chat)) as Conversation;
+      return {
+        seq: Number(row.seq), at: Number(decision.at), conversationId: chat.id, title: chat.title, tool: String(decision.tool),
+        input: Object.fromEntries(["path", "account", "action"].flatMap((key) => typeof input[key] === "string" ? [[key, input[key].slice(0, 300)]] : [])),
+        origin: String(row.origin ?? "message"), result: String(decision.result),
+        ...(grant !== undefined && { grant }), ...(ended && { outcome: ended.isError ? "failed" as const : "done" as const }),
+      };
+    });
+  }
+
+  /** Tokens used on each of the last `days` days, by counterpart and model. */
+  // ponytail: reads every event's JSON since then; asked for only when Spending opens. Keep daily totals if it gets slow.
+  spending(days: number, now: number): Spending {
+    const list = Array.from({ length: days }, (_, index) => {
+      const date = new Date(now);
+      date.setDate(date.getDate() - (days - 1 - index));
+      return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+    });
+    const rows = this.db.prepare(`
+      SELECT date(json_extract(events.body, '$.at') / 1000, 'unixepoch', 'localtime') AS day, conversations.counterpart_id AS counterpart,
+        COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
+        SUM(json_extract(events.body, '$.data.event.inputTokens')) AS input, SUM(json_extract(events.body, '$.data.event.outputTokens')) AS output
+      FROM events JOIN runs ON runs.id = events.run_id JOIN conversations ON conversations.id = events.conversation_id
+      WHERE json_extract(events.body, '$.data.event.type') = 'model.response'
+      GROUP BY 1, 2, 3, 4 HAVING day >= ? ORDER BY 1, 2, 3, 4
+    `).all(list[0]!);
+    return { days: list, rows: rows.map((row) => ({
+      day: String(row.day), counterpartId: String(row.counterpart), provider: String(row.provider), model: String(row.model),
+      inputTokens: Number(row.input), outputTokens: Number(row.output),
+    })) };
   }
 
   unfinishedRuns(): Run[] {

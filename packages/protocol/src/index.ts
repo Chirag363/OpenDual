@@ -2,6 +2,7 @@ import { appGrantSchema, activitySchema, configuredModelSchema } from "./counter
 import { z } from "zod";
 export * from "./counterparts.ts";
 export * from "./grants.ts";
+export * from "./records.ts";
 
 export const idSchema = z.uuid();
 const timestamp = z.int().nonnegative();
