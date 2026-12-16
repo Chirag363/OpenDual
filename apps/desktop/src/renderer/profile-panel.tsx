@@ -138,7 +138,8 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <label className="switch-row">Pause {profile.name}<input type="checkbox" role="switch" className="switch" checked={profile.paused ?? false} disabled={granting}
             onChange={(event) => void save({ paused: event.target.checked }, "Could not change this.")} /></label>
-          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts, and repeating routines skip until you resume." : "Pausing stops what it is doing now, cancels waiting messages and holds its routines."}</p>
+          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts, and repeating routines skip until you resume." : "Pausing stops what it is doing now, cancels waiting messages and holds its routines."}
+            {!scoped && " New email is not checked while paused, and email older than two days is not picked up later."}</p>
           <DailyLimit key={profile.dailyTokens ?? "none"} value={profile.dailyTokens ?? null} disabled={granting} stops={working && scoped}
             save={(dailyTokens) => void save({ dailyTokens }, "Could not save the limit.")} />
         </section>}
@@ -158,6 +159,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
             disabled={granting || profile.status === "archived"} others={profiles.filter((item) => item.id !== id)} paused={paused} openApps={openApps} />
         </> : <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>}
+        {!scoped && settings?.provider === "codex" && <p className="panel-note">Codex works in its own sandbox and never asks, so the folders below only count when you use another model.</p>}
         {folder && profile.status === "active" && <AlwaysAllowed api={api} id={profile.id} name={profile.name} paused={paused} working={working}
           writes={!scoped || grantsOf(profile, folder).access === "write"} />}
       </div>}

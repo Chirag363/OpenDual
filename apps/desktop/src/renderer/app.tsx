@@ -374,7 +374,7 @@ export function App({ api }: { api: DesktopApi }) {
                   {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
-                    allow={async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
+                    allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
                   {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}

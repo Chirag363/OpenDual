@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FolderCheck } from "lucide-react";
 import { grantFolderSchema, type StandingGrant } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
@@ -34,10 +34,12 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
   const [perDay, setPerDay] = useState("10");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const changes = useRef(0);
   useEffect(() => {
     if (paused) return;
     let current = true;
-    void api.standingGrants(id).then((items) => { if (current) setGrants(items); })
+    const before = changes.current; // a change made while this loads has the newer list
+    void api.standingGrants(id).then((items) => { if (current && before === changes.current) setGrants(items); })
       .catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load what is always allowed.")); });
     return () => { current = false; };
   }, [api, id, paused, working, writes]);
@@ -45,6 +47,7 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
   async function change(action: () => Promise<StandingGrant[]>, failure: string) {
     setBusy(true);
     setProblem("");
+    changes.current++;
     try {
       setGrants(await action());
       return true;
@@ -66,7 +69,7 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
 
   return <section className="abilities" aria-labelledby="always-allowed">
     <h3 id="always-allowed">Always allowed</h3>
-    <p className="panel-note">Folders {name} can save files in without asking, when you or your routine asked for the work. Promises, sending, and work an app event started still ask every time.</p>
+    <p className="panel-note">Folders {name} can save files in without asking, when you or your routine asked for the work. Promises, sending, and work an app event started still ask every time. Any kind of file counts, scripts included, so choose a folder that only holds results.</p>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     {!grants && !problem && <p className="panel-note" role="status">Loading…</p>}
     {grants?.length === 0 && <p className="panel-note">No folders yet.</p>}

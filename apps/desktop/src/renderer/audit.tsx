@@ -28,10 +28,18 @@ export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
 }
 const started: Record<string, string> = { schedule: "Routine", connector: "App event", hand_off: "Live conversation" };
 
+interface List { entries: AuditEntry[]; more: boolean }
+/** A newer first page over the list on screen: keeps the older pages below it, unless so much happened that they no longer meet. */
+export function refresh(shown: List | undefined, page: AuditEntry[]): List {
+  const last = page.at(-1)?.seq;
+  const meets = last !== undefined && page.length === PAGE && shown?.entries.some(({ seq }) => seq === last);
+  return meets ? { entries: [...page, ...shown!.entries.filter(({ seq }) => seq < last)], more: shown!.more } : { entries: page, more: page.length === PAGE };
+}
+
 /** Everything a counterpart did beyond reading, in every chat, with what allowed it. */
 export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: string; name: string; working: boolean; open: (conversationId: string) => void }) {
-  const [entries, setEntries] = useState<AuditEntry[]>();
-  const [more, setMore] = useState(false);
+  const [list, setList] = useState<List>();
+  const { entries, more } = list ?? {};
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   // Read again when work starts or ends, so a finished request shows up.
@@ -39,8 +47,7 @@ export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: s
     let current = true;
     void api.audit(id).then((items) => {
       if (!current) return;
-      setEntries(items);
-      setMore(items.length === PAGE);
+      setList((shown) => refresh(shown, items));
       setProblem("");
     }).catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load what it did.")); });
     return () => { current = false; };
@@ -49,9 +56,10 @@ export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: s
   async function older() {
     setBusy(true);
     try {
-      const items = await api.audit(id, entries!.at(-1)!.seq);
-      setEntries((shown) => [...shown!, ...items]);
-      setMore(items.length === PAGE);
+      const last = entries!.at(-1)!.seq;
+      const items = await api.audit(id, last);
+      // Ignored if the list changed underneath, so no entries go missing in between.
+      setList((shown) => shown?.entries.at(-1)?.seq === last ? { entries: [...shown.entries, ...items], more: items.length === PAGE } : shown);
     } catch (error) {
       setProblem(errorText(error, "Could not load older actions."));
     } finally {

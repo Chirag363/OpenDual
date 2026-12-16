@@ -211,7 +211,7 @@ export class SqliteStore implements Store {
   }
 
   /** Tokens used on each of the last `days` days, by counterpart and model. */
-  // ponytail: reads every event's JSON since then; asked for only when Spending opens. Keep daily totals if it gets slow.
+  // ponytail: reads the JSON of every event of those days' runs; asked for only when Spending opens. Keep daily totals if it gets slow.
   spending(days: number, now: number): Spending {
     const list = Array.from({ length: days }, (_, index) => {
       const date = new Date(now);
@@ -223,9 +223,9 @@ export class SqliteStore implements Store {
         COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
         SUM(json_extract(events.body, '$.data.event.inputTokens')) AS input, SUM(json_extract(events.body, '$.data.event.outputTokens')) AS output
       FROM events JOIN runs ON runs.id = events.run_id JOIN conversations ON conversations.id = events.conversation_id
-      WHERE json_extract(events.body, '$.data.event.type') = 'model.response'
+      WHERE json_extract(events.body, '$.data.event.type') = 'model.response' AND json_extract(runs.body, '$.createdAt') >= ?
       GROUP BY 1, 2, 3, 4 HAVING day >= ? ORDER BY 1, 2, 3, 4
-    `).all(list[0]!);
+    `).all(now - (days + 1) * 86_400_000, list[0]!);
     return { days: list, rows: rows.map((row) => ({
       day: String(row.day), counterpartId: String(row.counterpart), provider: String(row.provider), model: String(row.model),
       inputTokens: Number(row.input), outputTokens: Number(row.output),
