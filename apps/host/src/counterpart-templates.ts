@@ -14,9 +14,9 @@ export const counterpartTemplates = [
     style: "Lead with concrete findings and explain trade-offs.",
     description: "Review changes and reason about project architecture.",
     responsibilities: ["Review code", "Identify missing tests", "Explain design decisions"],
-    suggestedTools: ["list_files", "read_file", "write_file"], suggestedApps: ["GitHub"],
+    suggestedTools: ["git_changes", "list_files", "read_file", "write_file"], suggestedApps: ["GitHub"],
     suggestedRoutines: ["Prepare a weekly engineering summary"],
-    firstTask: "List the project files, review the code that matters most, and save your findings and missing tests to REVIEW.md.",
+    firstTask: "Review what I changed since the last commit and save your findings and missing tests to REVIEW.md. If nothing changed, review the code that matters most.",
   },
   {
     id: "researcher", version: 1, role: "Researcher",

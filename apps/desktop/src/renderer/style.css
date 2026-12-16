@@ -376,21 +376,45 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
   * { transition: none !important; }
 }
 
-/* First-run setup: one card in the middle of the window. */
-.setup { height: 100%; overflow: auto; display: grid; place-items: center; padding: 32px; background: var(--bg); }
-.setup-card { width: min(620px, 100%); padding: 8px 32px 28px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: var(--shadow-float); }
-.setup-card .brand { padding-inline: 0; }
+/* First-run setup: where you are on the left, one question on the right. */
+.setup { height: 100%; display: grid; grid-template-columns: minmax(232px, 300px) minmax(0, 1fr); background: var(--bg); }
+.setup-side { display: flex; flex-direction: column; padding: 16px 24px 24px; border-right: 1px solid var(--line); background: var(--bg-rail); overflow: auto; }
+.setup-side .brand { padding-inline: 0; }
+.setup-side ol { display: grid; gap: 20px; margin: 48px 0; padding: 0; list-style: none; }
+.setup-side li { display: flex; gap: 12px; min-height: 24px; color: var(--text-3); font-size: 14px; line-height: 24px; }
+.setup-side li[aria-current], .setup-side li[data-done] { color: var(--text); }
+.setup-side li[aria-current] { font-weight: 600; }
+.setup-side small { display: block; color: var(--text-3); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.setup-side > p { margin: auto 0 0; color: var(--text-3); font-size: 12px; line-height: 1.55; }
+.setup-dot { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.setup-dot svg { width: 14px; height: 14px; stroke-width: 2; }
+[aria-current] > .setup-dot { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.setup-main { overflow: auto; padding: clamp(32px, 11vh, 112px) clamp(32px, 7vw, 96px) 48px; }
+.setup-main > * { max-width: 600px; }
+.setup-main h1 { margin: 0 0 12px; font: 400 44px/1.08 var(--font-display); letter-spacing: -.015em; text-wrap: balance; }
+.setup-main > section > p, .setup-main > form > p { margin: 0 0 20px; color: var(--text-2); font-size: 15px; line-height: 1.55; }
+.setup-main > form > p[role="status"] { margin: 16px 0 0; font-size: 13px; }
+.setup-main > form > p.inline-error { color: var(--warn); }
+.setup-main fieldset { border: 0; padding: 0; margin: 0; }
+.setup-list { display: grid; gap: 6px; margin: 20px 0 0; padding-left: 18px; list-style: disc; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.setup-kinds { display: grid; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.setup-kinds label { display: flex; gap: 12px; padding: 14px 16px; cursor: pointer; }
+.setup-kinds label + label { border-top: 1px solid var(--line); }
+.setup-kinds label:hover { background: color-mix(in srgb, var(--raised) 50%, transparent); }
+.setup-kinds label:has(input:checked) { background: var(--raised); }
+.setup-kinds label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: -2px; border-radius: 12px; }
+.setup-kinds input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--live); outline: none; }
+.setup-kinds label > span { display: grid; gap: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.setup-kinds strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.setup-kinds em { color: var(--accent-ink); font-style: normal; font-weight: 500; }
+.setup-codex { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; color: var(--text-2); font-size: 13px; line-height: 1.55; }
 .setup-progress { margin-left: auto; color: var(--text-3); font-size: 12px; font-weight: 500; }
-.setup-card h1 { margin: 16px 0 8px; font: 400 32px/1.15 var(--font-display); }
-.setup-card > section > p, .setup-card > form > p { color: var(--text-2); line-height: 1.55; }
-.setup-card fieldset { border: 0; padding: 0; margin: 0; }
-.setup-list { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
-.setup-wide { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
 .setup-tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
 .setup-tasks button { display: grid; gap: 4px; justify-items: start; padding: 14px; text-align: left; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-small); }
 .setup-tasks button span { color: var(--text-3); font-size: 12px; }
+.setup-tasks button:not(:disabled):hover { background: var(--raised); }
 .setup-tasks svg { width: 18px; height: 18px; color: var(--accent-ink); }
-.setup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.setup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 32px; }
 .setup-later { margin-left: auto; }
 .first-tip { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text-2); font-size: 13px; }
 .first-tip p { margin: 6px 0; flex: 1; line-height: 1.5; }

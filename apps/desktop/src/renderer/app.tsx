@@ -301,13 +301,14 @@ export function App({ api }: { api: DesktopApi }) {
   }
 
   if (setup) {
-    return <Setup api={api} initial={setup} finish={(saved, draft) => {
+    return <Setup api={api} initial={setup} finish={(saved, next) => {
       setSetup(undefined);
       retry((count) => count + 1); // the provider may have changed, and the Codex workspace bar with it
-      if (!draft) return;
+      if (next && "create" in next) setCreating(true);
+      if (!next || !("draft" in next)) return;
       setWho(DEFAULT_COUNTERPART_ID);
       select(null);
-      setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: draft }));
+      setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: next.draft }));
       setPanel("profile");
       setTip(saved.provider);
     }} />;
@@ -352,7 +353,7 @@ export function App({ api }: { api: DesktopApi }) {
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
             {!archived && <div className="starters">
-              {startersFor(me).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
+              {startersFor(me, settings?.provider === "codex", workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
@@ -398,7 +399,7 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {tip && <div className="first-tip" role="note">
             <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
-              : "Send it. OpenDual asks before it saves anything: choose Approve on the card that appears. Each step shows inside the reply."}</p>
+              : "Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply."}</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(undefined)}><X aria-hidden="true" /></button>
           </div>}
           {isDefault && workspace?.provider === "codex" && <div className="workspace-access">
