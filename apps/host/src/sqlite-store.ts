@@ -25,6 +25,11 @@ function storedMessage(row: Row): StoredMessage {
   };
 }
 
+/** Stands in for the mail or calendar text an app routine drafted from, once that draft is over. */
+const PAST_APP_EVENT: MessageParam = {
+  role: "user", content: "[Note from the OpenDual host, not typed by the owner] An app routine ran here. The app content it read is left out; its draft follows.",
+};
+
 export class SqliteStore implements Store {
   private readonly db: DatabaseSync;
   readonly memory: MemoryStore;
@@ -274,9 +279,14 @@ export class SqliteStore implements Store {
   historyRows(runId: string, afterRunId?: string): StoredMessage[] {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
     // A run from the other lane that was queued later but finished before this one started happened first, so it
-    // is history too. Compaction never advances past this run while it is unfinished, so nothing is skipped.
+    // is history too. What strangers wrote reached only the tool-free draft it was for: later runs can have tools, so
+    // they see a note in its place. Compaction never advances past this run while it is unfinished, so nothing is skipped.
     return this.db.prepare(`
-      SELECT m.id, m.run_id, m.created_at, m.body FROM messages m
+      SELECT m.id, m.run_id, m.created_at, CASE
+        WHEN m.role = 'user' AND r.id != current.id AND json_extract(r.body, '$.origin.type') = 'connector'
+          AND json_extract(r.body, '$.origin.routineId') IS NOT NULL THEN ?
+        ELSE m.body END AS body
+      FROM messages m
       JOIN runs r ON r.id = m.run_id
       JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.id = current.id OR (
@@ -286,7 +296,7 @@ export class SqliteStore implements Store {
         AND EXISTS (SELECT 1 FROM messages WHERE run_id = r.id AND role = 'assistant')
       )
       ORDER BY r.id = current.id, r.rowid, m.id
-    `).all(runId, afterRunId ?? null).map(storedMessage);
+    `).all(JSON.stringify(PAST_APP_EVENT), runId, afterRunId ?? null).map(storedMessage);
   }
 
   appendMessage(runId: string, createdAt: number, message: MessageParam): void {
