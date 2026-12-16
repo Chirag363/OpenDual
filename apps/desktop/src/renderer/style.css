@@ -394,6 +394,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .setup-main { display: flex; flex-direction: column; overflow: auto; padding: 16px clamp(32px, 6vw, 88px) 40px; }
 .setup-main > * { width: 100%; max-width: 560px; }
 .setup-main > section, .setup-main > form { margin-block: auto; padding-top: 24px; }
+.setup-main > :has(+ .inline-error) { margin-bottom: 0; }
+.setup-main > .inline-error { margin: 12px 0 auto; }
 .setup-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .setup-top .brand { padding-inline: 0; }
 .setup-top p { margin: 0; color: var(--text-3); font-size: 12px; }

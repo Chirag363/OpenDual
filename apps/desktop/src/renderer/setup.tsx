@@ -28,6 +28,8 @@ export type AfterSetup = { draft: string } | { create: true } | undefined;
 export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Settings; finish: (settings: Settings, next: AfterSetup) => void }) {
   const [settings, setSettings] = useState(initial);
   const [step, setStep] = useState<Step>(() => resumeAt(initial));
+  /** The furthest step seen, so going back does not put the Dual to sleep. */
+  const [reached, setReached] = useState(() => steps.indexOf(step));
   const [modelSkipped, setModelSkipped] = useState(() => { try { return localStorage.getItem(LATER_KEY) !== null; } catch { return false; } });
   const main = useRef<HTMLElement>(null);
   const shown = useRef(step);
@@ -53,7 +55,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
     setModelSkipped(skipped);
     try { if (skipped) localStorage.setItem(LATER_KEY, "1"); else localStorage.removeItem(LATER_KEY); } catch { /* only a label */ }
   }
-  function go(next: Step) { remember(next); setProblem(""); setStep(next); }
+  function go(next: Step) { remember(next); setProblem(""); setStep(next); setReached((most) => Math.max(most, steps.indexOf(next))); }
   async function save(change: Partial<Settings>) {
     setBusy(true);
     setProblem("");
@@ -85,14 +87,14 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
       <main className="setup-main" ref={main}>
         <header className="setup-top">
           <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
-          <p>Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
+          <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
         </header>
         {step === "profile" && <Profile settings={settings} busy={busy} typed={setOwner} save={(owner) => void save({ owner }).then((saved) => { if (saved) go("model"); })} />}
         {step === "model" && <Model name={name} api={api} settings={settings} saving={busy} back={() => go("profile")}
           later={() => { skipModel(true); go("folder"); }}
           save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); go("folder"); } })} />}
         {step === "folder" && <section aria-labelledby="setup-title">
-          <h1 id="setup-title" tabIndex={-1}>Now give it somewhere to work.</h1>
+          <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">Now give it somewhere to work.</h1>
           <p>Choose a project or a folder of documents. {codex ? "Codex starts there." : "OpenDual's file tools stay inside it."}</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
           <ul className="setup-list">
@@ -106,7 +108,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
           </div>
         </section>}
         {step === "first" && <section aria-labelledby="setup-title">
-          <h1 id="setup-title" tabIndex={-1}>Meet your Dual. What should it do first?</h1>
+          <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">Meet your Dual. What should it do first?</h1>
           <p>Pick one and it goes in the message box for you to read and send.
             {codex ? " Codex works in its own sandbox and doesn't stop to ask." : " When a task saves something, a card in the chat asks you first."}</p>
           <div className="setup-tasks">
@@ -125,8 +127,8 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
       </main>
       <aside className="setup-side">
         <TwoCircles step={index} name={person?.name.trim() ?? ""} place={person?.timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? ""}
-          model={index > steps.indexOf("model") && !modelSkipped ? presetOf(settings).name.replace(/ \(.*/, "") : undefined}
-          folder={index > steps.indexOf("model") && folder?.own === false ? folder.path?.split(/[\\/]/).at(-1) : undefined} />
+          model={reached > steps.indexOf("model") && !modelSkipped ? presetOf(settings).name.replace(/ \(.*/, "") : undefined}
+          folder={reached > steps.indexOf("model") && folder?.own === false ? folder.path?.split(/[\\/]/).at(-1) : undefined} />
         <p className="setup-line">{step === "first" && "One human. Two presences."}</p>
         <p className="setup-private">No account and no sign-up. Your chats, notes and memory are kept on this computer. Only what a task needs goes to the model you choose.</p>
       </aside>
@@ -138,7 +140,7 @@ function Profile({ settings, busy, typed, save }: { settings: Settings; busy: bo
   const [name, setName] = useState(settings.owner?.name ?? "");
   const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   return <form aria-labelledby="setup-title" onSubmit={(event) => { event.preventDefault(); save({ name: name.trim(), timeZone }); }}>
-    <h1 id="setup-title" tabIndex={-1}>First, who are you?</h1>
+    <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">First, who are you?</h1>
     <p>OpenDual is your digital counterpart. It runs on this computer, works for you, and asks before it changes anything.</p>
     <fieldset disabled={busy}>
       <div className="settings-grid">
@@ -249,7 +251,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
   }
 
   return <form aria-labelledby="setup-title" onSubmit={(event) => void connect(event)}>
-    <h1 id="setup-title" tabIndex={-1}>{name && `Hi ${name}. `}Give your Dual a mind.</h1>
+    <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">{name && `Hi ${name}. `}Give your Dual a mind.</h1>
     <p>It thinks with a model you choose. Nothing comes built in, so use one you already have.</p>
     <fieldset disabled={busy}>
       <legend className="sr-only">Where the model comes from</legend>
