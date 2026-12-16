@@ -50,15 +50,18 @@ function git(root: string, dir: string, args: string[], config: Record<string, s
 
 const info = (path: string) => lstat(path).catch(() => undefined);
 
-/** Whether a path written in a .git or commondir file stays in the project. Looked at by name only: opening it could reach another computer. */
+/** Whether a path written in a .git or commondir file leads to a .git folder in the project, which the walk below checks. By name only: opening it could reach another computer. */
 async function staysInside(root: string, from: string, target: string): Promise<boolean> {
   const path = relative(root, resolve(from, target));
   if (!path || isAbsolute(path) || path.startsWith("..")) return false;
+  const parts = path.toLowerCase().split(/[\\/]/);
+  // Windows reads "link." and "link::$DATA" as other names, so a link behind one would look missing.
+  if (!parts.includes(".git") || parts.some((part) => /[. ]$|:/.test(part))) return false;
   return locate(root, path).then(() => true, () => false);
 }
 
 /** Why this folder's repositories are not read, checked before Git opens anything. Undefined when nothing leads outside. */
-async function refusal(root: string): Promise<string | undefined> {
+async function refusal(root: string, signal: AbortSignal): Promise<string | undefined> {
   const found = await info(join(root, ".git"));
   if (!found) return "This folder is not the top of a Git repository.";
   // A .git file, as in linked worktrees and submodules, keeps the history somewhere else.
@@ -70,6 +73,7 @@ async function refusal(root: string): Promise<string | undefined> {
   // Git looks into repositories nested in the project too, so each one is checked.
   // ponytail: walks the whole folder, ignored ones included. Skip those Git ignores if this is slow on large projects.
   async function walk(dir: string, inGit: boolean): Promise<string | undefined> {
+    signal.throwIfAborted();
     const folders: [string, boolean][] = [];
     for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       const path = join(dir, entry.name);
@@ -81,6 +85,10 @@ async function refusal(root: string): Promise<string | undefined> {
       else if (name === ".git" || (inGit && name === "commondir")) {
         const target = (await readFile(path, "utf8").catch(() => "")).replace(/^gitdir:/, "").trim();
         if (!await staysInside(root, dir, target)) return outside;
+      } else if (inGit && name === "alternates") return outside;
+      else if (inGit && dir !== join(root, ".git") && /^config(\.worktree)?$/.test(name)) {
+        // The top one is never shown to Git. These are, and either setting can name a place on another computer.
+        if (/refstorage|\[\s*include/i.test(await readFile(path, "utf8").catch(() => ""))) return outside;
       }
     }
     for (const [path, git] of folders) {
@@ -98,7 +106,8 @@ async function standIn(root: string, dir: string, signal: AbortSignal): Promise<
   await mkdir(join(dir, "info"));
   await writeFile(join(dir, "HEAD"), "ref: refs/heads/main\n");
   await cp(join(source, "refs"), join(dir, "refs"), { recursive: true });
-  for (const part of ["HEAD", "packed-refs", "index", "shallow", "info/exclude", "info/attributes"]) {
+  const shared = (await readdir(source)).filter((name) => name.startsWith("sharedindex."));
+  for (const part of ["HEAD", "packed-refs", "index", ...shared, "shallow", "info/exclude", "info/attributes"]) {
     if ((await info(join(source, part)))?.isFile()) await copyFile(join(source, part), join(dir, part));
   }
   // --file reads that one file, and no file it includes.
@@ -149,7 +158,7 @@ export function gitChangesTool(workspace: string): Tool {
     run: async ({ path, against }, { signal }) => {
       const root = await realpath(workspace);
       const only = workspaceParts(path).join("/") || ".";
-      const refused = await refusal(root);
+      const refused = await refusal(root, signal);
       if (refused) return refused;
       const dir = await mkdtemp(join(tmpdir(), "opendual-changes-"));
       try {

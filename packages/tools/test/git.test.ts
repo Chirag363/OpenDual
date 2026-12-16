@@ -42,6 +42,8 @@ it("shows changed and new files with the diff, for the folder, one path, or anot
   const one = await changes({ path: "src" });
   expect(one).toContain("+const limit = 2;");
   expect(one).not.toContain("+two");
+  git("update-index", "--split-index");
+  expect(await changes()).toContain("+const limit = 2;");
   git("switch", "-c", "feature");
   git("commit", "-am", "second");
   expect(await changes({ against: "main" })).toContain("+two");
@@ -115,6 +117,23 @@ it("reads nothing from another repository or through a link", async () => {
   expect(await changes()).toContain("outside the folder");
   writeFileSync(join(root, "nested", ".git"), "gitdir: ../.git/modules/nested\n");
   expect(await changes()).not.toContain("outside the folder");
+  // Not scanned as a repository, or a link behind a name that Windows shortens.
+  for (const target of ["../fake", "../jn./.git"]) {
+    writeFileSync(join(root, "nested", ".git"), `gitdir: ${target}\n`);
+    expect(await changes()).toContain("outside the folder");
+  }
+  rmSync(join(root, "nested", ".git"));
+  execFileSync("git", ["init", join(root, "nested")], { stdio: "pipe" });
+  expect(await changes()).not.toContain("outside the folder");
+  const inner = join(root, "nested", ".git");
+  for (const [file, text] of [["objects/info/alternates", "//192.0.2.1/share/x\n"], ["config", "[extensions]\n\trefStorage = files:////192.0.2.1/share/x\n"]] as const) {
+    mkdirSync(join(inner, "objects", "info"), { recursive: true });
+    const old = existsSync(join(inner, file)) ? readFileSync(join(inner, file)) : undefined;
+    writeFileSync(join(inner, file), text);
+    expect(await changes()).toContain("outside the folder");
+    rmSync(join(inner, file));
+    if (old) writeFileSync(join(inner, file), old);
+  }
   rmSync(join(root, "nested"), { recursive: true });
   for (const part of ["refs/heads", "objects"]) {
     renameSync(join(dot, part), join(base, "part"));
