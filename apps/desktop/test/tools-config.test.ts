@@ -247,6 +247,16 @@ it("takes back Codex's edit access with the folder, and changes nothing while wo
     await service.saveSettings(stale);
     expect((await service.workspace()).codexSandbox).toBe("read-only");
 
+    // A project that goes missing takes the access with it, and the folder standing in cannot be given any.
+    await service.setWorkspaceAccess("workspace-write");
+    renameSync(project, join(base, "away"));
+    await supervisor.restart();
+    expect(await service.workspace()).toMatchObject({ codexSandbox: "read-only", own: true });
+    await expect(service.setWorkspaceAccess("workspace-write")).rejects.toThrow("can't be opened");
+    renameSync(join(base, "away"), project);
+    await supervisor.restart();
+    expect(await service.workspace()).toMatchObject({ codexSandbox: "read-only", own: false, unavailable: null });
+
     await service.saveSettings(settings);
     const chat = await service.create("Waiting");
     const run = await service.send(chat.id, "Save a note");

@@ -200,6 +200,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const saved = store.getSettings();
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
+  // Edit access was given for the folder that is gone, not for the one standing in, and is asked for again when it is back.
+  if (options.grantable?.unavailable && store.getSettings()?.codexSandbox === "workspace-write") store.saveSettings({ ...settings(), codexSandbox: "read-only" });
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
@@ -418,6 +420,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const path = folder ?? options.codex?.workspace ?? null;
       if (update?.codexSandbox === "workspace-write" && (current.provider !== "codex" || !path)) {
         throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
+      }
+      if (update?.codexSandbox === "workspace-write" && options.grantable?.unavailable) {
+        throw new RequestError(409, "Your project folder can't be opened, so edit access can't be given. Choose another folder first.");
       }
       if (update) store.saveSettings({ ...current, ...update });
       return respond(response, 200, { path, unavailable: options.grantable?.unavailable ?? null, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
