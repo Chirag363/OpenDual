@@ -164,7 +164,8 @@ export function watchApps(options: WatchOptions) {
     const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
       query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,
     }));
-    if (closed) return;
+    // Checked again after the wait: mail found while the owner was pausing is offered again later, not lost.
+    if (closed || store.blocked(DEFAULT_COUNTERPART_ID)) return;
     if (!emails) throw new Error("Gmail answered in a shape OpenDual does not know.");
     const known = new Set(state.seen);
     const fresh = emails.filter(({ id }) => !known.has(id)).slice(0, EMAILS_PER_RUN);

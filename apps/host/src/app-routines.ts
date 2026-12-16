@@ -14,13 +14,13 @@ export function draftBlock(store: SqliteStore, input: CreateAppRoutine, settings
   const profile = chat?.counterpartId && store.getCounterpart(chat.counterpartId);
   if (!profile) return "archived";
   const held = store.held(profile.id);
-  if (held) return held;
+  if (held === "archived") return held;
   if (!nativeSettings(profile, settings, chat)) return "model";
   if (profile.id !== DEFAULT_COUNTERPART_ID && !profile.apps?.some(({ account, app }) =>
     account === input.account && app === input.app)) return "access";
   if (decide(settings.policy, "read_from_app", "read") !== "allow"
     || decide(settings.policy, action[input.app], "read") !== "allow") return "access";
-  return undefined;
+  return held; // last, so a paused counterpart's setup problems still show
 }
 
 interface Options {
