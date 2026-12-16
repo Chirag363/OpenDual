@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,16 @@ it("runs no program the repository names, and reads no folder it points at", asy
 
   mkdirSync(join(base, "elsewhere"));
   git("config", "core.worktree", join(base, "elsewhere").replaceAll("\\", "/"));
-  expect(await changes()).toContain("files are outside");
+  // A byte that is not text hides a filter's name, and these two would reach another computer.
+  writeFileSync(join(root, ".git", "config"), Buffer.concat([readFileSync(join(root, ".git", "config")),
+    Buffer.from(`[filter "x\xff"]\n\tclean = "echo x >> '${ran}'; cat"\n[diff]\n\torderFile = //192.0.2.1/share/x\n[include]\n\tpath = //192.0.2.1/share/x\n`, "latin1")]));
+  mkdirSync(join(root, ".git", "info"), { recursive: true });
+  writeFileSync(join(root, ".git", "info", "attributes"), Buffer.from("* filter=x\xff\n", "latin1"));
+  rmSync(ran);
+  const before = Date.now();
+  expect(await changes()).toContain("+two");
+  expect(Date.now() - before).toBeLessThan(15_000);
+  expect(existsSync(ran)).toBe(false);
 });
 
 it("starts no hook, even when a file only looks changed", async () => {
@@ -100,15 +109,33 @@ it("reads nothing from another repository or through a link", async () => {
     expect(await changes()).toContain("borrows its history");
     rmSync(file);
   }
-  writeFileSync(join(dot, "config.worktree"), "[include]\npath = //elsewhere/x\n");
-  expect(await changes()).toContain("include another file");
-  rmSync(join(dot, "config.worktree"));
+  // Repositories nested in the project are opened by Git as well.
+  mkdirSync(join(root, "nested"));
+  writeFileSync(join(root, "nested", ".git"), "gitdir: //192.0.2.1/share/x\n");
+  expect(await changes()).toContain("outside the folder");
+  writeFileSync(join(root, "nested", ".git"), "gitdir: ../.git/modules/nested\n");
+  expect(await changes()).not.toContain("outside the folder");
+  rmSync(join(root, "nested"), { recursive: true });
+  for (const part of ["refs/heads", "objects"]) {
+    renameSync(join(dot, part), join(base, "part"));
+    symlinkSync(join(base, "part"), join(dot, part), "junction");
+    expect(await changes()).toContain("links to files outside");
+    rmSync(join(dot, part), { recursive: true });
+    renameSync(join(base, "part"), join(dot, part));
+  }
 
   mkdirSync(join(base, "outside"));
   writeFileSync(join(base, "outside", "a.ts"), "SECRET\n");
   rmSync(join(root, "src"), { recursive: true });
   symlinkSync(join(base, "outside"), join(root, "src"), "junction");
   expect(await changes().catch(String)).not.toContain("SECRET");
+
+  // "src./a.ts" is src/a.ts to Windows, through the link.
+  git("config", "core.protectNTFS", "false");
+  const blob = execFileSync("git", ["-C", root, "rev-parse", "HEAD:src/a.ts"], { encoding: "utf8" }).trim();
+  git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", `100644,${blob},src./a.ts`);
+  expect(await changes().catch(String)).not.toContain("SECRET");
+  expect(readdirSync(tmpdir()).filter((name) => name.startsWith("opendual-changes-"))).toEqual([]);
 
   renameSync(dot, join(base, "moved"));
   writeFileSync(dot, `gitdir: ${join(base, "moved")}\n`);
