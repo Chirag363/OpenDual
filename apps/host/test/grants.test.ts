@@ -17,7 +17,8 @@ it("covers files inside the folder and nothing around it", () => {
   expect(use("reports/weekly/one.md")).toBeDefined();
   expect(use("./reports\\weekly/deep/two.md")).toBeDefined();
   for (const path of ["reports/weekly", "reports/other.md", "reports/weekly-2/x.md", "x.md", "Reports/weekly/x.md", "reports/weekly./x.md",
-    "reports/weekly/../../x.md", "/reports/weekly/x.md", "C:/reports/weekly/x.md", "reports/weekly/.git/hooks/x", "reports/weekly/.env"]) {
+    "reports/weekly/../../x.md", "/reports/weekly/x.md", "C:/reports/weekly/x.md", "reports/weekly/.git/hooks/x", "reports/weekly/.env",
+    "reports/weekly/GIT~1/hooks/pre-commit", "reports/weekly/ENV~1", "reports/weekly/.\u200cgit/x", "reports/weekly/\u200c.git/x"]) {
     expect(use(path), path).toBeUndefined();
   }
   expect(use("reports/weekly/one.md", 1, "/another-project")).toBeUndefined();
@@ -46,7 +47,7 @@ it("ends at its expiry, at its daily count and when the owner removes it, and ke
 
 it("accepts only named folders inside the project", () => {
   expect(grantFolderSchema.parse("./reports//weekly\\ ")).toBe("reports/weekly");
-  for (const path of ["", ".", "./", "/", "..", "a/../b", "/etc", "\\\\server\\share", "C:\\x", ".git", "a/.github", "a.", "a\nb"]) {
+  for (const path of ["", ".", "./", "/", "..", "a/../b", "/etc", "\\\\server\\share", "C:\\x", ".git", "a/.github", "GIT~1/hooks", "a.", "a\nb"]) {
     expect(grantFolderSchema.safeParse(path).success, JSON.stringify(path)).toBe(false);
   }
 });

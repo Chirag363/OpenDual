@@ -1275,3 +1275,26 @@ it("ends a request, refuses messages and skips routines once a counterpart uses 
   const back = await app.send(chat.id, "Again");
   expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });
 });
+
+it("asks again at once when the owner forbids saving while work that could save freely is under way", async () => {
+  const write = (path: string) => call({ name: "write_file", input: { path, content: "x" } });
+  const provider = scriptedProvider([write("elsewhere.md"), write("reports/one.md")]);
+  const app = await fixture({ provider });
+  const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
+  await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/grants`, standingGrantsSchema, "POST", { folder: "reports" });
+  const chat = await app.create();
+  const stream = app.stream(chat.id);
+  await app.send(chat.id, "Save both.");
+  const pending = async (path: string) => {
+    const event = await stream.until(({ data }) => data.type === "approval.updated" && data.approval.status === "pending"
+      && (data.approval.input as { path: string }).path === path);
+    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
+    return event.data.approval.id;
+  };
+  const approvalId = await pending("elsewhere.md");
+  const settings = await app.json("/v1/settings", settingsSchema);
+  await app.json("/v1/settings", settingsSchema, "PUT", { ...settings, policy: { ...settings.policy, tools: { ...settings.policy.tools, write_file: "deny" } } });
+  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId, decision: "reject" }))).status).toBe(200);
+  await pending("reports/one.md");
+  expect(existsSync(join(root, "reports/one.md"))).toBe(false);
+});

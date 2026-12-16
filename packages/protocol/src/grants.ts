@@ -2,12 +2,18 @@
 import { z } from "zod";
 
 /**
+ * A name that always asks: hidden ones can configure or run programs, and a Windows short name (GIT~1 for .git) or an
+ * invisible character can stand for a hidden one.
+ */
+export const guardedName = (name: string): boolean => /^\.|~\d|\p{Cf}/u.test(name);
+
+/**
  * A folder inside the project folder, as plain names joined by "/". Never the project folder itself or anything hidden
  * (such as .git, whose files can run code), so one permission stays narrow.
  */
 export const grantFolderSchema = z.string().max(512).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}:]+$/u).regex(/^[^\\/]/, "Use a folder inside the project.")
   .transform((path) => path.split(/[\\/]+/).map((part) => part.trim()).filter((part) => part && part !== ".").join("/"))
-  .refine((path) => path !== "" && path.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".")), "Choose a named folder inside the project.");
+  .refine((path) => path !== "" && path.split("/").every((part) => !guardedName(part) && !part.endsWith(".")), "Choose a named folder inside the project.");
 
 export const createGrantSchema = z.strictObject({
   folder: grantFolderSchema,

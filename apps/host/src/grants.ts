@@ -1,7 +1,7 @@
 // Standing permissions the owner gave: saving files in one folder without asking. Every use is recorded before it happens.
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { createGrantSchema, StandingGrant } from "@opendual/protocol";
+import { guardedName, type createGrantSchema, type StandingGrant } from "@opendual/protocol";
 import { workspaceParts } from "@opendual/tools/workspace";
 import type { z } from "zod";
 
@@ -86,8 +86,8 @@ export class GrantStore {
     } catch {
       return undefined;
     }
-    // Hidden files can configure or run programs, so they always ask. A name in other letter case asks too.
-    if (parts.some((part) => part.startsWith("."))) return undefined;
+    // A name in other letter case does not match below, so it asks too.
+    if (parts.some(guardedName)) return undefined;
     const grant = this.live(counterpartId, root, now).find(({ folder, uses, perDay }) => {
       const names = folder.split("/");
       return uses.length < perDay && parts.length > names.length && names.every((name, index) => parts[index] === name);

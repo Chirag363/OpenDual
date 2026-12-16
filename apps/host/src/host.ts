@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
-import { DEFAULT_POLICY } from "@opendual/core/policy";
+import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
@@ -210,6 +210,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     standingGrant: (run, request) => {
       const profile = run.counterpart && store.getCounterpart(run.counterpart.id);
       if (request.tool !== "write_file" || !folder || !profile || !mayWrite(profile, folder)) return undefined;
+      // The run keeps the rules it started with; a permission must not outlive the owner forbidding saves meanwhile.
+      if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
     codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
@@ -519,13 +521,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
     if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {
-      const profile = found(store.getCounterpart(id));
+      found(store.getCounterpart(id));
       const now = options.scheduleClock.now();
       const grants = () => folder ? store.grants.list(id, folder, now) : [];
       if (method === "GET") return respond(response, 200, grants());
       if (method === "POST") {
         const input = await readJson(request, createGrantSchema);
         activeCounterpart(id);
+        const profile = found(store.getCounterpart(id)); // read after the body, so access removed meanwhile counts
         if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
         if (grants().length >= MAX_GRANTS) throw new RequestError(409, `A counterpart can have at most ${MAX_GRANTS} permissions like this.`);
         store.grants.create(id, folder, input, now);
