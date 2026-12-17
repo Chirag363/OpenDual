@@ -62,6 +62,8 @@ pnpm install --frozen-lockfile
 pnpm desktop
 ```
 
+The development app rebuilds and restarts when its source changes. Unsaved work in the app may be lost on restart.
+
 First-run setup asks who you are, which model to use and which folder to work in. It checks that an API key or a local model answers before you continue. Then try saving a note and approve the write. If something goes wrong later, open **Settings → Status**.
 
 To build an installer, run `pnpm desktop:package`. It writes `apps/desktop/dist/installer/OpenDual-Setup-<version>-x64.exe`.
