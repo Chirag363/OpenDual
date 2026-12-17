@@ -82,6 +82,7 @@ export interface DesktopApi {
   stop(id: string): Promise<Run>;
   decide(id: string, decision: ApprovalDecision): Promise<Approval>;
   openLink(url: string): Promise<void>;
+  copyMessage(text: string): Promise<void>;
   workspace(): Promise<FolderStatus>;
   /** Asks the owner for a folder in a system window. Null when they close it. */
   chooseFolder(): Promise<FolderStatus | null>;
@@ -203,6 +204,7 @@ export const channels = {
   restartHost: "opendual:restart-host",
   openDataFolder: "opendual:open-data-folder",
   copyDiagnostics: "opendual:copy-diagnostics",
+  copyMessage: "opendual:copy-message",
   event: "opendual:event",
   feedStatus: "opendual:feed-status",
   ready: "opendual:ready",

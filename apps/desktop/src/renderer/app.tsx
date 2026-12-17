@@ -8,6 +8,7 @@ import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
+import { MessageActions } from "./message-actions.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
@@ -245,6 +246,23 @@ export function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  async function retryReply(text: string) {
+    if (!selected || sending || active || archived || me?.paused) return;
+    const id = selected;
+    setProblem("");
+    setSending(true);
+    try {
+      const run = await api.send(id, text);
+      setThread((state) => recordRun(state, run));
+      const snapshot = await api.conversation(id);
+      setThread((state) => mergeThread(state, id, snapshot));
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function stop(run: Run) {
     setStopping(true);
     try {
@@ -357,7 +375,13 @@ export function App({ api }: { api: DesktopApi }) {
                 })}
                 <Reply profile={me} name={name}>
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
-                  {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
+                  {answers.map((message) => <div key={message.id}>
+                    <MessageMarkdown text={message.text} openLink={openLink} />
+                    {run.status === "finished" && <MessageActions api={api} message={message}
+                      retry={run.id === chronicle.at(-1)?.id && run.origin.type === "message" && messages.some((item) => item.role === "user")
+                        && !archived && !me?.paused ? () => void retryReply(messages.find((item) => item.role === "user")!.text) : undefined}
+                      retryDisabled={sending || Boolean(active)} />}
+                  </div>)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
                     allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}

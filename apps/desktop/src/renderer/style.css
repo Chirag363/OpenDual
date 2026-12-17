@@ -191,6 +191,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--live); width: 
 .message-user { align-self: flex-end; background: var(--user-bubble); padding: 10px 14px; border-radius: 14px 14px 4px 14px; max-width: 80%; }
 .message-author { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--text-3); }
 .reply-mark { --disc: 11px; --overlap: 5px; }
+.message-actions-wrap { margin-top: 8px; }
+.message-actions { display: flex; align-items: center; gap: 2px; }
+.message-actions .icon-button { width: 32px; height: 32px; color: var(--text-3); }
+.message-actions .icon-button[aria-pressed="true"] { color: var(--accent-ink); background: var(--raised); }
+.message-retry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-2); font-size: 12px; }
 .message-text { margin: 0; line-height: 1.55; white-space: pre-wrap; }
 .message-markdown { font-size: 15px; line-height: 1.65; }
 .message-markdown > :where(:not(:first-child)) { margin-block-start: 12px; }
