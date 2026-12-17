@@ -138,8 +138,13 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
     async status(): Promise<CodexStatus> {
       if (current) return { found: true, signedIn: null, signingIn: true, problem: null };
       const command = await find();
-      const account = command ? await chatGptAccount(command, env).catch(() => null) : null;
-      return { found: Boolean(command), signedIn: account, signingIn: Boolean(current), problem };
+      // Offline, Codex cannot say who is signed in. That is not the same as nobody.
+      let failed: string | null = null;
+      const account = command ? await chatGptAccount(command, env).catch(() => {
+        failed = "Could not check ChatGPT. Check your internet connection, then open this page again.";
+        return null;
+      }) : null;
+      return { found: Boolean(command), signedIn: account, signingIn: Boolean(current), problem: problem ?? failed };
     },
     /** Starts a sign-in, in place of one still open, and returns the page to show the owner. */
     async start(): Promise<string> {

@@ -494,10 +494,11 @@ function Reply({ profile, name, children }: { profile: CounterpartProfile | unde
 
 /** A failed run says what went wrong and, where it can, how to fix it. */
 function RunProblem({ outcome, error, openSettings }: { outcome: Run["outcome"]; error: string | null; openSettings: () => void }) {
+  const chatGpt = /not signed in to ChatGPT/.test(error ?? "");
   const key = /\b(401|403)\b|api key|unauthori[sz]ed/i.test(error ?? "");
   return <div className="run-problem" role="status">
-    <strong>{key ? "The model rejected the API key" : words(outcome ?? "Finished")}</strong>
+    <strong>{chatGpt ? "ChatGPT is not connected" : key ? "The model rejected the API key" : words(outcome ?? "Finished")}</strong>
     {error && <span>{error}</span>}
-    {key && <button type="button" className="button button-line" onClick={openSettings}>Fix in Settings</button>}
+    {(chatGpt || key) && <button type="button" className="button button-line" onClick={openSettings}>Fix in Settings</button>}
   </div>;
 }

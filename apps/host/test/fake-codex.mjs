@@ -24,6 +24,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ config: {} });
   } else if (method === "account/read") {
     // Signed in unless the test left a sign-in to finish; its file names the account.
+    if (existsSync(`${log}.account`) && readFileSync(`${log}.account`, "utf8") === "offline") { emit({ id, error: { message: "no network" } }); continue; }
     const account = existsSync(`${log}.account`) ? JSON.parse(readFileSync(`${log}.account`, "utf8")) : { type: "chatgpt", email: "ana@example.com", planType: "plus" };
     reply({ account, requiresOpenaiAuth: true });
   } else if (method === "account/logout") {

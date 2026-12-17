@@ -64,8 +64,10 @@ interface Frame {
     turn?: { id: string; status: string; error?: { message?: string; codexErrorInfo?: unknown } | null };
   };
   error?: { message?: string };
-  result?: { thread?: { id?: string }; turn?: { id?: string }; config?: { mcp_servers?: Record<string, unknown> | null } };
+  result?: { thread?: { id?: string }; turn?: { id?: string }; config?: { mcp_servers?: Record<string, unknown> | null }; account?: object | null };
 }
+
+const notConnected = () => new ProviderError("OpenDual is not signed in to ChatGPT. Connect it in Settings, Model.", false);
 
 class Connection {
   private nextId = 0;
@@ -82,6 +84,9 @@ class Connection {
     const connection = new Connection(await engine.start(controller.signal), controller);
     await connection.request("initialize", { clientInfo: { name: "opendual", title: null, version: "0.0.1" }, capabilities: { experimentalApi: true } });
     connection.send({ method: "initialized" });
+    // Without a sign-in Codex would retry for a quarter of a minute. A check that fails says nothing, so the call goes on.
+    const account = await connection.request("account/read", {}).catch(() => undefined);
+    if (account?.account === null) throw notConnected();
     return connection;
   }
 
@@ -152,6 +157,7 @@ function turnError(error: { message?: string; codexErrorInfo?: unknown } | null 
   const message = error?.message ?? "Codex did not finish the answer.";
   if (!error?.codexErrorInfo) return new Error(message);
   const info = JSON.stringify(error.codexErrorInfo);
+  if (/"httpStatusCode":401\b/.test(info)) return notConnected();
   const down = /serverOverloaded|internalServerError|rateLimitExceeded|httpConnectionFailed|responseStream|responseTooManyFailedAttempts/i.test(info)
     && !/"httpStatusCode":40[0134]\b/.test(info);
   return down ? new Error(message) : new ProviderError(message, false);

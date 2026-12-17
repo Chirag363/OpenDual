@@ -32,7 +32,7 @@ function fakeCodex(script: Script) {
           sent.push(frame);
           if (frame.method === "thread/start") threads++;
           const results: Record<string, object> = {
-            initialize: {}, "config/read": { config: { mcp_servers: { "my.server": { command: "x" } } } },
+            initialize: {}, "account/read": { account: { type: "chatgpt" } }, "config/read": { config: { mcp_servers: { "my.server": { command: "x" } } } },
             "thread/start": { thread: { id: `t${threads}` } }, "thread/inject_items": {}, "turn/start": { turn: { id: "u" } },
           };
           if (frame.method && results[frame.method]) push({ id: frame.id, result: results[frame.method] });

@@ -100,7 +100,7 @@ it("uses Codex only as the model: the whole chat is OpenDual's, with nothing of 
   expect(one!.thread).toMatchObject({ ephemeral: true, environments: [], sandbox: "read-only", baseInstructions: expect.stringContaining("personal assistant") });
   expect(one!.turn).toMatchObject({ effort: "medium" });
   expect(two!.items.map((item) => item.content?.[0]?.text)).toEqual(["What is up?", "Hello there", "And now?"]);
-  // API keys stay out of Codex, so it runs on the owner's own Codex sign-in.
+  // API keys stay out of Codex, so it runs on the owner's ChatGPT sign-in.
   expect([one!.openaiKey, one!.composioKey]).toEqual([null, null]);
   // The sign-in is OpenDual's own, in its own folder, whatever Codex in the terminal uses.
   expect(one!.codex).toEqual({ CODEX_HOME: join(app.dataDir, "codex") });
@@ -220,6 +220,16 @@ it("disconnects ChatGPT", async () => {
   expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected);
   expect(await app.json(ENGINE, codexStatusSchema, "DELETE")).toEqual({ ...connected, signedIn: null });
   expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null });
+
+  // A message now says what to do, instead of waiting for OpenAI to refuse it.
+  const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Signed out" });
+  expect(await app.finished((await say(app, conversation.id, "Hi")).id)).toMatchObject({ outcome: "provider_error", error: expect.stringContaining("not signed in to ChatGPT") });
+});
+
+it("does not take a failed check for a signed-out account", async () => {
+  const app = await codexHost();
+  writeFileSync(`${app.log}.account`, "offline");
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null, problem: expect.stringContaining("Could not check ChatGPT") });
 });
 
 it("explains a missing Codex instead of failing silently", async () => {

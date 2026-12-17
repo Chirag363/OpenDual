@@ -15,7 +15,7 @@ export function ProviderPicker({ value, pick, press, only }: { value: string; pi
     {groups.filter(({ id }) => !only || id === only).map(({ id, label }) => <div key={id} role="group" aria-label={label}>
       {!only && <h4>{label}</h4>}
       <div className="provider-grid">
-        {presets.filter((preset) => groupOf(preset) === id).map((preset) => <label key={preset.id} onPointerUp={(event) => { if (event.button === 0) press?.(preset.id); }}>
+        {presets.filter((preset) => groupOf(preset) === id).map((preset) => <label key={preset.id} onClick={(event) => { if (event.detail > 0) press?.(preset.id); }}>
           <input type="radio" name={name} value={preset.id} checked={preset.id === value} onChange={() => pick(preset.id)} />
           <Logo id={preset.id} name={preset.name} {...(preset.id === "custom" && { icon: Server })} />
           <span>{preset.name.replace(" (on this computer)", "").replace("Other OpenAI-compatible server", "Another server")}</span>

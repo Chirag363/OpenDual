@@ -1,5 +1,5 @@
 // Connecting a ChatGPT plan: one button, OpenAI's own sign-in page in the browser, then the account's name here.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CodexStatus } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -14,6 +14,8 @@ export function useChatGpt(api: DesktopApi, on = true) {
   const [checks, setChecks] = useState(0);
   /** While Codex opens the page, so a second click cannot replace the first sign-in. */
   const [busy, setBusy] = useState(false);
+  /** The same, at once: a click on a label reaches it twice, before anything is drawn again. */
+  const acting = useRef(false);
   useEffect(() => {
     if (!on) return;
     let current = true;
@@ -36,17 +38,19 @@ export function useChatGpt(api: DesktopApi, on = true) {
   }, [api, on, status]);
 
   const act = (action: () => Promise<CodexStatus>, failed = "Could not open the ChatGPT sign-in.") => {
+    if (acting.current) return;
+    acting.current = true;
     setProblem("");
     setBusy(true);
-    void action().then(setStatus, (error: unknown) => setProblem(errorText(error, failed))).finally(() => setBusy(false));
+    void action().then(setStatus, (error: unknown) => setProblem(errorText(error, failed))).finally(() => { acting.current = false; setBusy(false); });
   };
   const connect = () => act(() => api.connectChatGpt());
   return {
     status, busy, problem: problem || status?.problem || "",
     recheck: () => { setProblem(""); setChecks((count) => count + 1); },
     connect,
-    /** For a click on the ChatGPT choice itself: straight to the sign-in page, unless connected or already on the way. */
-    choose: () => { if (status?.found && !status.signedIn && !status.signingIn && !busy) connect(); },
+    /** For a click on the ChatGPT choice itself: straight to the sign-in page, unless connected, already on the way, or not known. */
+    choose: () => { if (status?.found && !status.signedIn && !status.signingIn && !problem && !status.problem) connect(); },
     disconnect: () => act(() => api.disconnectChatGpt(), "Could not disconnect ChatGPT."),
     cancel: () => act(() => api.cancelChatGpt()),
   };
