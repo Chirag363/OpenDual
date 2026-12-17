@@ -202,6 +202,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async cancelChatGpt() {
       return (await supervisor.client()).request("/v1/engines/codex/sign-in", codexStatusSchema, undefined, "DELETE");
     },
+    async disconnectChatGpt() {
+      return (await supervisor.client()).request("/v1/engines/codex", codexStatusSchema, undefined, "DELETE");
+    },
     async saveSettings(input: unknown) {
       const value = settingsSchema.parse(input);
       return (await supervisor.client()).request("/v1/settings", settingsSchema, value, "PUT");

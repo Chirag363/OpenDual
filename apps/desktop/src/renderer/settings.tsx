@@ -184,7 +184,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
 
   // The models the provider offers (for Codex, the ones your plan offers), so the model can be picked from a list.
   const keyState = credential?.source;
-  const chatGpt = useChatGpt(api, provider === "codex");
+  const chatGpt = useChatGpt(api, tab === "model");
   const account = provider === "codex" ? chatGpt.status?.signedIn : undefined;
   useEffect(() => {
     let current = true;
@@ -385,7 +385,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
-              <ProviderPicker value={custom ? "custom" : presetOf(settings).id} pick={(id) => {
+              <ProviderPicker value={custom ? "custom" : presetOf(settings).id} press={(id) => { if (id === "codex" && !busy) chatGpt.choose(); }} pick={(id) => {
                 const preset = presets.find((item) => item.id === id)!;
                 const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
                 setCustom(preset.id === "custom");

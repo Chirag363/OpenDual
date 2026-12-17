@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { abilitiesOf, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -209,9 +209,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (codexFound && !existsSync(codexFound.file)) codexFound = undefined;
     return codexFound ??= await findCodex();
   };
-  const engine = codexEngine(codexCommand, options.codex?.env ?? process.env);
+  // OpenDual's own Codex folder, so the owner connects ChatGPT here and never finds the terminal's sign-in already in use.
+  const codexEnv = { ...(options.codex?.env ?? process.env), CODEX_HOME: join(options.dataDir, "codex") };
+  mkdirSync(codexEnv.CODEX_HOME, { recursive: true });
+  const engine = codexEngine(codexCommand, codexEnv);
   const codex = codexModels(engine);
-  const signIn = chatGptSignIn(codexCommand, options.codex?.env ?? process.env, () => codex.renew());
+  const signIn = chatGptSignIn(codexCommand, codexEnv, () => codex.renew());
   const closeCodex = () => {
     signIn.cancel();
     codex.close();
@@ -652,13 +655,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         if (provider !== "codex") return respond(response, 200, { models: await modelsFor(provider, baseUrl) });
         const command = await codexCommand();
         if (!command) throw new Error("Codex was not found.");
-        return respond(response, 200, { models: await listCodexModels(command, options.codex?.env) });
+        return respond(response, 200, { models: await listCodexModels(command, codexEnv) });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new RequestError(502, `Could not list models: ${secretRedactor(process.env)(detail).slice(0, 300)}`);
       }
     }
     if (collection === "engines" && id === "codex" && action === undefined && method === "GET") {
+      return respond(response, 200, await signIn.status());
+    }
+    if (collection === "engines" && id === "codex" && action === undefined && method === "DELETE") {
+      try {
+        await signIn.disconnect();
+      } catch (error) {
+        throw new RequestError(502, `Could not disconnect ChatGPT: ${secretRedactor(process.env)(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
+      }
       return respond(response, 200, await signIn.status());
     }
     if (collection === "engines" && id === "codex" && action === "sign-in") {

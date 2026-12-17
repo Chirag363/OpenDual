@@ -1,5 +1,5 @@
 // A local Codex fixture: its model list, and an app server that answers as the newest user text asks.
-import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -26,6 +26,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     // Signed in unless the test left a sign-in to finish; its file names the account.
     const account = existsSync(`${log}.account`) ? JSON.parse(readFileSync(`${log}.account`, "utf8")) : { type: "chatgpt", email: "ana@example.com", planType: "plus" };
     reply({ account, requiresOpenaiAuth: true });
+  } else if (method === "account/logout") {
+    writeFileSync(`${log}.account`, "null");
+    reply({});
   } else if (method === "account/login/start") {
     reply({ type: params.type, loginId: "login-1", authUrl: "https://auth.openai.com/oauth/authorize?state=x" });
     emit({ method: "account/login/completed", params: { loginId: "an-older-login", success: true, error: null } });
@@ -52,6 +55,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (log) appendFileSync(log, `${JSON.stringify({
       catalog: JSON.parse(readFileSync(JSON.parse(catalog.slice(catalog.indexOf("=") + 1)), "utf8")), thread, items, turn: params,
       openaiKey: process.env.OPENAI_API_KEY ?? null, composioKey: process.env.COMPOSIO_API_KEY ?? null,
+      codex: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^codex_/i.test(name))),
     })}\n`);
     reply({ turn: { id: turnId, status: "inProgress" } });
     const usage = { inputTokens: 10, outputTokens: 5 };

@@ -247,7 +247,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
     <fieldset disabled={busy}>
       <legend className="sr-only">Where the model comes from</legend>
       <div className="setup-kinds">
-        {kinds.map(({ id, name, detail }) => <label key={id}>
+        {kinds.map(({ id, name, detail }) => <label key={id} onPointerUp={(event) => { if (id === "subscription" && event.button === 0 && !busy) chatGpt.choose(); }}>
           <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "subscription" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
           <span><strong>{name}</strong><span>{detail}</span>
             {id === "subscription" && chatGpt.status?.signedIn && <em>Connected</em>}</span>

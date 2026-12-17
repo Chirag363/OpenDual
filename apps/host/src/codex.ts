@@ -16,7 +16,8 @@ export interface CodexCommand {
   args: string[];
 }
 
-const SECRET_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_API_KEY$|COMPOSIO_API_KEY$|OPENDUAL_)/i;
+/** Keys, and Codex settings from the terminal, which could bring a sign-in of their own. */
+const SECRET_ENV = /^(ANTHROPIC_|OPENAI_|CODEX_|COMPOSIO_API_KEY$|OPENDUAL_)/i;
 
 /**
  * The owner's Codex: OPENDUAL_CODEX_PATH, else `codex` on PATH, else (Windows) the one inside the Codex app.
@@ -37,9 +38,9 @@ export async function findCodex(env: NodeJS.ProcessEnv = process.env): Promise<C
   return undefined;
 }
 
-/** The environment Codex gets: everything but API keys, so it runs on the owner's Codex sign-in. */
+/** The environment Codex gets: everything but API keys, so it runs on the owner's ChatGPT sign-in in CODEX_HOME. */
 function codexEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !SECRET_ENV.test(entry[0])));
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && (entry[0] === "CODEX_HOME" || !SECRET_ENV.test(entry[0]))));
 }
 
 /** A short command's output, without blocking the host. */
@@ -121,9 +122,9 @@ const SIGN_IN_MS = 10 * 60_000;
 
 /**
  * The owner's ChatGPT sign-in, done by their own Codex: it makes OpenAI's sign-in page, receives the answer and keeps
- * the sign-in. OpenDual only opens the page and learns whether it worked.
+ * the sign-in in OpenDual's own folder. OpenDual only opens the page and learns whether it worked.
  */
-export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv, signedIn: () => void) {
+export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv, changed: () => void) {
   let current: AbortController | undefined;
   let problem: string | null = null;
   /** Ends a sign-in still open. Codex may have just finished it unseen, so running processes are renewed all the same. */
@@ -131,7 +132,7 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
     if (!current) return;
     current.abort();
     current = undefined;
-    signedIn();
+    changed();
   };
   return {
     async status(): Promise<CodexStatus> {
@@ -159,7 +160,7 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
         const { loginId, authUrl } = await server.request("account/login/start", { type: "chatgpt" }) as { loginId?: string; authUrl?: string };
         if (!authUrl) throw new Error("Codex did not open a sign-in page. Update Codex, then try again.");
         void server.notified("account/login/completed", (params) => params.loginId === loginId).then((result) => {
-          if (result.success) signedIn();
+          if (result.success) changed();
           end(result.success ? null : `ChatGPT was not connected: ${String(result.error ?? "the sign-in did not finish")}`.slice(0, 300));
         }, () => end(late.aborted ? "The sign-in took too long. Try again." : "Codex stopped before the sign-in finished. Try again.")).finally(() => server?.close());
         return authUrl;
@@ -172,6 +173,20 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
     cancel(): void {
       stop();
       problem = null;
+    },
+    /** Forgets OpenDual's sign-in. One kept by Codex elsewhere on this computer is another sign-in, and stays. */
+    async disconnect(): Promise<void> {
+      stop();
+      problem = null;
+      const command = await find();
+      if (!command) throw new Error("Codex was not found.");
+      const server = await appServer(command, env, AbortSignal.timeout(20_000));
+      try {
+        await server.request("account/logout", {});
+      } finally {
+        server.close();
+        changed();
+      }
     },
   };
 }

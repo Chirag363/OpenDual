@@ -213,7 +213,6 @@ export function codexModels(engine: CodexEngine) {
     // Read on every call, since Codex picks up a server the owner adds while it runs.
     const own = (await connection.request("config/read", {}))?.config?.mcp_servers ?? {};
     // ponytail: request.maxTokens is not sent, since Codex takes no such limit. The loop still counts what each answer used.
-    // The owner's general Codex notes (~/.codex/AGENTS.md) still reach the model; Codex has no switch for them.
     const thread = await connection.request("thread/start", {
       cwd: engine.scratch, ephemeral: true, experimentalRawEvents: true, approvalPolicy: "never", sandbox: "read-only",
       // No environment means no files and no commands, whatever else is on.

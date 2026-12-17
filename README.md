@@ -116,7 +116,7 @@ Settings saved in the app take precedence. `OPENAI_API_KEY` from the environment
 
 Choose **ChatGPT subscription**, then **Connect ChatGPT**. Your browser opens OpenAI's sign-in page; pick your account and OpenDual shows it as connected. This goes through OpenAI's Codex, which needs to be installed: the Codex app, or the `codex` CLI on your PATH. You can override the program with `OPENDUAL_CODEX_PATH`.
 
-- **Sign-in:** Codex keeps the sign-in, and Codex on the same computer uses it too. OpenDual never sees your password or the sign-in itself, and it keeps API keys out of Codex's environment.
+- **Sign-in:** it belongs to OpenDual alone. Codex in your terminal keeps its own, and neither uses the other's. You sign in on OpenAI's page, so OpenDual never sees your password. Codex keeps the sign-in in OpenDual's data folder on this computer; **Disconnect** removes it.
 - **Only the model:** tools, apps, MCP servers, memory and approvals are OpenDual's, the same as with any other model. Codex's own tools, file access and servers are switched off.
 - **Apps:** apps you connected in ChatGPT are not used. Connect them in **Settings → Apps** or **Settings → MCP servers**, so OpenDual's approvals cover them.
 

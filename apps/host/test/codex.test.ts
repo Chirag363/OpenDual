@@ -27,7 +27,8 @@ afterEach(async () => {
 async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<HostOptions["initialSettings"]> = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-codex-"));
   const log = join(dataDir, "..", `${dataDir.split(/[\\/]/).at(-1)}-calls.jsonl`);
-  const env = { ...process.env, FAKE_CODEX_LOG: log, OPENAI_API_KEY: "must-not-reach-codex", COMPOSIO_API_KEY: "must-not-reach-codex" };
+  const env = { ...process.env, FAKE_CODEX_LOG: log, OPENAI_API_KEY: "must-not-reach-codex", COMPOSIO_API_KEY: "must-not-reach-codex",
+    CODEX_HOME: "the-terminals-codex", CODEX_ACCESS_TOKEN: "must-not-reach-codex" };
   const host: OpenDualHost = await startHost({
     dataDir, port: 0, tools: [],
     codex: { command: { file: process.execPath, args: [fake] }, env },
@@ -57,7 +58,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
     throw new Error("run did not finish");
   }
   const calls = () => readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as {
-    openaiKey: string | null; composioKey: string | null; catalog: { models: object[] };
+    openaiKey: string | null; composioKey: string | null; codex: Record<string, string>; catalog: { models: object[] };
     thread: Record<string, unknown>; items: { content?: { text: string }[] }[]; turn: Record<string, unknown>;
   });
   async function* events(conversationId: string, after = 0) {
@@ -81,7 +82,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
       controller.abort();
     }
   }
-  return { host, json, finished, calls, log, events };
+  return { host, dataDir, json, finished, calls, log, events };
 }
 
 async function say(app: Awaited<ReturnType<typeof codexHost>>, conversationId: string, text: string) {
@@ -101,6 +102,9 @@ it("uses Codex only as the model: the whole chat is OpenDual's, with nothing of 
   expect(two!.items.map((item) => item.content?.[0]?.text)).toEqual(["What is up?", "Hello there", "And now?"]);
   // API keys stay out of Codex, so it runs on the owner's own Codex sign-in.
   expect([one!.openaiKey, one!.composioKey]).toEqual([null, null]);
+  // The sign-in is OpenDual's own, in its own folder, whatever Codex in the terminal uses.
+  expect(one!.codex).toEqual({ CODEX_HOME: join(app.dataDir, "codex") });
+  expect(existsSync(join(app.dataDir, "codex"))).toBe(true);
 });
 
 it("asks before a tool Codex chose runs, then gives Codex the result", async () => {
@@ -210,6 +214,13 @@ it("connects ChatGPT through OpenAI's page, can be cancelled, and says why it fa
   await start();
   expect(await settled()).toEqual(connected);
 }, 20_000);
+
+it("disconnects ChatGPT", async () => {
+  const app = await codexHost();
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected);
+  expect(await app.json(ENGINE, codexStatusSchema, "DELETE")).toEqual({ ...connected, signedIn: null });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null });
+});
 
 it("explains a missing Codex instead of failing silently", async () => {
   vi.stubEnv("OPENDUAL_CODEX_PATH", join(tmpdir(), "no-such-codex.exe"));
