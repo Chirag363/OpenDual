@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { colorKey } from "@opendual/conversation";
@@ -23,10 +23,9 @@ export function Frame({ title, dismiss, footer, wide, children }: { title: strin
 }
 
 /** Change a counterpart's name, role and personality. A request in progress stops, since it started under the old profile. */
-export function EditCounterpart({ api, profile, settings, working, dismiss, saved, reload }: {
+export function EditCounterpart({ api, profile, working, dismiss, saved, reload }: {
   api: DesktopApi;
   profile: CounterpartProfile;
-  settings: Settings | undefined;
   working: boolean;
   dismiss: () => void;
   saved: (profile: CounterpartProfile) => void;
@@ -38,14 +37,10 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
     color: colorKey(profile), traits: profile.traits ?? { tone: 50, detail: 50, initiative: 30 },
   }));
   const [role, setRole] = useState(profile.role);
-  // Codex cannot ask before it acts, so under a Codex default a counterpart names its own API model.
   const isDefault = profile.id === DEFAULT_COUNTERPART_ID;
-  const codex = settings?.provider === "codex" && !isDefault;
-  const [model, setModel] = useState(() => profile.model.kind === "configured"
-    ? { provider: profile.model.provider ?? "anthropic", modelId: profile.model.modelId } : { provider: "anthropic" as const, modelId: "" });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const valid = !!persona.name.trim() && !!persona.style.trim() && !!role.trim() && (!codex || !!model.modelId.trim());
+  const valid = !!persona.name.trim() && !!persona.style.trim() && !!role.trim();
 
   async function save() {
     setBusy(true);
@@ -54,7 +49,6 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
       saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color } : {
         revision: profile.revision, name: persona.name.trim(), role: role.trim(), style: persona.style.trim(),
         responsibilities: lines(persona.responsibilities), color: persona.color, traits: persona.traits,
-        ...(codex && { model: { kind: "configured", provider: model.provider, modelId: model.modelId.trim() } }),
       }));
     } catch (error) {
       setProblem(errorText(error, "Could not save the changes."));
@@ -72,17 +66,6 @@ export function EditCounterpart({ api, profile, settings, working, dismiss, save
       nameOnly={isDefault}>
       <label className="wizard-wide">Role<input value={role} maxLength={80} onChange={(event) => setRole(event.target.value)} /></label>
     </PersonaFields>
-    {codex && <fieldset className="edit-model">
-      <legend>Its model</legend>
-      <p className="settings-note">Codex cannot ask before it acts, so {profile.name} uses an API model. Save that provider's key in Settings, Model.</p>
-      <div className="settings-grid">
-        <label>Provider<select value={model.provider} onChange={(event) => setModel({ ...model, provider: event.target.value as typeof model.provider })}>
-          <option value="anthropic">Anthropic</option>
-          <option value="openai-compatible">OpenAI-compatible</option>
-        </select></label>
-        <label>Model ID<input value={model.modelId} maxLength={200} placeholder="claude-sonnet-5-5" onChange={(event) => setModel({ ...model, modelId: event.target.value })} /></label>
-      </div>
-    </fieldset>}
   </Frame>;
 }
 

@@ -63,4 +63,6 @@ export const migrations = [
   counterpartMigration,
   scopedMemoryMigration,
   grantMigration,
+  // Codex is only a model now, so it has no threads or file access of its own to keep.
+  "DROP TABLE codex_threads; UPDATE settings SET body = json_remove(body, '$.codexSandbox');",
 ] as const;

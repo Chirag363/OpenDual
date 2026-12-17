@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { checkConnection, codexNextStep, presetOf } from "../src/shared/model-setup.ts";
+import { checkConnection, groupOf, presetOf, presets } from "../src/shared/model-setup.ts";
+import { isOpenAiPage } from "../src/shared/web-link.ts";
 
 const ollama = { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "llama3.2" } as const;
 
@@ -21,10 +22,14 @@ it("says what to do next for each kind of failure", () => {
   expect(checkConnection(openai, { error: "500: oops" })).toMatchObject({ ok: false, text: "Could not connect: 500: oops" });
 });
 
-it("knows the preset for saved settings and what Codex still needs", () => {
+it("knows the preset for saved settings and groups presets by how you get in", () => {
   expect(presetOf(ollama).id).toBe("ollama");
   expect(presetOf({ provider: "openai-compatible", baseUrl: "https://example.com/v1" }).id).toBe("custom");
-  expect(codexNextStep({ found: false, signedIn: null })).toContain("Install");
-  expect(codexNextStep({ found: true, signedIn: null })).toContain("sign in");
-  expect(codexNextStep({ found: true, signedIn: "ana@example.com" })).toBeUndefined();
+  const group = (id: string) => groupOf(presets.find((preset) => preset.id === id)!);
+  expect(["codex", "anthropic", "openai", "ollama", "custom"].map(group)).toEqual(["subscription", "key", "key", "local", "key"]);
+});
+
+it("opens a ChatGPT sign-in only on OpenAI's own pages", () => {
+  for (const url of ["https://auth.openai.com/oauth/authorize?x=1", "https://chatgpt.com/auth"]) expect(isOpenAiPage(url)).toBe(true);
+  for (const url of ["http://auth.openai.com/", "https://openai.com.evil.example/", "https://evilopenai.com/", "javascript:alert(1)", "nope"]) expect(isOpenAiPage(url)).toBe(false);
 });

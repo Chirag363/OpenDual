@@ -1,17 +1,17 @@
-// The Codex engine against a fake `codex` program: how it is called, what streams back, and what Codex never gets.
-import { readFileSync, writeFileSync } from "node:fs";
+// Codex as the model, against a fake `codex` program: what it is given, what streams back, and what it never gets.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
-import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import {
-  approvalSchema, approvalsSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema, runsSchema, settingsSchema,
-  streamEventSchema, workspaceStatusSchema, type Run,
+  approvalSchema, approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
+  streamEventSchema, type Run,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ZodType } from "zod";
+import { codexEngine } from "../src/codex.ts";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 
@@ -26,20 +26,20 @@ afterEach(async () => {
 
 async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<HostOptions["initialSettings"]> = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-codex-"));
-  const workspace = await mkdtemp(join(tmpdir(), "opendual-workspace-"));
   const log = join(dataDir, "..", `${dataDir.split(/[\\/]/).at(-1)}-calls.jsonl`);
-  const env = { ...process.env, FAKE_CODEX_LOG: log, OPENAI_API_KEY: "must-not-reach-codex", COMPOSIO_API_KEY: "must-not-reach-codex" };
+  const env = { ...process.env, FAKE_CODEX_LOG: log, OPENAI_API_KEY: "must-not-reach-codex", COMPOSIO_API_KEY: "must-not-reach-codex",
+    CODEX_HOME: "the-terminals-codex", CODEX_ACCESS_TOKEN: "must-not-reach-codex" };
   const host: OpenDualHost = await startHost({
     dataDir, port: 0, tools: [],
-    codex: { command: { file: process.execPath, args: [fake] }, workspace, env },
+    codex: { command: { file: process.execPath, args: [fake] }, env },
     initialSettings: { provider: "codex", model: "default", effort: "medium", policy: DEFAULT_POLICY, ...settings },
     ...extra,
   });
   cleanup.push(async () => {
     await host.close();
     await rm(dataDir, { recursive: true, force: true });
-    await rm(workspace, { recursive: true, force: true });
     await rm(log, { force: true });
+    for (const end of ["release", "account", "sign-in"]) await rm(`${log}.${end}`, { force: true });
   });
   const auth = { Authorization: `Bearer ${readToken(dataDir)}` };
   async function json<T>(path: string, schema: ZodType<T>, method = "GET", body?: object): Promise<T> {
@@ -58,8 +58,8 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
     throw new Error("run did not finish");
   }
   const calls = () => readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as {
-    args: string[]; input: string; openaiKey: string | null; composioKey: string | null;
-    threadRequest: { method: string; params: Record<string, unknown> }; turn: Record<string, unknown>;
+    openaiKey: string | null; composioKey: string | null; codex: Record<string, string>; catalog: { models: object[] };
+    thread: Record<string, unknown>; items: { content?: { text: string }[] }[]; turn: Record<string, unknown>;
   });
   async function* events(conversationId: string, after = 0) {
     const controller = new AbortController();
@@ -82,51 +82,47 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
       controller.abort();
     }
   }
-  return { host, json, finished, calls, workspace, events };
+  return { host, dataDir, json, finished, calls, log, events };
 }
 
-it("resumes a Codex thread with its current message and reply style", async () => {
+async function say(app: Awaited<ReturnType<typeof codexHost>>, conversationId: string, text: string) {
+  return app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId, text }));
+}
+
+it("uses Codex only as the model: the whole chat is OpenDual's, with nothing of Codex's own", async () => {
   const app = await codexHost();
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Codex" });
-  const base = `/v1/conversations/${conversation.id}`;
-
-  const first = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "What is in this folder?" }));
-  expect(await app.finished(first.id)).toMatchObject({ outcome: "done", error: null });
-  const second = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "And now?" }));
-  expect(await app.finished(second.id)).toMatchObject({ outcome: "done" });
+  expect(await app.finished((await say(app, conversation.id, "What is up?")).id)).toMatchObject({ outcome: "done", error: null });
+  expect(await app.finished((await say(app, conversation.id, "And now?")).id)).toMatchObject({ outcome: "done", counterpart: { provider: "codex", runner: "agent" } });
 
   const [one, two] = app.calls();
-  expect(one!.args).toEqual(["app-server", "--listen", "stdio://"]);
-  expect(one!.threadRequest).toMatchObject({ method: "thread/start", params: { cwd: app.workspace, sandbox: "read-only", approvalPolicy: "never" } });
-  expect(one!.turn).toMatchObject({ effort: "medium", sandboxPolicy: { type: "readOnly", networkAccess: false } });
-  expect(one!.input).toContain("<assistant_instructions>");
-  expect(one!.input).toContain("Skip the self-introduction unless asked.");
-  expect(one!.input.endsWith("What is in this folder?")).toBe(true);
-  expect(two!.threadRequest).toMatchObject({ method: "thread/resume", params: { threadId: "thread-1" } });
-  expect(two!.input).toBe("<reply_style>\nReply directly in the first person. Skip the self-introduction unless asked.\n</reply_style>\n\nAnd now?");
-  // API keys stay out of Codex, so it runs on the owner's own Codex sign-in.
-  expect([one!.openaiKey, two!.openaiKey]).toEqual([null, null]);
-  expect([one!.composioKey, two!.composioKey]).toEqual([null, null]);
-
-  const messages = await app.json(`${base}/messages`, messagesSchema);
-  expect(messages.filter((message) => message.role === "assistant").map((message) => message.text)).toEqual(["Hello from thread-1", "Hello from thread-1"]);
+  expect(one!.catalog.models).toEqual([expect.objectContaining({ slug: "gpt-a", tool_mode: null, multi_agent_version: null, shell_type: "disabled" })]);
+  expect(one!.thread).toMatchObject({ ephemeral: true, environments: [], sandbox: "read-only", baseInstructions: expect.stringContaining("personal assistant") });
+  expect(one!.turn).toMatchObject({ effort: "medium" });
+  expect(two!.items.map((item) => item.content?.[0]?.text)).toEqual(["What is up?", "Hello there", "And now?"]);
+  // API keys stay out of Codex, so it runs on the owner's ChatGPT sign-in.
+  expect([one!.openaiKey, one!.composioKey]).toEqual([null, null]);
+  // The sign-in is OpenDual's own, in its own folder, whatever Codex in the terminal uses.
+  expect(one!.codex).toEqual({ CODEX_HOME: join(app.dataDir, "codex") });
+  expect(existsSync(join(app.dataDir, "codex"))).toBe(true);
 });
 
-it("changes workspace access for subsequent runs and gives Codex the bounded write policy", async () => {
-  const app = await codexHost({}, { model: "gpt-test" });
-  const workspace = await app.json("/v1/workspace", workspaceStatusSchema);
-  expect(workspace).toEqual({ provider: "codex", path: app.workspace, unavailable: null, codexSandbox: "read-only" });
-  await app.json("/v1/workspace", workspaceStatusSchema, "PUT", { codexSandbox: "workspace-write" });
-  const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Edit" });
-  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Write a file" }));
-  await app.finished(run.id);
-  expect(app.calls()[0]).toMatchObject({
-    threadRequest: { params: { sandbox: "workspace-write", model: "gpt-test" } },
-    turn: { cwd: app.workspace, sandboxPolicy: {
-      type: "workspaceWrite", writableRoots: [app.workspace], networkAccess: false, excludeTmpdirEnvVar: true, excludeSlashTmp: true,
-    } },
-  });
-  expect(readFileSync(join(app.workspace, "hello.txt"), "utf8")).toBe("Fixture file written.");
+it("asks before a tool Codex chose runs, then gives Codex the result", async () => {
+  const app = await codexHost({ tools: undefined });
+  const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Note" });
+  const run = await say(app, conversation.id, "Save a note");
+  const pending = await vi.waitFor(async () => {
+    const [approval] = await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema);
+    expect(approval).toMatchObject({ tool: "write_note", status: "pending", input: { text: "from Codex" } });
+    return approval!;
+  }, 10_000);
+  expect(app.calls()).toHaveLength(1);
+  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.id, decision: "approve" }));
+  expect(await app.finished(run.id)).toMatchObject({ outcome: "done" });
+  expect(app.calls()[0]!.thread.dynamicTools).toEqual(expect.arrayContaining([expect.objectContaining({ name: "write_note" })]));
+  expect(app.calls()[1]!.items.slice(-2)).toEqual([
+    expect.objectContaining({ type: "function_call", call_id: "call_1" }), expect.objectContaining({ type: "function_call_output", call_id: "call_1" }),
+  ]);
 });
 
 it("delivers a true reply delta over SSE before the run finishes and replays from the cursor", async () => {
@@ -143,17 +139,17 @@ it("delivers a true reply delta over SSE before the run finishes and replays fro
     break;
   }
   expect(cursor).toBeGreaterThan(0);
-  writeFileSync(join(app.workspace, "release-reply"), "");
+  writeFileSync(`${app.log}.release`, "");
   const remaining: string[] = [];
   for await (const event of app.events(conversation.id, cursor)) {
     expect(event.seq).toBeGreaterThan(cursor);
     if (event.data.type === "text.delta") remaining.push(event.data.delta);
     if (event.data.type === "run.updated" && event.data.run.status === "finished") break;
   }
-  expect(remaining).toEqual(["from thread-1"]);
+  expect(remaining).toEqual(["there"]);
 });
 
-it("stops a streaming Codex run and keeps its partial reply", async () => {
+it("stops a streaming reply, leaving the part already shown in the log", async () => {
   const app = await codexHost();
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Stop" });
   const base = `/v1/conversations/${conversation.id}`;
@@ -164,7 +160,13 @@ it("stops a streaming Codex run and keeps its partial reply", async () => {
     break;
   }
   expect(await app.finished(run.id)).toMatchObject({ outcome: "stopped" });
-  expect((await app.json(`${base}/messages`, messagesSchema)).at(-1)).toMatchObject({ role: "assistant", text: "Hello" });
+  expect(await app.json(`${base}/messages`, messagesSchema)).toHaveLength(1);
+  const shown: string[] = [];
+  for await (const event of app.events(conversation.id)) {
+    if (event.data.type === "text.delta") shown.push(event.data.delta);
+    if (event.data.type === "run.updated" && event.data.run.status === "finished") break;
+  }
+  expect(shown).toEqual(["Hello "]);
 });
 
 it("lists the models the owner's Codex plan offers, for the picker in Settings", async () => {
@@ -175,47 +177,76 @@ it("lists the models the owner's Codex plan offers, for the picker in Settings",
   ] });
 });
 
-it("says whether Codex is installed and signed in, without exposing anything else", async () => {
+const connected = { found: true, signedIn: "ana@example.com · Plus plan", signingIn: false, problem: null };
+const ENGINE = "/v1/engines/codex";
+
+it("names the connected ChatGPT account, and does not take an API key in Codex for a plan", async () => {
   const app = await codexHost();
-  expect(await app.json("/v1/engines/codex", codexStatusSchema)).toEqual({ found: true, signedIn: "Logged in using ChatGPT" });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected);
+  writeFileSync(`${app.log}.account`, JSON.stringify({ type: "apiKey" }));
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null });
+});
+
+it("connects ChatGPT through OpenAI's page, can be cancelled, and says why it failed", async () => {
+  const app = await codexHost();
+  writeFileSync(`${app.log}.account`, "null");
+  const waiting = { ...connected, signedIn: null, signingIn: true };
+  const start = () => app.json(`${ENGINE}/sign-in`, codexSignInSchema, "POST");
+  const settled = () => vi.waitFor(async () => {
+    const status = await app.json(ENGINE, codexStatusSchema);
+    expect(status.signingIn).toBe(false);
+    return status;
+  }, 10_000);
+
+  expect(await start()).toEqual({ url: "https://auth.openai.com/oauth/authorize?state=x" });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(waiting);
+  // Opening the page again replaces the first try, which must not end the second.
+  await start();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(waiting);
+  expect(await app.json(`${ENGINE}/sign-in`, codexStatusSchema, "DELETE")).toEqual({ ...waiting, signingIn: false });
+
+  writeFileSync(`${app.log}.sign-in`, "access denied");
+  await start();
+  expect(await settled()).toEqual({ ...waiting, signingIn: false, problem: "ChatGPT was not connected: access denied" });
+
+  writeFileSync(`${app.log}.sign-in`, "");
+  await start();
+  expect(await settled()).toEqual(connected);
+}, 20_000);
+
+it("disconnects ChatGPT", async () => {
+  const app = await codexHost();
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected);
+  expect(await app.json(ENGINE, codexStatusSchema, "DELETE")).toEqual({ ...connected, signedIn: null });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null });
+
+  // A message now says what to do, instead of waiting for OpenAI to refuse it.
+  const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Signed out" });
+  expect(await app.finished((await say(app, conversation.id, "Hi")).id)).toMatchObject({ outcome: "provider_error", error: expect.stringContaining("not signed in to ChatGPT") });
+});
+
+it("does not take a failed check for a signed-out account", async () => {
+  const app = await codexHost();
+  writeFileSync(`${app.log}.account`, "offline");
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null, problem: expect.stringContaining("Could not check ChatGPT") });
 });
 
 it("explains a missing Codex instead of failing silently", async () => {
   vi.stubEnv("OPENDUAL_CODEX_PATH", join(tmpdir(), "no-such-codex.exe"));
-  const app = await codexHost({ codex: { workspace: tmpdir() } });
+  const app = await codexHost({ codex: {} });
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Missing" });
   const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Hi" }));
   expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_error", error: expect.stringContaining("Codex was not found") });
 });
 
-it("delivers a reminder without a model call while Codex is selected", async () => {
-  let time = Date.parse("2026-12-03T09:00:00Z");
-  let tick: (() => void) | undefined;
-  const clock = { now: () => time, poll: (callback: () => void) => { tick = callback; return () => { tick = undefined; }; } };
-  const app = await codexHost({
-    scheduleClock: clock, tools: undefined,
-    provider: scriptedProvider([call({ name: "remind_me", input: { at: "2026-12-03T09:01:00Z", text: "Stretch" } }), say("Set.")]),
-  }, { provider: "anthropic", model: "claude-test" });
-  const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Reminder" });
-  const base = `/v1/conversations/${conversation.id}`;
-  const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Remind me to stretch" }));
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const [pending] = (await app.json(`${base}/approvals`, approvalsSchema)).filter((approval) => approval.status === "pending");
-    if (pending) {
-      await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.id, decision: "approve" }));
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  await app.finished(run.id);
-  const current = await app.json("/v1/settings", settingsSchema);
-  await app.json("/v1/settings", settingsSchema, "PUT", { ...current, provider: "codex", model: "default" });
-  time += 60_000;
-  tick?.();
-  const runs = await app.json(`${base}/runs`, runsSchema);
-  expect(runs[0]!.origin).toEqual({ type: "message", presence: "desktop" });
-  expect(runs[1]!.origin).toEqual({ type: "schedule", kind: "reminder", routineId: expect.any(String) });
-  expect(await app.finished(runs[1]!.id)).toMatchObject({ outcome: "done" });
-  const messages = await app.json(`${base}/messages`, messagesSchema);
-  expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "Reminder: Stretch" });
+it("removes the model list it wrote for a Codex process when that process ends", async () => {
+  const engine = codexEngine(async () => ({ file: process.execPath, args: [fake] }), process.env);
+  const controller = new AbortController();
+  await engine.start(controller.signal);
+  expect(readdirSync(engine.scratch)).toHaveLength(1);
+  controller.abort();
+  await vi.waitFor(() => expect(readdirSync(engine.scratch)).toEqual([]));
+  engine.close();
+  expect(existsSync(engine.scratch)).toBe(false);
 });

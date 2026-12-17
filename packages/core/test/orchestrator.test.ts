@@ -39,23 +39,19 @@ it("runs one trigger at a time per conversation, conversations side by side, on 
   await app.finished(second.id);
 });
 
-it("picks the runner from the provider and the run's origin", async () => {
+it("picks the runner from the run's origin", async () => {
   const normal = (origin: RunOrigin) => ({ lane: "normal" as const, origin });
   const schedule = (kind: ScheduledKind) => normal({ type: "schedule", kind });
-  expect(chooseRunner({ provider: "anthropic" }, normal(typed))).toBe("agent");
-  expect(chooseRunner({ provider: "openai-compatible" }, schedule("reminder"))).toBe("agent");
-  expect(chooseRunner({ provider: "codex" }, normal(typed))).toBe("engine");
-  expect(chooseRunner({ provider: "codex" }, schedule("cron"))).toBe("engine");
-  expect(chooseRunner({ provider: "codex" }, schedule("reminder"))).toBe("scheduled");
-  expect(chooseRunner({ provider: "codex" }, schedule("follow_up"))).toBe("scheduled");
+  expect(chooseRunner(normal(typed))).toBe("agent");
+  for (const kind of ["cron", "reminder", "follow_up"] as const) expect(chooseRunner(schedule(kind))).toBe("agent");
 
-  const scheduled = vi.fn<Runner>(async () => done());
-  const app = setup({ scheduled }, { settings: { ...settings, provider: "codex" } });
+  const agent = vi.fn<Runner>(async () => done());
+  const app = setup({ agent });
   const origin = { type: "schedule", kind: "reminder", routineId: "r1" } as const;
   const run = app.orchestrator.submit({ conversationId: "a", origin, text: "Stretch" })!;
   expect(run).toMatchObject({ lane: "normal", origin });
   await app.finished(run.id);
-  expect(scheduled).toHaveBeenCalledWith(expect.objectContaining({ kind: "reminder", system: "System prompt" }));
+  expect(agent).toHaveBeenCalledWith(expect.objectContaining({ kind: "reminder", system: "System prompt" }));
 });
 
 it("asks the owner through an approval and continues the run with the answer, once", async () => {
@@ -143,13 +139,7 @@ it("fails one run, not the host, when the settings cannot be read", async () => 
   expect(app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Again" })).toBeDefined();
 });
 
-it("refuses handed-off work under Codex, which cannot ask before acting", async () => {
-  const app = setup({}, { settings: { ...settings, provider: "codex" } });
-  const run = app.orchestrator.submit({ conversationId: "a", origin: { type: "hand_off" }, text: "Send it." })!;
-  expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_unavailable", error: expect.stringContaining("Codex cannot ask") });
-});
-
-it("treats a run started by an app event like a hand-off: every change asks, and Codex cannot run it", async () => {
+it("treats a run started by an app event like a hand-off: every change asks", async () => {
   const origin = { type: "connector", app: "gmail", event: "new_email" } as const;
   const lenient = { ...settings, policy: { ...settings.policy, classes: { ...settings.policy.classes, write: "allow" as const } } };
   const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
@@ -160,9 +150,6 @@ it("treats a run started by an app event like a hand-off: every change asks, and
   app.orchestrator.stop(app.runs.get(run.id)!);
   expect(await app.finished(run.id)).toMatchObject({ outcome: "stopped" });
 
-  const codex = setup({}, { settings: { ...settings, provider: "codex" } });
-  const refused = codex.orchestrator.submit({ conversationId: "a", origin, text: "A new email arrived." })!;
-  expect(await codex.finished(refused.id)).toMatchObject({ outcome: "provider_unavailable", error: expect.stringContaining("app event") });
 });
 
 it("expires an unanswered approval, and cancels one whose run is stopped, without running the tool", async () => {
@@ -242,10 +229,8 @@ it("stops active runs on close, waits for them, and takes no new triggers", asyn
 it("prepares a scheduled meeting without a model, under any provider", async () => {
   const meeting = { title: "Weekly sync", startsAt: 5_000, participants: ["Sam"] };
   const origin = { type: "schedule", kind: "meeting", meeting } as const;
-  for (const provider of ["anthropic", "codex"] as const) {
-    expect(chooseRunner({ provider }, { lane: "normal", origin })).toBe("scheduled");
-  }
-  const app = setup({ scheduled: scheduledRunner({ memory: { transcript: () => [], prepareMeeting: (id, details, signal) => app.memory.prepareMeeting(id, details, signal) }, now: () => 1 }) });
+  expect(chooseRunner({ lane: "normal", origin })).toBe("scheduled");
+  const app = setup({ scheduled: scheduledRunner({ memory: { prepareMeeting: (id, details, signal) => app.memory.prepareMeeting(id, details, signal) }, now: () => 1 }) });
   const run = app.orchestrator.submit({ conversationId: "a", origin, text: "Prepare memory for the meeting." })!;
   expect(await app.finished(run.id)).toMatchObject({ outcome: "done" });
   expect(app.preps.get("a")).toBe("Notes for Weekly sync");

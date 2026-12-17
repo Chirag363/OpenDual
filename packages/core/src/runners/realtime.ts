@@ -35,14 +35,6 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
   const breakers = new WeakMap<Provider, ProviderBreaker>();
   return async (context) => {
     const { run, settings } = context;
-    if (settings.provider === "codex") {
-      // ponytail: Add a separate fast provider setting so Codex can stay the normal runner.
-      return {
-        outcome: "provider_unavailable", added: [], text: "", steps: 0, outputTokens: 0,
-        error: "Real-time turns need an API model provider; Codex runs whole tasks.",
-      };
-    }
-
     const provider = options.provider({ ...settings, model: settings.fastModel ?? settings.model, effort: "low" });
     const breaker = breakers.get(provider) ?? new ProviderBreaker();
     breakers.set(provider, breaker);

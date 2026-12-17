@@ -8,7 +8,7 @@ const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFracti
 const money = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const dayName = (day: string) => date.format(new Date(`${day}T12:00:00`));
-const providers: Record<string, string> = { anthropic: "Anthropic", "openai-compatible": "OpenAI-compatible", codex: "Codex" };
+const providers: Record<string, string> = { anthropic: "Anthropic", "openai-compatible": "OpenAI-compatible", codex: "ChatGPT subscription" };
 
 /** "About $1.20", "Under $0.01", and "No price" when none of it has a known price. */
 export function costText({ cost, unpriced, tokens }: Total): string {
@@ -80,7 +80,7 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
         </tr>)}</tbody>
       </table>
       <p className="settings-note">Costs are estimates from Anthropic's list prices in November 2026, so your bill can differ. Reused prompts usually cost less than shown here,
-        and shortening a long chat is not counted. Other providers and Codex show tokens only.</p>
+        and shortening a long chat is not counted. Other providers and a ChatGPT subscription show tokens only.</p>
       <button type="button" className="button button-line" onClick={exportCsv}>Export as CSV</button>
     </>}
     <p className="settings-note">To cap one counterpart, set a daily limit in its profile.</p>

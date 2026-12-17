@@ -222,7 +222,7 @@ it("keeps the project folder away from OpenDual's own data, and starts without a
   expect(existsSync(project)).toBe(false);
 });
 
-it("takes back Codex's edit access with the folder, and changes nothing while work waits", async () => {
+it("moves to another folder, stands in for a missing one, and changes nothing while work waits", async () => {
   const base = mkdtempSync(join(tmpdir(), "opendual-move-"));
   dirs.push(base);
   const directory = join(base, "app", "host-data");
@@ -236,28 +236,14 @@ it("takes back Codex's edit access with the folder, and changes nothing while wo
   const supervisor = { dataDirectory: directory, client, restart: async () => { await host.close(); host = await start(); return client(); } };
   const service = hostService(supervisor as unknown as Supervisor, credentials(directory), async () => {});
   try {
-    const settings = await service.settings();
-    await service.saveSettings({ ...settings, provider: "codex", model: "default" });
-    const editing = await service.setWorkspaceAccess("workspace-write");
-    expect([editing.codexSandbox, editing.own]).toEqual(["workspace-write", true]);
-    const stale = await service.settings();
-    expect(stale.codexSandbox).toBe("workspace-write");
-    expect(await service.setFolder(project)).toMatchObject({ codexSandbox: "read-only", own: false, unavailable: null });
-    // A settings window opened before the change still holds the old access.
-    await service.saveSettings(stale);
-    expect((await service.workspace()).codexSandbox).toBe("read-only");
-
-    // A project that goes missing takes the access with it, and the folder standing in cannot be given any.
-    await service.setWorkspaceAccess("workspace-write");
+    expect(await service.setFolder(project)).toMatchObject({ own: false, unavailable: null });
     renameSync(project, join(base, "away"));
     await supervisor.restart();
-    expect(await service.workspace()).toMatchObject({ codexSandbox: "read-only", own: true });
-    await expect(service.setWorkspaceAccess("workspace-write")).rejects.toThrow("can't be opened");
+    expect(await service.workspace()).toMatchObject({ own: true, unavailable: expect.any(String) });
     renameSync(join(base, "away"), project);
     await supervisor.restart();
-    expect(await service.workspace()).toMatchObject({ codexSandbox: "read-only", own: false, unavailable: null });
+    expect(await service.workspace()).toMatchObject({ own: false, unavailable: null });
 
-    await service.saveSettings(settings);
     const chat = await service.create("Waiting");
     const run = await service.send(chat.id, "Save a note");
     await expect.poll(async () => (await service.inbox()).active[0]?.state).toBe("waiting");

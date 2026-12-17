@@ -113,7 +113,7 @@ export interface LoadedTools {
   servers: LoadedServer[];
   /** The owner's connected apps, when a Composio key is set. */
   apps?: AppCatalog;
-  /** The owner's workspace folder: the only place file tools (and a writing Codex run) may change. */
+  /** The owner's workspace folder: the only place file tools may change. */
   workspace: string;
   /** The folder the owner chose, when it cannot be opened and OpenDual's own stands in. */
   unavailable?: string;

@@ -244,9 +244,9 @@ export function watchApps(options: WatchOptions) {
     }
     const { watches } = settings;
     const checks: Array<[WatchKind, (runTool: RunAppTool) => Promise<void>]> = [];
-    // Codex cannot ask before acting, so it never runs work an email started. A watch that is off forgets what it
-    // saw, so turning it back on starts from then, not from the mail that arrived in between.
-    if (watches?.email && settings.provider !== "codex") checks.push(["email", checkEmail]);
+    // A watch that is off forgets what it saw, so turning it back on starts from then, not from the mail that arrived
+    // in between.
+    if (watches?.email) checks.push(["email", checkEmail]);
     else store.watches.forget("email");
     if (watches?.calendar) checks.push(["calendar", checkCalendar]);
     for (const [kind, run] of checks) {

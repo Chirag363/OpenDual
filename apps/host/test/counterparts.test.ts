@@ -4,11 +4,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema, type Conversation, type Settings } from "@opendual/protocol";
+import { nativeSettings } from "../src/counterpart-run.ts";
 import { counterpartTemplates } from "../src/counterpart-templates.ts";
 import { counterpartMigration } from "../src/counterpart-migration.ts";
 import { migrations } from "../src/migrations.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
+
+test("a chat on another provider leaves the default provider's fast model behind", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    const profile = store.getCounterpart(DEFAULT_COUNTERPART_ID)!;
+    const settings = { provider: "anthropic", model: "big", fastModel: "small" } as Settings;
+    const chat = (provider: "anthropic" | "codex") =>
+      ({ id: "c", title: "", createdAt: 1, model: { kind: "configured", provider, modelId: "own" } }) as Conversation;
+    expect(nativeSettings(profile, settings, chat("anthropic")).fastModel).toBe("small");
+    expect(nativeSettings(profile, settings, chat("codex"))).toMatchObject({ provider: "codex", model: "own", fastModel: undefined });
+  } finally {
+    store.close();
+  }
+});
 
 test("a fresh host has one default profile and accepts legacy conversation input", () => {
   const store = new SqliteStore(":memory:");
@@ -29,7 +44,7 @@ test("a fresh host has one default profile and accepts legacy conversation input
   }
 });
 
-test("upgrade and reopen preserve chat history and Codex links under one Personal Dual", () => {
+test("upgrade and reopen preserve chat history under one Personal Dual", () => {
   const directory = mkdtempSync(join(tmpdir(), "opendual-upgrade-"));
   const path = join(directory, "host.db");
   const chat = { id: randomUUID(), title: "Original", createdAt: 12 };
@@ -42,6 +57,7 @@ test("upgrade and reopen preserve chat history and Codex links under one Persona
       db.exec(`PRAGMA user_version = ${version}`);
       db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(chat.id, JSON.stringify(chat));
       db.prepare("INSERT INTO codex_threads VALUES (?, ?)").run(chat.id, "original-thread");
+      db.prepare("INSERT INTO settings (id, body) VALUES (1, ?)").run(JSON.stringify({ provider: "codex", model: "default", codexSandbox: "workspace-write" }));
       db.prepare("INSERT INTO runs (id, conversation_id, status, lane, body) VALUES (?, ?, 'finished', 'normal', '{}')")
         .run(runId, chat.id);
       db.prepare("INSERT INTO messages (run_id, role, created_at, body) VALUES (?, 'user', 13, ?)")
@@ -54,7 +70,8 @@ test("upgrade and reopen preserve chat history and Codex links under one Persona
       try {
         expect(store.listConversations()).toEqual([{ ...chat, counterpartId: DEFAULT_COUNTERPART_ID }]);
         expect(store.listMessages(chat.id)[0]?.message.content).toBe("Hello");
-        expect(store.codexThread(chat.id)).toBe("original-thread");
+        // Codex is only a model now, so the file access it once had is gone and the settings still load.
+        expect(store.getSettings()).toEqual({ provider: "codex", model: "default" });
       } finally {
         store.close();
       }

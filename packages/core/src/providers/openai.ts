@@ -101,8 +101,8 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
 }
 
 /** A reasoning item as the Responses API returns it, kept to send back (encrypted, since nothing is stored). */
-interface ReasoningItem { type: "reasoning"; id: string; summary?: unknown[]; encrypted_content?: string | null }
-type ResponsesItem = {
+export interface ReasoningItem { type: "reasoning"; id: string; summary?: unknown[]; encrypted_content?: string | null }
+export type ResponsesItem = {
   type: string; id?: string; call_id?: string; name?: string; arguments?: string;
   content?: Array<{ type: string; text?: string; refusal?: string }>; summary?: unknown[]; encrypted_content?: string | null;
 };

@@ -106,14 +106,16 @@ export interface DesktopApi {
   saveOwnerProfile(text: string): Promise<string>;
   facts(id: string): Promise<SavedFact[]>;
   changeFact(id: string, change: MemoryChange): Promise<SavedFact[]>;
-  setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<FolderStatus>;
-  openWorkspace(): Promise<void>;
   settings(): Promise<Settings>;
   /** For an OpenAI-compatible provider, the key for the server at `baseUrl`. */
   credential(provider: KeyKind, baseUrl?: string): Promise<CredentialState>;
   /** Model ids the provider offers, as suggestions. */
   models(provider: ProviderKind, baseUrl?: string): Promise<ModelOption[]>;
   codexStatus(): Promise<CodexStatus>;
+  /** Opens OpenAI's sign-in page in the browser. The status says when it is done. */
+  connectChatGpt(): Promise<CodexStatus>;
+  cancelChatGpt(): Promise<CodexStatus>;
+  disconnectChatGpt(): Promise<CodexStatus>;
   saveSettings(value: Settings): Promise<Settings>;
   saveKey(provider: KeyKind, value: string | null, baseUrl?: string): Promise<CredentialState>;
   watch(conversationId: string | null): Promise<void>;
@@ -175,12 +177,10 @@ export const channels = {
   saveOwnerProfile: "opendual:save-owner-profile",
   facts: "opendual:facts",
   changeFact: "opendual:change-fact",
-  setWorkspaceAccess: "opendual:set-workspace-access",
-  openWorkspace: "opendual:open-workspace",
   settings: "opendual:settings",
   credential: "opendual:credential",
   models: "opendual:models",
-  codexStatus: "opendual:codex-status",
+  codexStatus: "opendual:codex-status", connectChatGpt: "opendual:connect-chatgpt", cancelChatGpt: "opendual:cancel-chatgpt", disconnectChatGpt: "opendual:disconnect-chatgpt",
   saveSettings: "opendual:save-settings",
   saveKey: "opendual:save-key",
   watch: "opendual:watch",

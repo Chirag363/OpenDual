@@ -6,7 +6,7 @@ import { Orchestrator, type Memory, type OrchestratorOptions, type RunStore, typ
 import { DEFAULT_POLICY } from "../src/policy.ts";
 import type { StoredMessage } from "../src/store.ts";
 
-export const settings: Settings = { provider: "anthropic", model: "test", effort: "high", codexSandbox: "read-only", policy: DEFAULT_POLICY };
+export const settings: Settings = { provider: "anthropic", model: "test", effort: "high", policy: DEFAULT_POLICY };
 export const typed = { type: "message", presence: "desktop" } as const;
 export const spoken = { type: "speech", presence: "desktop" } as const;
 export const done = (outcome: RunResult["outcome"] = "done"): RunResult => ({ outcome, added: [], text: "", steps: 0, outputTokens: 0 });
@@ -67,7 +67,7 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings 
   const orchestrator = new Orchestrator({
     standingGrant: options.standingGrant,
     store, clock, newId: () => `id${++ids}`, memory, settings: () => typeof options.settings === "function" ? options.settings() : options.settings ?? settings,
-    runners: { agent: unexpected, engine: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
+    runners: { agent: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
     publish: (event) => published.push(event),
   });
   const finished = (id: string) => vi.waitFor(() => {

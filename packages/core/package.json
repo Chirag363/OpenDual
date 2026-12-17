@@ -12,10 +12,10 @@
     "./tools": "./src/tools.ts",
     "./types": "./src/types.ts",
     "./providers/anthropic": "./src/providers/anthropic.ts",
+    "./providers/codex": "./src/providers/codex.ts",
     "./providers/openai": "./src/providers/openai.ts",
     "./providers/scripted": "./src/providers/scripted.ts",
     "./runners/agent": "./src/runners/agent.ts",
-    "./runners/codex": "./src/runners/codex.ts",
     "./runners/realtime": "./src/runners/realtime.ts",
     "./runners/scheduled": "./src/runners/scheduled.ts"
   },

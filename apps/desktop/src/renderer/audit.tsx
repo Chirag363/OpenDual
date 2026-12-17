@@ -68,7 +68,7 @@ export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: s
   }
 
   return <div className="panel-body">
-    <p className="panel-note">Everything {name} did, or asked to do, beyond reading. Codex does its work in its own sandbox, so that is not listed here.</p>
+    <p className="panel-note">Everything {name} did, or asked to do, beyond reading.</p>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     {!entries && !problem && <p className="panel-note" role="status">Loading…</p>}
     {entries?.length === 0 && <p className="panel-note">Nothing yet. Saved files, sent messages and other actions show here.</p>}

@@ -140,13 +140,12 @@ export const approvalSchema = z.object({
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled"]),
   createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
 });
-/** Codex runs the owner's own Codex program with its own sign-in (a ChatGPT plan), so it takes no API key here. */
+/** Codex is the owner's ChatGPT plan as a model, through their own Codex program and its sign-in, so it takes no API key here. */
 export const providerKinds = ["anthropic", "openai-compatible", "codex"] as const;
 /** The providers OpenDual stores an API key for. */
 export const keyKinds = ["anthropic", "openai-compatible"] as const;
-export const codexSandboxSchema = z.enum(["read-only", "workspace-write"]);
-export const workspaceAccessSchema = z.strictObject({ codexSandbox: codexSandboxSchema });
-export const workspaceStatusSchema = workspaceAccessSchema.extend({ path: z.string().nullable(), unavailable: z.string().nullable().default(null), provider: z.enum(providerKinds) });
+/** The project folder, or null without one, and the chosen folder when it cannot be opened and OpenDual's own stands in. */
+export const workspaceStatusSchema = z.object({ path: z.string().nullable(), unavailable: z.string().nullable().default(null) });
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
 const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
@@ -166,8 +165,6 @@ export const settingsSchema = z.strictObject({
   model: z.string().trim().min(1).max(160),
   fastModel: z.string().trim().min(1).max(160).optional(),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
-  /** What a Codex run may change: nothing, or files inside the tools.json workspace. */
-  codexSandbox: codexSandboxSchema.default("read-only"),
   policy: z.strictObject({
     classes: z.strictObject({ read: decisionSchema, write: decisionSchema, external: decisionSchema, commitment: decisionSchema }),
     tools: z.record(z.string().min(1).max(64), decisionSchema).optional(),
@@ -197,7 +194,7 @@ export const messagesSchema = z.array(messageSchema);
 export const runsSchema = z.array(runSchema);
 export const approvalsSchema = z.array(approvalSchema);
 /** Refusals a client can act on differently. A newer host may send codes an older client does not know yet. */
-export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "model-missing", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
+export const errorCodes = ["counterpart-archived", "counterpart-paused", "daily-limit", "workspace-not-allowed", "revision-conflict", "approval-closed"] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 /** The Inbox: what waits on the owner or is in progress, and the latest finished work, newest first. */
 export const inboxSchema = z.object({
@@ -215,7 +212,11 @@ export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKin
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
 export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });
 export const modelsSchema = z.object({ models: z.array(modelOptionSchema) });
-export const codexStatusSchema = z.object({ found: z.boolean(), signedIn: z.string().nullable() });
+/** `signedIn` is the ChatGPT account's email and plan. While `signingIn`, the owner is finishing on OpenAI's page. */
+export const codexStatusSchema = z.object({
+  found: z.boolean(), signedIn: z.string().nullable(), signingIn: z.boolean(), problem: z.string().nullable(),
+});
+export const codexSignInSchema = z.object({ url: z.url() });
 export const hostNonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const hostIdentitySchema = z.object({ proof: hostNonceSchema });
 

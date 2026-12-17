@@ -2,7 +2,6 @@ import type { Trigger } from "@opendual/core/orchestrator";
 import { decide } from "@opendual/core/policy";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type CreateAppRoutine, type Run, type Settings } from "@opendual/protocol";
 import type { AppCatalog } from "@opendual/tools/apps";
-import { nativeSettings } from "./counterpart-run.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 import { emailsIn, meetingsIn } from "./watching.ts";
 
@@ -15,7 +14,6 @@ export function draftBlock(store: SqliteStore, input: CreateAppRoutine, settings
   if (!profile) return "archived";
   const held = store.held(profile.id);
   if (held === "archived") return held;
-  if (!nativeSettings(profile, settings, chat)) return "model";
   if (profile.id !== DEFAULT_COUNTERPART_ID && !profile.apps?.some(({ account, app }) =>
     account === input.account && app === input.app)) return "access";
   if (decide(settings.policy, "read_from_app", "read") !== "allow"

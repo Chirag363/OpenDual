@@ -6,17 +6,15 @@ import { appName } from "./apps.tsx";
 import type { Color } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import { FolderPicker } from "./folder.tsx";
+import { modelOf } from "./profile-panel.tsx";
 import type { DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 
 type Step = "role" | "identity" | "access" | "review";
 const steps: Step[] = ["role", "identity", "access", "review"];
-type Native = "anthropic" | "openai-compatible";
 
 export interface Draft extends Persona, Grants {
   template?: CounterpartTemplate;
-  provider: Native;
-  modelId: string;
 }
 
 const starting: Record<string, { color: Color; traits: Traits }> = {
@@ -25,17 +23,15 @@ const starting: Record<string, { color: Color; traits: Traits }> = {
   researcher: { color: "lilac", traits: { tone: 55, detail: 70, initiative: 40 } },
 };
 
-/** What the host gets. Codex runs tools in its own sandbox, so a scoped counterpart names a native model instead. */
-export function creationInput(id: string, draft: Draft, settings: Settings | undefined, folder: string | null): CreateCounterpart | undefined {
+/** What the host gets. */
+export function creationInput(id: string, draft: Draft, folder: string | null): CreateCounterpart | undefined {
   const { template } = draft;
   if (!template || !draft.name.trim() || !draft.style.trim()) return undefined;
-  const codex = settings?.provider === "codex";
-  if (codex && !draft.modelId.trim()) return undefined;
   return {
     id, templateId: template.id, templateVersion: template.version,
     name: draft.name.trim(), role: template.role, style: draft.style.trim(),
     responsibilities: lines(draft.responsibilities),
-    model: codex ? { kind: "configured", provider: draft.provider, modelId: draft.modelId.trim() } : { kind: "inherit" },
+    model: { kind: "inherit" },
     color: draft.color, traits: draft.traits,
     workspace: folder && draft.access !== "none" ? { root: folder, access: draft.access } : null,
     ...(draft.web && { web: true }), ...(draft.apps.length > 0 && { apps: draft.apps }), ...(draft.servers.length > 0 && { servers: draft.servers }),
@@ -58,7 +54,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [step, setStep] = useState<Step>("role");
   const [draft, setDraft] = useState<Draft>({
-    name: "", style: "", responsibilities: "", access: "none", web: false, apps: [], servers: [], provider: "anthropic", modelId: "",
+    name: "", style: "", responsibilities: "", access: "none", web: false, apps: [], servers: [],
     color: "amber", traits: { tone: 50, detail: 50, initiative: 30 },
   });
   const [busy, setBusy] = useState(false);
@@ -91,7 +87,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
     setStep("identity");
   }
 
-  const input = creationInput(id, draft, settings, folder);
+  const input = creationInput(id, draft, folder);
   async function create() {
     if (!input || !draft.template) return;
     setBusy(true);
@@ -153,16 +149,8 @@ export function CounterpartWizard({ api, dismiss, finish }: {
             {draft.servers.length > 0 && <><dt>MCP servers</dt><dd>{draft.servers.map((item) => item.name).join(", ")}</dd></>}
             <dt>Asks first</dt><dd>Everything it writes, sends or changes, and every fact it saves to memory</dd>
             <dt>Memory</dt><dd>Private. Share facts from Settings, Memory.</dd>
-            <dt>Model</dt><dd>{settings?.provider === "codex" ? "Needs its own model (below)" : `Your default model, ${settings?.model ?? "loading"}`}</dd>
+            <dt>Model</dt><dd>Your default model, {settings ? modelOf(undefined, settings) : "loading"}</dd>
           </dl>
-          {settings?.provider === "codex" && <div className="settings-grid">
-            <p className="settings-note wizard-wide">Codex cannot ask before it acts, so this counterpart uses an API model. Save that provider's key in Settings, Model.</p>
-            <label>Provider<select value={draft.provider} onChange={(event) => setDraft({ ...draft, provider: event.target.value as Native })}>
-              <option value="anthropic">Anthropic</option>
-              <option value="openai-compatible">OpenAI-compatible</option>
-            </select></label>
-            <label>Model ID<input value={draft.modelId} maxLength={200} placeholder="claude-sonnet-5-5" onChange={(event) => setDraft({ ...draft, modelId: event.target.value })} /></label>
-          </div>}
         </fieldset>}
       </div>
       <footer className="settings-footer">

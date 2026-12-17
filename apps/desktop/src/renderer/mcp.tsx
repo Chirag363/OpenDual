@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, Globe, GitPullRequest, Library, Server, Terminal, type LucideIcon } from "lucide-react";
+import { Logo } from "./logo.tsx";
 import type { DesktopApi, McpServerInfo } from "../shared/bridge.ts";
 
 const message = (error: unknown, fallback: string) => error instanceof Error
@@ -90,10 +91,9 @@ export function McpSection({ api }: { api: DesktopApi }) {
         <h4 className="apps-heading">Quick add</h4>
         <ul className="app-grid">
           {presets.map((preset) => {
-            const Icon = preset.icon;
             const on = added.has(preset.name);
             return <li key={preset.name} className={`app-card ${on ? "app-card-on" : ""}`}>
-              <span className="app-icon"><Icon aria-hidden="true" /></span>
+              <Logo id={preset.name} name={preset.title} icon={preset.icon} />
               <span className="app-text"><strong>{preset.title}</strong>
                 <small>{on ? <><span className="dot dot-green" aria-hidden="true" />Added</> : preset.token === "required" ? "Needs a token" : preset.about}</small>
               </span>

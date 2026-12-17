@@ -1,10 +1,11 @@
-import type { CodexStatus, ModelOption, ProviderKind, Settings } from "@opendual/protocol";
+import type { ModelOption, ProviderKind, Settings } from "@opendual/protocol";
 
 export interface Preset { id: string; name: string; provider: ProviderKind; baseUrl?: string; hint?: string; keys?: string }
+const CLAUDE_PLANS = "Claude needs an API key here. Anthropic doesn't let other apps sign in with a Claude subscription without its approval.";
 /** Every OpenAI-compatible preset is the same provider at a different address, each with its own saved key. */
 export const presets: Preset[] = [
-  { id: "anthropic", name: "Anthropic (Claude)", provider: "anthropic", keys: "https://console.anthropic.com/settings/keys" },
-  { id: "codex", name: "Codex (your ChatGPT plan)", provider: "codex" },
+  { id: "anthropic", name: "Anthropic (Claude)", provider: "anthropic", hint: CLAUDE_PLANS, keys: "https://console.anthropic.com/settings/keys" },
+  { id: "codex", name: "ChatGPT subscription", provider: "codex" },
   { id: "openai", name: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", keys: "https://platform.openai.com/api-keys" },
   { id: "openrouter", name: "OpenRouter", provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1", keys: "https://openrouter.ai/keys" },
   { id: "gemini", name: "Google Gemini", provider: "openai-compatible", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keys: "https://aistudio.google.com/apikey" },
@@ -68,7 +69,7 @@ export function checkConnection(settings: Pick<Settings, "provider" | "baseUrl" 
   }
   const error = outcome.error.replace(/^Could not list models: /, "");
   const text = `Could not connect: ${error}`;
-  if (settings.provider === "codex") return { ok: false, text, next: "Open Codex, sign in with ChatGPT, then check again." };
+  if (settings.provider === "codex") return { ok: false, text, next: "Connect ChatGPT in Settings, Model, then check again." };
   if (/\b(401|403)\b|api key|authenticat|unauthori[sz]ed|permission/i.test(error)) {
     return { ok: false, text, next: `The key was not accepted. Paste it again${preset.keys ? `, or create a new one at ${preset.keys}` : ""}.` };
   }
@@ -83,9 +84,6 @@ export function checkConnection(settings: Pick<Settings, "provider" | "baseUrl" 
   return { ok: false, text, next: "Check the provider, key and model, then test again." };
 }
 
-/** What Codex needs before it can run, or undefined when it is ready. */
-export function codexNextStep(status: CodexStatus): string | undefined {
-  if (!status.found) return "Install the Codex app, or the codex CLI, and sign in with ChatGPT. Then check again.";
-  if (!status.signedIn) return "Codex is installed but not signed in. Open Codex (or run codex login) and sign in with ChatGPT. Then check again.";
-  return undefined;
-}
+export type PresetGroup = "subscription" | "key" | "local";
+/** How the owner gets at a preset's models: a plan they sign in to, a key they paste, or their own computer. */
+export const groupOf = (preset: Preset): PresetGroup => preset.provider === "codex" ? "subscription" : isLocal(preset.baseUrl) ? "local" : "key";

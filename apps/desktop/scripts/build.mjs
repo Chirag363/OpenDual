@@ -17,6 +17,7 @@ await Promise.all([
   render({
     base: "./",
     plugins: [react(), tailwindcss()],
-    build: { outDir: "dist/renderer", emptyOutDir: true },
+    // The page may load images only from its own files, so none are inlined as data: addresses.
+    build: { outDir: "dist/renderer", emptyOutDir: true, assetsInlineLimit: 0 },
   }),
 ]);

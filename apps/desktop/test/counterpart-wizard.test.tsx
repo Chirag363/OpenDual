@@ -15,33 +15,29 @@ const template: CounterpartTemplate = {
 const settings = { provider: "anthropic", model: "claude-test" } as Settings;
 const draft: Draft = {
   template, name: " Dev ", style: "Be concrete.", responsibilities: "Review code\n\n Find missing tests ",
-  access: "write", web: false, apps: [], servers: [], provider: "anthropic", modelId: "", color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
+  access: "write", web: false, apps: [], servers: [], color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
 };
 const id = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";
 
 it("sends the granted folder, trimmed responsibilities and the default model", () => {
-  expect(creationInput(id, draft, settings, "/work")).toEqual({
+  expect(creationInput(id, draft, "/work")).toEqual({
     id, templateId: "senior-developer", templateVersion: 1, name: "Dev", role: "Senior Developer", style: "Be concrete.",
     responsibilities: ["Review code", "Find missing tests"], model: { kind: "inherit" }, workspace: { root: "/work", access: "write" },
     color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
   });
-  expect(creationInput(id, { ...draft, access: "none" }, settings, "/work")?.workspace).toBeNull();
-  expect(creationInput(id, draft, settings, null)?.workspace).toBeNull();
+  expect(creationInput(id, { ...draft, access: "none" }, "/work")?.workspace).toBeNull();
+  expect(creationInput(id, draft, null)?.workspace).toBeNull();
 });
 
 it("sends only the apps, servers and web access that were turned on", () => {
-  expect(Object.keys(creationInput(id, draft, settings, "/work")!)).not.toContain("web");
+  expect(Object.keys(creationInput(id, draft, "/work")!)).not.toContain("web");
   const apps = [{ account: "ca_work", app: "gmail", access: "read" as const }];
   const servers = [{ name: "notes", id: "0".repeat(32) }];
-  expect(creationInput(id, { ...draft, web: true, apps, servers }, settings, "/work")).toMatchObject({ web: true, apps, servers });
+  expect(creationInput(id, { ...draft, web: true, apps, servers }, "/work")).toMatchObject({ web: true, apps, servers });
 });
 
-it("asks for a native model when the default is Codex", () => {
-  const codex = { ...settings, provider: "codex" } as Settings;
-  expect(creationInput(id, draft, codex, "/work")).toBeUndefined();
-  expect(creationInput(id, { ...draft, modelId: "claude-x" }, codex, "/work")?.model)
-    .toEqual({ kind: "configured", provider: "anthropic", modelId: "claude-x" });
-  expect(creationInput(id, { ...draft, name: "  " }, settings, "/work")).toBeUndefined();
+it("needs a name", () => {
+  expect(creationInput(id, { ...draft, name: "  " }, "/work")).toBeUndefined();
 });
 
 it("opens on the role step", () => {
@@ -79,14 +75,10 @@ it("says what archiving stops before it happens", () => {
 });
 
 it("edits from the saved profile and warns that saving stops current work", () => {
-  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={settings} working dismiss={() => {}} saved={() => {}} reload={() => {}} />);
+  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} working dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(html).toContain('value="Atlas"');
   expect(html).toContain('value="Senior Developer"');
   expect(html).toContain("Saving stops what Atlas is working on now.");
-  expect(html).not.toContain("Its model");
-  const codex = { ...settings, provider: "codex" } as Settings;
-  expect(renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={profile} settings={codex} working={false} dismiss={() => {}} saved={() => {}} reload={() => {}} />))
-    .toContain("Codex cannot ask before it acts");
 });
 
 it("lists waiting work before finished work in the Inbox, each under the counterpart that did it", () => {
@@ -105,7 +97,7 @@ it("lists waiting work before finished work in the Inbox, each under the counter
 
 it("offers only a name and colour for the default Dual, whose replies follow its own prompt", () => {
   const dual = { ...profile, id: DEFAULT_COUNTERPART_ID, templateId: "personal", name: "Dual" };
-  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={dual} settings={settings} working={false}
+  const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={dual} working={false}
     dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(html).toContain("Name and colour");
   expect(html).not.toContain("type=\"range\"");
@@ -114,13 +106,14 @@ it("offers only a name and colour for the default Dual, whose replies follow its
 
 it("offers a model for one chat or for every chat, and sends the default Dual to Settings", () => {
   const chat = { id, title: "Review", createdAt: 1, counterpartId: id };
-  const picker = (props: Partial<Parameters<typeof ModelPicker>[0]>) => renderToStaticMarkup(<ModelPicker api={{} as DesktopApi} profile={profile} chat={chat}
-    settings={settings} working dismiss={() => {}} savedChat={() => {}} savedProfile={() => {}} reload={() => {}} openSettings={() => {}} {...props} />);
+  const picker = (props: Partial<Parameters<typeof ModelPicker>[0]>) => renderToStaticMarkup(<ModelPicker api={{} as DesktopApi} profile={profile} chat={chat} settings={settings}
+    working dismiss={() => {}} savedChat={() => {}} savedProfile={() => {}} reload={() => {}} openSettings={() => {}} {...props} />);
   expect(picker({})).toContain("This chat only");
   expect(picker({})).not.toContain("Use Atlas&#x27;s model");
   expect(picker({ chat: { ...chat, model: { kind: "configured", provider: "anthropic", modelId: "chat-model" } } })).toMatch(/value="chat-model"[\s\S]*Use Atlas&#x27;s model/);
   expect(picker({ chat: undefined })).toContain("after its first message");
-  // Under Codex a counterpart without a model needs one for everything it does, and saving that stops its work.
-  expect(picker({ settings: { ...settings, provider: "codex" } as Settings })).toContain("Saving stops what Atlas is working on now.");
+  const onCodex = picker({ settings: { provider: "codex", model: "default" } as Settings });
+  expect(onCodex).toMatch(/<option value="codex" selected="">ChatGPT subscription/);
+  expect(onCodex).toContain('value="default"');
   expect(picker({ chat: undefined, profile: { ...profile, id: DEFAULT_COUNTERPART_ID } })).toContain("uses the model in Settings");
 });

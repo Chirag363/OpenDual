@@ -26,7 +26,7 @@ async function storeWithConversation() {
   return { store, conversationId };
 }
 
-const settings: Settings = { provider: "anthropic", model: "test", effort: "low", codexSandbox: "read-only", policy: DEFAULT_POLICY };
+const settings: Settings = { provider: "anthropic", model: "test", effort: "low", policy: DEFAULT_POLICY };
 const details = { what: "Send the report", to: "Finance", by: "2026-12-10T09:00:00Z" };
 const context = { signal: new AbortController().signal, runId: "run-1" };
 

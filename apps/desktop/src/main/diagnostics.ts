@@ -71,7 +71,6 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
       `Memory search: ${settings.embeddings ? "by meaning" : "keywords only"}`,
       `Watches: email ${settings.watches?.email ? "on" : "off"}, calendar ${settings.watches?.calendar ? "on" : "off"}`,
     );
-    if (settings.provider === "codex") lines.push(`Codex access: ${settings.codexSandbox}`);
   }
   if (input.credential) lines.push(`Model key: ${input.credential.source}${input.credential.available ? "" : " (secure storage unavailable)"}`);
   if (apps) {

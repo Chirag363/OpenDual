@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import type { CodexStatus, Settings } from "@opendual/protocol";
+import type { Settings } from "@opendual/protocol";
 import type { AppsState, DesktopApi, HostStatus, PhoneState } from "../shared/bridge.ts";
-import { checkConnection, codexNextStep, errorText, presetOf, type Check } from "../shared/model-setup.ts";
+import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
+import { checkConnection, errorText, presetOf, type Check } from "../shared/model-setup.ts";
 
 
 /** How the host, the model, connected apps and the phone are doing, with a way to retry each. */
 export function StatusSection({ api }: { api: DesktopApi }) {
   const [host, setHost] = useState<HostStatus>();
   const [settings, setSettings] = useState<Settings>();
-  const [codex, setCodex] = useState<CodexStatus>();
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [apps, setApps] = useState<AppsState>();
   const [phone, setPhone] = useState<PhoneState>();
@@ -24,9 +24,8 @@ export function StatusSection({ api }: { api: DesktopApi }) {
     void api.status().then((status) => {
       if (!current) return;
       setHost(status);
-      if (!status.running) { setSettings(undefined); setCodex(undefined); return; }
+      if (!status.running) { setSettings(undefined); return; }
       void api.settings().then(keep(setSettings), () => {});
-      void api.codexStatus().then(keep(setCodex), () => {});
     });
     void api.apps().then(keep(setApps), () => {});
     void api.phone().then(keep(setPhone), () => {});
@@ -52,7 +51,7 @@ export function StatusSection({ api }: { api: DesktopApi }) {
     setCheck(checkConnection(current, outcome));
   }
 
-  const codexStep = codex && codexNextStep(codex);
+  const chatGpt = useChatGpt(api, settings?.provider === "codex");
   return <>
     <fieldset>
       <legend>Local host</legend>
@@ -71,11 +70,8 @@ export function StatusSection({ api }: { api: DesktopApi }) {
     <fieldset>
       <legend>Model</legend>
       {!settings ? <p className="key-state">{host?.running === false ? "Start the host to check the model." : "Checking…"}</p> : <>
-        <p className="key-state">{presetOf(settings).name} · {settings.model === "default" && settings.provider === "codex" ? "Codex default" : settings.model}</p>
-        {settings.provider === "codex" ? <>
-          <p className={codexStep ? "inline-error" : "key-state"}>{!codex ? "Looking for Codex…" : codexStep ?? `Codex is ready: ${codex.signedIn}.`}</p>
-          {codexStep && <button type="button" className="button button-line" onClick={() => { setCodex(undefined); void api.codexStatus().then(setCodex, () => {}); }}>Check again</button>}
-        </> : <div className="test-row">
+        <p className="key-state">{presetOf(settings).name} · {settings.model === "default" && settings.provider === "codex" ? "Automatic model" : settings.model}</p>
+        {settings.provider === "codex" ? <ChatGptConnection api={api} chatGpt={chatGpt} /> : <div className="test-row">
           <button type="button" className="button button-line" disabled={check?.testing} onClick={() => void test(settings)}>Test connection</button>
           {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
         </div>}

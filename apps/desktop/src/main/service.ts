@@ -4,8 +4,8 @@ import {
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
-  runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema, type WorkspaceStatus,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
+  runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
@@ -13,7 +13,7 @@ import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } 
 import { z } from "zod";
 import { realpathSync } from "node:fs";
 import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.ts";
-import { webLink } from "../shared/web-link.ts";
+import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
 import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 import type { Supervisor } from "./supervisor.ts";
@@ -173,15 +173,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
           throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
         }
         const folder = usableFolder(supervisor.dataDirectory, path);
-        // Codex was allowed to edit the old folder, not this one. Taken back first, so a failure in between is safe.
-        await client.request("/v1/workspace", workspaceStatusSchema, { codexSandbox: "read-only" }, "PUT");
         setWorkspaceFolder(supervisor.dataDirectory, folder);
       });
       return workspace();
-    },
-    async setWorkspaceAccess(codexSandbox: unknown) {
-      const value = workspaceAccessSchema.parse({ codexSandbox });
-      return folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema, value, "PUT"));
     },
     credential(kind: unknown, baseUrl?: unknown) {
       return credentials.info(kindSchema.parse(kind), originOf(baseUrl));
@@ -192,6 +186,24 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async codexStatus() {
       return (await supervisor.client()).request("/v1/engines/codex", codexStatusSchema);
+    },
+    async connectChatGpt() {
+      const client = await supervisor.client();
+      const { url } = await client.request("/v1/engines/codex/sign-in", codexSignInSchema, undefined, "POST");
+      try {
+        if (!isOpenAiPage(url)) throw new Error("Codex returned an unexpected sign-in address.");
+        await openExternal(url);
+      } catch (error) {
+        await client.request("/v1/engines/codex/sign-in", codexStatusSchema, undefined, "DELETE");
+        throw error;
+      }
+      return client.request("/v1/engines/codex", codexStatusSchema);
+    },
+    async cancelChatGpt() {
+      return (await supervisor.client()).request("/v1/engines/codex/sign-in", codexStatusSchema, undefined, "DELETE");
+    },
+    async disconnectChatGpt() {
+      return (await supervisor.client()).request("/v1/engines/codex", codexStatusSchema, undefined, "DELETE");
     },
     async saveSettings(input: unknown) {
       const value = settingsSchema.parse(input);

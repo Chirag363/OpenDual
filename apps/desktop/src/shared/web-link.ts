@@ -9,3 +9,9 @@ export function webLink(value: unknown): string | undefined {
   const url = new URL(value);
   if (!url.username && !url.password) return url.href;
 }
+
+/** OpenAI's own sign-in, the only place a ChatGPT sign-in may open. */
+export function isOpenAiPage(value: string): boolean {
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && /(^|\.)(openai|chatgpt)\.com$/.test(url.hostname);
+}

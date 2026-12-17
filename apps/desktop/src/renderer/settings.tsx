@@ -1,13 +1,15 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Activity, Blocks, Cpu, FolderOpen, Monitor, Moon, Palette, Plug, Search, ShieldCheck, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
-import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
+import type { ActionClass, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { MemorySection } from "./memory.tsx";
 import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
-import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
+import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
+import { ProviderPicker } from "./provider-picker.tsx";
+import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { builtInTools } from "../shared/tool-list.ts";
 import { PhoneSection } from "./phone.tsx";
@@ -22,7 +24,7 @@ interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
 const groups: { label: string; sections: Section[] }[] = [
   { label: "This computer", sections: [
-    { id: "model", label: "Model", icon: Cpu, keywords: "provider api key codex anthropic openai embeddings fast effort memory search" },
+    { id: "model", label: "Model", icon: Cpu, keywords: "provider api key subscription chatgpt codex anthropic openai embeddings fast effort memory search" },
     { id: "folder", label: "Project folder", icon: FolderOpen, keywords: "files workspace code git directory" },
     { id: "apps", label: "Apps", icon: Blocks, keywords: "gmail calendar composio connect watch email" },
     { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server" },
@@ -52,7 +54,7 @@ const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
   { id: "dark", label: "Dark", icon: Moon },
 ];
 
-function FolderSection({ api, moved }: { api: DesktopApi; moved: (folder: FolderStatus) => void }) {
+function FolderSection({ api }: { api: DesktopApi }) {
   const [folder, setFolder] = useState<FolderStatus>();
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -63,7 +65,7 @@ function FolderSection({ api, moved }: { api: DesktopApi; moved: (folder: Folder
   return <fieldset>
     <legend>Project folder</legend>
     <p className="settings-note">The one folder OpenDual can work in. It reads files there when a task needs them, and asks before it saves or runs anything.</p>
-    <FolderPicker api={api} folder={folder} changed={(next) => { setFolder(next); moved(next); }} />
+    <FolderPicker api={api} folder={folder} changed={setFolder} />
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     <p className="settings-note">After a change, counterparts that worked in the old folder have no file access until you turn it on again in their Abilities tab.
       Nothing in the old folder is moved or deleted.</p>
@@ -116,6 +118,7 @@ const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function SettingsDialog({ api, dismiss, initial = "model" }: { api: DesktopApi; dismiss: () => void; initial?: SettingsTab }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
+  const keyField = useId();
   const [settings, setSettings] = useState<Settings>();
   /** The settings as the host last returned them, before any unsaved edit. */
   const [saved, setSaved] = useState<Settings>();
@@ -127,8 +130,6 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   const [models, setModels] = useState<{ list: ModelOption[]; error?: string; loading?: boolean }>({ list: [] });
   // Typing an id by hand instead of picking one, for a model the provider does not list.
   const [typing, setTyping] = useState(false);
-  const [codex, setCodex] = useState<CodexStatus>();
-  const [codexChecks, recheckCodex] = useState(0);
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [tab, setTab] = useState<Tab>(initial);
   const [query, setQuery] = useState("");
@@ -154,7 +155,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     let current = true;
     dialog.current?.showModal();
     void api.settings().then((value) => {
-      if (current) { setSettings(value); setSaved(value); }
+      if (!current) return;
+      setSettings(value);
+      setSaved(value);
+      if (value.provider !== "anthropic") setKey(""); // typed before this, it was for Anthropic
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not load settings.", error: true });
     });
@@ -180,6 +184,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
 
   // The models the provider offers (for Codex, the ones your plan offers), so the model can be picked from a list.
   const keyState = credential?.source;
+  const chatGpt = useChatGpt(api, tab === "model");
+  const account = provider === "codex" ? chatGpt.status?.signedIn : undefined;
   useEffect(() => {
     let current = true;
     setModels({ list: [], loading: !unaddressed });
@@ -192,15 +198,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       });
     }, 400);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, provider, baseUrl, keyState, Boolean(settings), unaddressed]);
+  }, [api, provider, baseUrl, keyState, account, Boolean(settings), unaddressed]);
 
-  useEffect(() => {
-    let current = true;
-    setCodex(undefined);
-    if (provider !== "codex") return;
-    void api.codexStatus().then((value) => { if (current) setCodex(value); }).catch(() => { if (current) setCodex({ found: false, signedIn: null }); });
-    return () => { current = false; };
-  }, [api, provider, codexChecks]);
   /** Bumped when the tested choice changes, so a late result is ignored. */
   const tests = useRef(0);
   useEffect(() => { tests.current += 1; setCheck(undefined); }, [provider, baseUrl, settings?.model, keyState]);
@@ -227,16 +226,20 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     setBusy(true);
     setFeedback(undefined);
     try {
+      // A key pasted but not saved yet belongs to the chosen provider. It goes first, and the settings follow only if that works.
+      const withKey = Boolean(key.trim()) && provider !== "codex" && !unaddressed;
+      if (withKey) {
+        setCredential(await api.saveKey(provider, key.trim(), settings.baseUrl));
+        tests.current += 1;
+        setCheck(undefined);
+        setKey("");
+      }
       const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
       const owner = you?.name.trim() ? { ...you, name: you.name.trim() } : undefined;
-      const fastModel = settings.provider === "codex" ? undefined : input?.trim();
+      const fastModel = input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
-      let next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
-      // Codex's access is kept with the folder, so it is sent only when it was changed here.
-      if (next.provider === "codex" && saved && settings.codexSandbox !== saved.codexSandbox) {
-        next = { ...next, codexSandbox: (await api.setWorkspaceAccess(settings.codexSandbox)).codexSandbox };
-      }
+      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
       setSettings(next);
       setSaved(next);
       // Notes written before the app could edit them reach every counterpart only once saved here, from this section.
@@ -247,7 +250,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         setSettings(shared);
         setSaved(shared);
       }
-      setFeedback({ text: "Settings saved." });
+      setFeedback({ text: withKey ? "Settings and API key saved. The local host restarted." : "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
     } finally {
@@ -295,6 +298,29 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   }
 
   const tools = [...new Set([...Object.keys(builtInTools), ...Object.keys(settings?.policy.tools ?? {})])];
+  const local = settings && groupOf(presetOf(settings)) === "local";
+  /** The chosen provider's key, next to the provider. A local server seldom needs one. */
+  const keyBox = credential && provider !== "codex" && <div className="key-box">
+    <label htmlFor={keyField}>API key for {settings ? presetOf(settings).name : "Anthropic (Claude)"}{local && ", only if it asks for one"}</label>
+    <div className="key-row">
+      <input id={keyField} type="password" autoComplete="off" value={key}
+        placeholder={credential.source === "stored" ? "Saved. Paste a new one to replace it" : credential.source === "environment" ? "Using a key from the environment" : "Paste your key"}
+        maxLength={4096} disabled={!credential.available || busy || unaddressed} onChange={(event) => setKey(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault(); // saves the key, not the settings around it
+          if (key.trim()) void submitKey(key);
+        }} />
+      <button type="button" className="button button-line" disabled={!key.trim() || !credential.available || busy} onClick={() => void submitKey(key)}>Save key</button>
+    </div>
+    <p className="settings-note">{credential.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}. ` : ""}
+      {settings && presetOf(settings).keys && credential.source === "missing" && <>Create one at <button type="button" className="link-button"
+        onClick={() => void api.openLink(presetOf(settings).keys!).catch(() => {})}>{new URL(presetOf(settings).keys!).hostname}</button>. </>}
+      Saving or removing a key restarts the local host and stops active runs.</p>
+    {credential.source === "stored" && <button type="button" className="quiet-button" disabled={busy} onClick={() => void submitKey(null)}>Remove saved key</button>}
+    {!credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
+  </div>;
+
   return (
     <dialog ref={dialog} className="settings" aria-labelledby="settings-title" onCancel={dismiss}>
       <header className="settings-heading"><h2 id="settings-title">Settings</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={dismiss}><X aria-hidden="true" /></button></header>
@@ -313,10 +339,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       </nav>
       <div className="settings-body">
         {tab === "appearance" && <AppearanceSection />}
-        {tab === "folder" && <FolderSection api={api} moved={({ codexSandbox }) => {
-          setSaved((current) => current && { ...current, codexSandbox });
-          setSettings((current) => current && { ...current, codexSandbox });
-        }} />}
+        {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
           <AppsSection api={api} />
@@ -324,9 +347,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             <legend>Watch apps</legend>
             <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
               A run started by an email asks before anything beyond reading.</p>
-            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)} disabled={settings.provider === "codex"}
+            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)}
               onChange={(event) => void saveWatches({ email: event.target.checked })} />Start a run when new email arrives in Gmail</label>
-            {settings.provider === "codex" && <p className="settings-note">Codex cannot ask before acting, so email starts no runs while it is the provider.</p>}
             <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.calendar)}
               onChange={(event) => void saveWatches({ calendar: event.target.checked })} />Prepare for meetings on Google Calendar</label>
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
@@ -363,19 +385,17 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
+              <ProviderPicker value={custom ? "custom" : presetOf(settings).id} press={(id) => { if (id === "codex" && !busy) chatGpt.choose(); }} pick={(id) => {
+                const preset = presets.find((item) => item.id === id)!;
+                const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
+                setCustom(preset.id === "custom");
+                setKey(""); // a key typed for one server is never saved for another
+                // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
+                const model = preset.provider === "codex" ? "default" : "";
+                if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
+                else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
+              }} />
               <div className="settings-grid">
-                <label>Provider<select value={custom ? "custom" : presetOf(settings).id} onChange={(event) => {
-                  const preset = presets.find((item) => item.id === event.target.value)!;
-                  const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
-                  setCustom(preset.id === "custom");
-                  setKey(""); // a key typed for one server is never saved for another
-                  // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
-                  const model = preset.provider === "codex" ? "default" : "";
-                  if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
-                  else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
-                }}>
-                  {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
-                </select></label>
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
                     onChange={(event) => {
@@ -385,6 +405,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                     }} />
                 </label>}
               </div>
+              {keyBox}
+              {settings.provider === "codex" && <>
+                <ChatGptConnection api={api} chatGpt={chatGpt} />
+                <p className="settings-note">Your plan is used only for the AI model. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
+              </>}
               <div className="settings-grid">
                 {(() => {
                   const codexDefault = settings.provider === "codex";
@@ -398,7 +423,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                       else setSettings({ ...settings, model: event.target.value });
                     }}>
                       {!settings.model && <option value="" disabled>{models.loading ? "Loading models…" : "Choose a model"}</option>}
-                      {codexDefault && <option value="default">Codex default{standard ? ` (${standard.name ?? standard.id})` : ""}</option>}
+                      {codexDefault && <option value="default">Automatic{standard ? ` (${standard.name ?? standard.id})` : ""}</option>}
                       {models.list.map((model) => <option key={model.id} value={model.id}>
                         {model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}{model.isDefault && !codexDefault ? " (default)" : ""}
                       </option>)}
@@ -414,30 +439,22 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                     }}>Choose from the list</button>}
                   </label>;
                 })()}
-                {settings.provider !== "codex" && <label>Fast model
+                <label>Fast model
                   <input list={fastModels} maxLength={160} placeholder="Use main model" value={settings.fastModel ?? ""}
                     onChange={(event) => setSettings({ ...settings, fastModel: event.target.value || undefined })} />
                   <datalist id={fastModels}>
                     {models.list.map((model) => <option key={model.id} value={model.id} label={model.name} />)}
                   </datalist>
-                </label>}
+                </label>
                 {settings.provider !== "openai-compatible" && <label>Effort<select value={settings.effort} onChange={(event) => setSettings({ ...settings, effort: event.target.value as Settings["effort"] })}>
                   {efforts.map((effort) => <option key={effort} value={effort}>{effort === "xhigh" ? "Extra high" : words(effort)}</option>)}
-                </select></label>}
-                {settings.provider === "codex" && <label>Codex may<select value={settings.codexSandbox}
-                  onChange={(event) => setSettings({ ...settings, codexSandbox: event.target.value as Settings["codexSandbox"] })}>
-                  <option value="read-only">Read files only</option>
-                  <option value="workspace-write">Edit files in the workspace</option>
                 </select></label>}
               </div>
               {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
               {models.error && <p className="settings-note">Could not load the model list: {models.error}</p>}
-              {settings.provider === "codex" && <div className="settings-note">
-                <p>{!codex ? "Looking for Codex…" : codexNextStep(codex) ?? `Codex is ready: ${codex.signedIn}.`}
-                  {codex && codexNextStep(codex) && <> <button type="button" className="quiet-button" onClick={() => recheckCodex((count) => count + 1)}>Check again</button></>}</p>
-                <p>Runs use your own Codex and its sign-in; OpenDual never sees it. Codex uses its own tools inside its sandbox, so your
-                  approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
-                <p>Real-time turns require an API model provider.</p>
+              {settings.provider !== "codex" && <div className="test-row">
+                <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
+                {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
               </div>}
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
@@ -467,8 +484,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>
             <fieldset disabled={busy}>
               <legend>Per tool</legend>
-              <p className="settings-note">Everything OpenDual can do on this computer. A choice here wins over the rules above.
-                {settings.provider === "codex" && " Codex brings its own tools and does not use these."}</p>
+              <p className="settings-note">Everything OpenDual can do on this computer. A choice here wins over the rules above.</p>
               {tools.map((tool) => { const known = Object.hasOwn(builtInTools, tool) ? builtInTools[tool] : undefined; return <label key={tool} className="policy-row">
                 <span className="policy-tool">{known?.label ?? words(tool)}{known && <small>{known.detail}</small>}</span>
                 <select value={Object.hasOwn(settings.policy.tools ?? {}, tool) ? settings.policy.tools?.[tool] : ""}
@@ -487,27 +503,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset></>}
           </form>
         ) : !feedback && <p className="key-state">Loading settings…</p>)}
-        {tab === "model" && credential && provider !== "codex" && (
-          <fieldset disabled={busy}>
-            <legend>API key</legend>
-            <p className="settings-note">For {settings ? presetOf(settings).name : "Anthropic (Claude)"}</p>
-            <p className="key-state">{credential?.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}` :
-              credential?.source === "environment" ? "Using a key from the environment" :
-              provider === "openai-compatible" ? "No key saved. Local servers such as Ollama need none." : "No key saved"}</p>
-            <p className="settings-note">Changing the key restarts the local host and stops active runs.</p>
-            <div className="key-row">
-              <input type="password" aria-label="New API key" autoComplete="off" placeholder="Enter API key" value={key}
-                maxLength={4096} disabled={!credential?.available} onChange={(event) => setKey(event.target.value)} />
-              <button type="button" className="button button-line" disabled={!key.trim() || !credential?.available} onClick={() => void submitKey(key)}>Save key</button>
-            </div>
-            {credential?.source === "stored" && <button type="button" className="quiet-button" onClick={() => void submitKey(null)}>Remove saved key</button>}
-            {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
-          </fieldset>
-        )}
-        {tab === "model" && settings && settings.provider !== "codex" && <div className="test-row">
-          <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
-          {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
-        </div>}
+        {/* Without settings there is no form, but a key can still be fixed. */}
+        {tab === "model" && !settings && keyBox}
       </div>
       </div>
       {saves && <footer className="settings-footer">
@@ -517,3 +514,4 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     </dialog>
   );
 }
+

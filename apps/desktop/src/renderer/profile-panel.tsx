@@ -26,9 +26,8 @@ export function usageText({ messages, inputTokens, outputTokens }: Usage): strin
 
 /** The model a chat runs on: its own, else the counterpart's, else the owner's default. */
 export function modelOf(profile: CounterpartProfile | undefined, settings: Settings | undefined, chat?: Conversation): string {
-  if (chat?.model) return chat.model.modelId;
-  if (profile?.model.kind === "configured") return profile.model.modelId;
-  return settings?.provider === "codex" ? "Codex" : settings?.model ?? "Default model";
+  const id = chat?.model?.modelId ?? (profile?.model.kind === "configured" ? profile.model.modelId : settings?.model ?? "Default model");
+  return id === "default" ? "ChatGPT" : id;
 }
 
 export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
@@ -158,8 +157,10 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
             disabled={granting || profile.status === "archived"} others={profiles.filter((item) => item.id !== id)} paused={paused} openApps={openApps} />
-        </> : <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>}
-        {!scoped && settings?.provider === "codex" && <p className="panel-note">Codex works in its own sandbox and never asks, so the folders below only count when you use another model.</p>}
+        </> : <>
+          <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>
+          <button type="button" className="button button-line" onClick={openApps}>Connect apps</button>
+        </>}
         {folder && profile.status === "active" && <AlwaysAllowed api={api} id={profile.id} name={profile.name} paused={paused} working={working}
           writes={!scoped || grantsOf(profile, folder).access === "write"} />}
       </div>}
@@ -194,6 +195,6 @@ function DailyLimit({ value, disabled, stops, save }: { value: number | null; di
       <label>Most tokens in 24 hours<input type="number" min={1000} max={1_000_000_000} step={1} placeholder="No limit" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <button className="button button-line" disabled={disabled || next === value}>Save limit</button>
     </div>
-    <p className="panel-note">At the limit it stops and says so, and routines wait or skip. Reminders still arrive. A Codex task is only checked before it starts.{stops && " Saving stops what it is working on now."}</p>
+    <p className="panel-note">At the limit it stops and says so, and routines wait or skip. Reminders still arrive.{stops && " Saving stops what it is working on now."}</p>
   </form>;
 }
