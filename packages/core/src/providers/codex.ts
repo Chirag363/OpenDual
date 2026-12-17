@@ -43,8 +43,8 @@ const OFF: Record<string, unknown> = {
 };
 /** Work Codex does itself. None of it should ever start; if it does, OpenDual's approvals are being passed by. */
 const OWN_WORK = new Set(["commandExecution", "fileChange", "mcpToolCall", "webSearch", "collabAgentToolCall", "imageGeneration"]);
-/** Reconnects in a row before a call fails. With no network, Codex itself would keep trying for good. */
-const MAX_RETRIES = 5;
+/** How long Codex may keep reconnecting before a call fails. With no network it would try for good, ever more slowly. */
+const RECONNECT_MS = 15_000;
 
 /** Codex keeps names that start with mcp__ for itself. A server name has no _, so the stand-in matches no other tool. */
 const toCodex = (name: string) => name.replace(/^mcp__/, "mcp_-");
@@ -224,15 +224,16 @@ export function codexModels(engine: CodexEngine) {
     const usage = { input_tokens: 0, output_tokens: 0 };
     let id = "";
     let speaking: string | undefined;
-    let retries = 0;
+    let lost: number | undefined;
     for (;;) {
       const { method, params } = await connection.read();
       if (!params || params.threadId !== threadId || (params.turnId ?? params.turn?.id) !== turnId) continue;
       const { item } = params;
       if (method === "error" && params.willRetry) {
-        if (++retries > MAX_RETRIES) throw new Error(`Codex could not reach ChatGPT: ${params.error?.message ?? "no connection"}`);
+        lost ??= Date.now();
+        if (Date.now() - lost >= RECONNECT_MS) throw new Error(`Codex could not reach ChatGPT: ${params.error?.message ?? "no connection"}`);
       } else if (method === "item/agentMessage/delta" || method === "rawResponseItem/completed") {
-        retries = 0;
+        lost = undefined;
       }
       if (method === "item/agentMessage/delta" && params.delta) {
         // Shown live only: the message keeps the finished text, which has no half answer from before a reconnect.

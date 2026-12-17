@@ -158,12 +158,15 @@ it("ends Codex when the owner stops the run", async () => {
   codex.close();
 });
 
-it("gives up after a few reconnects in a row instead of waiting for a network", async () => {
+it("gives up when Codex is still reconnecting after a while, instead of waiting for a network", async () => {
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 4_000));
   const fake = fakeCodex((emit) => { for (let i = 0; i < 6; i++) emit("error", { willRetry: true, error: { message: "Reconnecting" } }); });
   const codex = codexModels(fake.engine);
   const error = await codex.provider({ model: "gpt", effort: "low" }).turn(request()).catch((reason: unknown) => reason);
   expect(error).toMatchObject({ message: expect.stringContaining("could not reach ChatGPT") });
   expect(error).not.toHaveProperty("transient"); // counts as down, so the breaker can open
+  clock.mockRestore();
   codex.close();
 });
 
