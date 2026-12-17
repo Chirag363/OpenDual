@@ -385,6 +385,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
+              <div className="model-setup">
               <ProviderPicker value={custom ? "custom" : presetOf(settings).id} press={(id) => { if (id === "codex" && !busy) chatGpt.choose(); }} pick={(id) => {
                 const preset = presets.find((item) => item.id === id)!;
                 const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
@@ -395,6 +396,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
                 else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
               }} />
+              <div className="model-details">
+              <h4>{custom ? "Another server" : presetOf(settings).name}</h4>
               <div className="settings-grid">
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
@@ -456,6 +459,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
                 {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
               </div>}
+              </div>
+              </div>
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Memory search</legend>
