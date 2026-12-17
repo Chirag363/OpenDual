@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BellRing, FolderOpen, ListChecks, MessageCircleQuestion, NotebookPen, type LucideIcon } from "lucide-react";
+import { BellRing, FolderOpen, MessageCircleQuestion, NotebookPen, type LucideIcon } from "lucide-react";
 import { colorOf } from "@opendual/conversation";
 import type { CounterpartProfile } from "@opendual/protocol";
 
@@ -8,20 +8,18 @@ export function Avatar({ profile, size = 32 }: { profile: CounterpartProfile | u
   return <span className="avatar" style={style} aria-hidden="true">{(profile?.name ?? "O").slice(0, 1).toUpperCase()}</span>;
 }
 
-/** First things to ask the default Dual, each one it can really do: Codex has its own tools, and an empty folder has nothing to read. */
-export function tasksFor(codex: boolean, hasFolder: boolean): { icon: LucideIcon; label: string; text: string }[] {
+/** First things to ask the default Dual, each one it can really do: an empty folder has nothing to read. */
+export function tasksFor(hasFolder: boolean): { icon: LucideIcon; label: string; text: string }[] {
   return [
     ...(hasFolder ? [{ icon: FolderOpen, label: "Explain my folder", text: "Look through my project folder and tell me what it is and where I should start" }] : []),
-    ...(codex ? [{ icon: ListChecks, label: "Plan my day", text: "Help me plan today. Ask me what I need to get done first." }] : [
-      { icon: BellRing, label: "Set a reminder", text: "Remind me in ten minutes to stretch" },
-      { icon: NotebookPen, label: "Save a note", text: "Save a note: try OpenDual's reminders this week" },
-    ]),
+    { icon: BellRing, label: "Set a reminder", text: "Remind me in ten minutes to stretch" },
+    { icon: NotebookPen, label: "Save a note", text: "Save a note: try OpenDual's reminders this week" },
     { icon: MessageCircleQuestion, label: "See what it can do", text: "What can you do for me on this computer?" },
   ];
 }
 
 /** Starter prompts each role can actually do with the tools it gets. */
-export function startersFor(profile: CounterpartProfile | undefined, codex: boolean, hasFolder: boolean): string[] {
+export function startersFor(profile: CounterpartProfile | undefined, hasFolder: boolean): string[] {
   if (profile?.templateId === "senior-developer") {
     return profile.workspace
       ? ["Review what I changed since the last commit", "List the project files and explain the layout"]
@@ -32,5 +30,5 @@ export function startersFor(profile: CounterpartProfile | undefined, codex: bool
   }
   if (profile?.templateId === "custom") return ["Help me define what you should handle"];
   if (profile?.templateId === "personal") return ["Help me prioritize my tasks for today", "Remember how I like my updates"];
-  return tasksFor(codex, hasFolder).map(({ text }) => text);
+  return tasksFor(hasFolder).map(({ text }) => text);
 }

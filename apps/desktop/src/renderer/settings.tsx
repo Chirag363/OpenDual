@@ -52,7 +52,7 @@ const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
   { id: "dark", label: "Dark", icon: Moon },
 ];
 
-function FolderSection({ api, moved }: { api: DesktopApi; moved: (folder: FolderStatus) => void }) {
+function FolderSection({ api }: { api: DesktopApi }) {
   const [folder, setFolder] = useState<FolderStatus>();
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -63,7 +63,7 @@ function FolderSection({ api, moved }: { api: DesktopApi; moved: (folder: Folder
   return <fieldset>
     <legend>Project folder</legend>
     <p className="settings-note">The one folder OpenDual can work in. It reads files there when a task needs them, and asks before it saves or runs anything.</p>
-    <FolderPicker api={api} folder={folder} changed={(next) => { setFolder(next); moved(next); }} />
+    <FolderPicker api={api} folder={folder} changed={setFolder} />
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     <p className="settings-note">After a change, counterparts that worked in the old folder have no file access until you turn it on again in their Abilities tab.
       Nothing in the old folder is moved or deleted.</p>
@@ -229,14 +229,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     try {
       const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
       const owner = you?.name.trim() ? { ...you, name: you.name.trim() } : undefined;
-      const fastModel = settings.provider === "codex" ? undefined : input?.trim();
+      const fastModel = input?.trim();
       // An empty embeddings model turns search by meaning off.
       const embeddings = memory?.model.trim() ? { ...memory, model: memory.model.trim() } : undefined;
-      let next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
-      // Codex's access is kept with the folder, so it is sent only when it was changed here.
-      if (next.provider === "codex" && saved && settings.codexSandbox !== saved.codexSandbox) {
-        next = { ...next, codexSandbox: (await api.setWorkspaceAccess(settings.codexSandbox)).codexSandbox };
-      }
+      const next = await api.saveSettings({ ...rest, ...(fastModel && { fastModel }), ...(embeddings && { embeddings }), ...(owner && { owner }) });
       setSettings(next);
       setSaved(next);
       // Notes written before the app could edit them reach every counterpart only once saved here, from this section.
@@ -313,10 +309,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       </nav>
       <div className="settings-body">
         {tab === "appearance" && <AppearanceSection />}
-        {tab === "folder" && <FolderSection api={api} moved={({ codexSandbox }) => {
-          setSaved((current) => current && { ...current, codexSandbox });
-          setSettings((current) => current && { ...current, codexSandbox });
-        }} />}
+        {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
           <AppsSection api={api} />
@@ -324,9 +317,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             <legend>Watch apps</legend>
             <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
               A run started by an email asks before anything beyond reading.</p>
-            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)} disabled={settings.provider === "codex"}
+            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)}
               onChange={(event) => void saveWatches({ email: event.target.checked })} />Start a run when new email arrives in Gmail</label>
-            {settings.provider === "codex" && <p className="settings-note">Codex cannot ask before acting, so email starts no runs while it is the provider.</p>}
             <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.calendar)}
               onChange={(event) => void saveWatches({ calendar: event.target.checked })} />Prepare for meetings on Google Calendar</label>
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
@@ -414,20 +406,15 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                     }}>Choose from the list</button>}
                   </label>;
                 })()}
-                {settings.provider !== "codex" && <label>Fast model
+                <label>Fast model
                   <input list={fastModels} maxLength={160} placeholder="Use main model" value={settings.fastModel ?? ""}
                     onChange={(event) => setSettings({ ...settings, fastModel: event.target.value || undefined })} />
                   <datalist id={fastModels}>
                     {models.list.map((model) => <option key={model.id} value={model.id} label={model.name} />)}
                   </datalist>
-                </label>}
+                </label>
                 {settings.provider !== "openai-compatible" && <label>Effort<select value={settings.effort} onChange={(event) => setSettings({ ...settings, effort: event.target.value as Settings["effort"] })}>
                   {efforts.map((effort) => <option key={effort} value={effort}>{effort === "xhigh" ? "Extra high" : words(effort)}</option>)}
-                </select></label>}
-                {settings.provider === "codex" && <label>Codex may<select value={settings.codexSandbox}
-                  onChange={(event) => setSettings({ ...settings, codexSandbox: event.target.value as Settings["codexSandbox"] })}>
-                  <option value="read-only">Read files only</option>
-                  <option value="workspace-write">Edit files in the workspace</option>
                 </select></label>}
               </div>
               {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
@@ -435,8 +422,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               {settings.provider === "codex" && <div className="settings-note">
                 <p>{!codex ? "Looking for Codex…" : codexNextStep(codex) ?? `Codex is ready: ${codex.signedIn}.`}
                   {codex && codexNextStep(codex) && <> <button type="button" className="quiet-button" onClick={() => recheckCodex((count) => count + 1)}>Check again</button></>}</p>
-                <p>Runs use your own Codex and its sign-in; OpenDual never sees it. Codex uses its own tools inside its sandbox, so your
-                  approval rules do not apply to a Codex run. Reminders are delivered as plain messages, and follow-up drafts need an API-key provider.</p>
+                <p>OpenDual uses your ChatGPT plan only for the AI model, through your own Codex, and never sees the sign-in. Tools, apps and approvals
+                  are OpenDual's. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
                 <p>Real-time turns require an API model provider.</p>
               </div>}
             </fieldset>}
@@ -467,8 +454,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>
             <fieldset disabled={busy}>
               <legend>Per tool</legend>
-              <p className="settings-note">Everything OpenDual can do on this computer. A choice here wins over the rules above.
-                {settings.provider === "codex" && " Codex brings its own tools and does not use these."}</p>
+              <p className="settings-note">Everything OpenDual can do on this computer. A choice here wins over the rules above.</p>
               {tools.map((tool) => { const known = Object.hasOwn(builtInTools, tool) ? builtInTools[tool] : undefined; return <label key={tool} className="policy-row">
                 <span className="policy-tool">{known?.label ?? words(tool)}{known && <small>{known.detail}</small>}</span>
                 <select value={Object.hasOwn(settings.policy.tools ?? {}, tool) ? settings.policy.tools?.[tool] : ""}

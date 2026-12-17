@@ -1,5 +1,4 @@
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { stat } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -94,7 +93,7 @@ async function start() {
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
     [channels.conversation]: service.conversation, [channels.send]: service.send,
     [channels.stop]: service.stop, [channels.decide]: service.decide,
-    [channels.workspace]: service.workspace, [channels.setWorkspaceAccess]: service.setWorkspaceAccess,
+    [channels.workspace]: service.workspace,
     [channels.counterparts]: service.counterparts, [channels.templates]: service.templates, [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,
     [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.spending]: service.spending,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
@@ -103,12 +102,6 @@ async function start() {
     [channels.chooseFolder]: async () => {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
       return canceled || !filePaths[0] ? null : service.setFolder(filePaths[0]);
-    },
-    [channels.openWorkspace]: async () => {
-      const { path } = await service.workspace();
-      if (!path || !(await stat(path).catch(() => undefined))?.isDirectory() || await shell.openPath(path)) {
-        throw new Error("The workspace folder could not be opened.");
-      }
     },
     [channels.openLink]: (value) => {
       const url = webLink(value);

@@ -224,10 +224,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--live); width: 
 .turn-status strong { color: var(--warn); font-weight: 500; }
 
 .compose-region { width: min(100%, var(--reading-width)); justify-self: center; padding: 8px var(--gutter) 20px; }
-.workspace-access { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--text-2); font-size: 12px; }
-.workspace-folder { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 8px; }
-.workspace-folder:hover { background: var(--raised); color: var(--text); }
-.workspace-access select { min-height: 28px; font-size: 12px; }
 .composer { display: grid; gap: 4px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); padding: 8px; box-shadow: var(--shadow-small); }
 .composer:focus-within { border-color: color-mix(in srgb, var(--live) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 16%, transparent); }
 .composer textarea { display: block; width: 100%; padding: 6px 8px; min-height: 44px; max-height: min(184px, 30vh); field-sizing: content; resize: none; overflow: auto; background: transparent; outline: 0; font-size: 15px; line-height: 1.5; color: var(--text); }
@@ -626,7 +622,6 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .state-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-surface); color: var(--text-2); font-size: 13px; line-height: 1.45; }
 .state-notice strong { color: var(--warn); font-weight: 600; }
 .state-notice .button { flex: none; }
-.edit-model { margin-top: 24px; }
 
 /* Settings: grouped sections with a search box. */
 .settings-search { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--field); color: var(--text-3); }

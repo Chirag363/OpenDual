@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, Play, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
 import { ApprovalCard } from "./approval.tsx";
@@ -65,7 +65,6 @@ export function App({ api }: { api: DesktopApi }) {
   const [problem, setProblem] = useState("");
   const [workspace, setWorkspace] = useState<FolderStatus>();
   const [settings, setSettings] = useState<Settings>();
-  const [changingAccess, setChangingAccess] = useState(false);
   const [attempt, retry] = useState(0);
   /** Settings while first-run setup is unfinished. */
   const [setup, setSetup] = useState<Settings>();
@@ -220,7 +219,7 @@ export function App({ api }: { api: DesktopApi }) {
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || changingAccess || needsModel || !draft.trim()) return;
+    if (sending || !draft.trim()) return;
     setProblem("");
     setSending(true);
     try {
@@ -289,21 +288,10 @@ export function App({ api }: { api: DesktopApi }) {
     void api.openLink(url).catch((error: unknown) => setProblem(errorMessage(error)));
   }, [api]);
 
-  async function changeAccess(mode: WorkspaceStatus["codexSandbox"]) {
-    setChangingAccess(true);
-    try {
-      setWorkspace(await api.setWorkspaceAccess(mode));
-    } catch (error) {
-      setProblem(errorMessage(error));
-    } finally {
-      setChangingAccess(false);
-    }
-  }
-
   if (setup) {
     return <Setup api={api} initial={setup} finish={(saved, next) => {
       setSetup(undefined);
-      retry((count) => count + 1); // the provider may have changed, and the Codex workspace bar with it
+      retry((count) => count + 1); // the provider and the folder may have changed
       if (next && "create" in next) setCreating(true);
       if (!next || !("draft" in next)) return;
       setWho(DEFAULT_COUNTERPART_ID);
@@ -314,12 +302,9 @@ export function App({ api }: { api: DesktopApi }) {
     }} />;
   }
 
-  const isDefault = who === DEFAULT_COUNTERPART_ID;
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
-  // Codex cannot ask before it acts, so a scoped counterpart under a Codex default needs its own model to run.
-  const needsModel = !isDefault && !archived && !chat?.model && settings?.provider === "codex" && me?.model.kind === "inherit";
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       <Rail routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
@@ -353,7 +338,7 @@ export function App({ api }: { api: DesktopApi }) {
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
             {!archived && <div className="starters">
-              {startersFor(me, settings?.provider === "codex", workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
+              {startersFor(me, workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
@@ -393,24 +378,9 @@ export function App({ api }: { api: DesktopApi }) {
             <span><strong>Can't reach OpenDual on this computer.</strong> It is trying again. Your message is kept.</span>
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
           </div>}
-          {needsModel && me && <div className="state-notice" role="status">
-            <span><strong>{name} needs its own model.</strong> Codex can't ask before it acts, so {name} uses an API model instead.</span>
-            <button type="button" className="button button-line" onClick={() => setPickingModel(true)}>Choose a model</button>
-          </div>}
           {tip && <div className="first-tip" role="note">
-            <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
-              : "Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply."}</p>
+            <p>Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply.</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(undefined)}><X aria-hidden="true" /></button>
-          </div>}
-          {isDefault && workspace?.provider === "codex" && <div className="workspace-access">
-            {workspace.path ? <button type="button" className="workspace-folder" title={workspace.path} onClick={() => {
-              void api.openWorkspace().catch((error: unknown) => setProblem(errorMessage(error)));
-            }}><FolderOpen aria-hidden="true" /><span>Open workspace</span></button> : <span>No workspace configured</span>}
-            <select aria-label="Workspace access for new runs" value={workspace.codexSandbox} disabled={!workspace.path || changingAccess || sending}
-              onChange={(event) => void changeAccess(event.target.value === "workspace-write" ? "workspace-write" : "read-only")}>
-              <option value="read-only">Read only</option>
-              <option value="workspace-write">Allow workspace edits</option>
-            </select>
           </div>}
           {workspace?.unavailable && <div className="state-notice" role="status">
             <span><strong>Your project folder can't be opened.</strong> OpenDual is using its own empty folder until it is back.</span>
@@ -442,7 +412,7 @@ export function App({ api }: { api: DesktopApi }) {
                 <span className="compose-keys"> · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span></span>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
-                <button type="submit" className="button send-button" disabled={!draft.trim() || sending || changingAccess || needsModel}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
+                <button type="submit" className="button send-button" disabled={!draft.trim() || sending}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
           </form>}
@@ -455,7 +425,7 @@ export function App({ api }: { api: DesktopApi }) {
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
         openChat={(id) => openChat(who, id)} />}
-      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} settings={settings} working={activity.some((item) => item.counterpartId === managed.id)}
+      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}

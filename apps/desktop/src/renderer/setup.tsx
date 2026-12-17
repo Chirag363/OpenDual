@@ -79,7 +79,6 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
   }
 
   const index = steps.indexOf(step);
-  const codex = settings.provider === "codex";
   const person = owner ?? settings.owner;
   const name = settings.owner?.name;
   return (
@@ -95,11 +94,11 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
           save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); go("folder"); } })} />}
         {step === "folder" && <section aria-labelledby="setup-title">
           <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">Now give it somewhere to work.</h1>
-          <p>Choose a project or a folder of documents. {codex ? "Codex starts there." : "OpenDual's file tools stay inside it."}</p>
+          <p>Choose a project or a folder of documents. OpenDual's file tools stay inside it.</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
           <ul className="setup-list">
-            <li>{codex ? "Codex looks at files here with its own tools, and starts read-only." : "It opens files here when a task needs them. What it reads goes to the model you chose."}</li>
-            <li>{codex ? "You can let it edit files from the bar above the message box." : "It asks you before it saves a file or runs a command."}</li>
+            <li>It opens files here when a task needs them. What it reads goes to the model you chose.</li>
+            <li>It asks you before it saves a file or runs a command.</li>
             <li>You can change the folder any time in Settings.</li>
           </ul>
           <div className="setup-actions">
@@ -110,9 +109,9 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
         {step === "first" && <section aria-labelledby="setup-title">
           <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">Meet your Dual. What should it do first?</h1>
           <p>Pick one and it goes in the message box for you to read and send.
-            {codex ? " Codex works in its own sandbox and doesn't stop to ask." : " When a task saves something, a card in the chat asks you first."}</p>
+            When a task saves something, a card in the chat asks you first.</p>
           <div className="setup-tasks">
-            {tasksFor(codex, folder?.own === false).map(({ icon: Icon, label, text }) => <button type="button" key={label} disabled={busy} onClick={() => void done({ draft: text })}>
+            {tasksFor(folder?.own === false).map(({ icon: Icon, label, text }) => <button type="button" key={label} disabled={busy} onClick={() => void done({ draft: text })}>
               <Icon aria-hidden="true" /><strong>{label}</strong><span>{text}</span>
             </button>)}
           </div>
@@ -156,7 +155,7 @@ function Profile({ settings, busy, typed, save }: { settings: Settings; busy: bo
 
 type Kind = "codex" | "key" | "local";
 const kinds: { id: Kind; name: string; detail: string }[] = [
-  { id: "codex", name: "My ChatGPT plan", detail: "Through the Codex app, with no key. Codex brings its own tools, so OpenDual's notes, reminders and approval cards are off." },
+  { id: "codex", name: "My ChatGPT plan", detail: "Through the Codex app, with no key. It only provides the AI model, so everything in OpenDual works." },
   { id: "key", name: "An API key", detail: "From Anthropic, OpenAI, Google and others. You pay them for what you use. Everything in OpenDual works." },
   { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
 ];

@@ -5,7 +5,7 @@ import {
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
-  runsSchema, sendMessageSchema, settingsSchema, workspaceAccessSchema, workspaceStatusSchema, type WorkspaceStatus,
+  runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
@@ -173,15 +173,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
           throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
         }
         const folder = usableFolder(supervisor.dataDirectory, path);
-        // Codex was allowed to edit the old folder, not this one. Taken back first, so a failure in between is safe.
-        await client.request("/v1/workspace", workspaceStatusSchema, { codexSandbox: "read-only" }, "PUT");
         setWorkspaceFolder(supervisor.dataDirectory, folder);
       });
       return workspace();
-    },
-    async setWorkspaceAccess(codexSandbox: unknown) {
-      const value = workspaceAccessSchema.parse({ codexSandbox });
-      return folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema, value, "PUT"));
     },
     credential(kind: unknown, baseUrl?: unknown) {
       return credentials.info(kindSchema.parse(kind), originOf(baseUrl));

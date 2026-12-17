@@ -7,7 +7,7 @@ import { Setup } from "../src/renderer/setup.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
-  provider: "anthropic", model: "claude-test", effort: "high", codexSandbox: "read-only", setupDone: false,
+  provider: "anthropic", model: "claude-test", effort: "high", setupDone: false,
   policy: { classes: { read: "allow", write: "ask", external: "ask", commitment: "ask" }, approvalTimeoutMs: 120_000 },
 };
 const api = {} as DesktopApi;
@@ -38,10 +38,9 @@ it("opens on the kind of model already saved, with a custom server's address", (
 });
 
 it("suggests only tasks the setup can do", () => {
-  const labels = (codex: boolean, folder: boolean) => tasksFor(codex, folder).map(({ label }) => label);
-  expect(labels(false, true)).toEqual(["Explain my folder", "Set a reminder", "Save a note", "See what it can do"]);
-  expect(labels(false, false)).not.toContain("Explain my folder");
-  expect(labels(true, true)).toEqual(["Explain my folder", "Plan my day", "See what it can do"]);
+  const labels = (folder: boolean) => tasksFor(folder).map(({ label }) => label);
+  expect(labels(true)).toEqual(["Explain my folder", "Set a reminder", "Save a note", "See what it can do"]);
+  expect(labels(false)).not.toContain("Explain my folder");
 });
 
 it("brings the circles together into the logo, and wakes the Dual once it has a model", () => {

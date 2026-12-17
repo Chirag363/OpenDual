@@ -28,7 +28,7 @@ it("reuses the host's main and fast providers across lane switches and bounds th
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-provider-cache-"));
   const settings: Settings = {
     provider: "openai-compatible", model: "main", fastModel: "fast", effort: "high",
-    codexSandbox: "read-only", policy: DEFAULT_POLICY,
+    policy: DEFAULT_POLICY,
   };
   let host: Awaited<ReturnType<typeof startHost>> | undefined;
   try {
@@ -153,7 +153,7 @@ it("keeps each tool call beside its result in model history when the lanes overl
   const normal = scriptedProvider([call({ id: "normal-call", name: "inspect", input: {} }), say("Inspected."), say("Here is the summary.")]);
   const realtime = scriptedProvider([call({ id: "live-call", name: "hand_off", input: { task: "Summarize" } }), say("Quick reply.")]);
   const settings: Settings = {
-    provider: "anthropic", model: "main", fastModel: "fast", effort: "high", codexSandbox: "read-only",
+    provider: "anthropic", model: "main", fastModel: "fast", effort: "high",
     policy: { ...DEFAULT_POLICY, tools: { hand_off: "deny" } },
   };
   const manager = runManager({

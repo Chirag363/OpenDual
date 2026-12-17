@@ -106,8 +106,6 @@ export interface DesktopApi {
   saveOwnerProfile(text: string): Promise<string>;
   facts(id: string): Promise<SavedFact[]>;
   changeFact(id: string, change: MemoryChange): Promise<SavedFact[]>;
-  setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<FolderStatus>;
-  openWorkspace(): Promise<void>;
   settings(): Promise<Settings>;
   /** For an OpenAI-compatible provider, the key for the server at `baseUrl`. */
   credential(provider: KeyKind, baseUrl?: string): Promise<CredentialState>;
@@ -175,8 +173,6 @@ export const channels = {
   saveOwnerProfile: "opendual:save-owner-profile",
   facts: "opendual:facts",
   changeFact: "opendual:change-fact",
-  setWorkspaceAccess: "opendual:set-workspace-access",
-  openWorkspace: "opendual:open-workspace",
   settings: "opendual:settings",
   credential: "opendual:credential",
   models: "opendual:models",

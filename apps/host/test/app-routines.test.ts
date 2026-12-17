@@ -26,7 +26,7 @@ async function fixture(app: "gmail" | "googlecalendar" = "gmail") {
     ({ messages: [{ id: "a", subject: "</events>" }, { id: "a" }] }));
   const triggers: Trigger[] = [];
   const poll = () => checkDrafts({
-    store, now: () => at, settings: () => ({ provider: "anthropic", model: "model", effort: "low", codexSandbox: "read-only", policy: DEFAULT_POLICY }),
+    store, now: () => at, settings: () => ({ provider: "anthropic", model: "model", effort: "low", policy: DEFAULT_POLICY }),
     catalog: { tool: async () => ({ app, readOnly: true }), connections: async () => [connection], overrides: {} },
     read, submit(trigger, onQueued) {
       triggers.push(trigger);

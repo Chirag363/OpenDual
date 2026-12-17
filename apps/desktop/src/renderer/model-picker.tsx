@@ -24,11 +24,9 @@ export function ModelPicker({ api, profile, chat, settings, working, dismiss, sa
   const isDefault = profile.id === DEFAULT_COUNTERPART_ID;
   const own = profile.model.kind === "configured" ? profile.model : undefined;
   const start = chat?.model ?? own;
-  const codex = settings.provider === "codex";
-  const [provider, setProvider] = useState<Provider>(start?.provider ?? (settings.provider === "codex" ? "anthropic" : settings.provider));
-  const [modelId, setModelId] = useState(start?.modelId ?? (codex ? "" : settings.model ?? ""));
-  // A counterpart with no model to run on needs one for everything, not for one chat.
-  const [scope, setScope] = useState<"chat" | "counterpart">(chat && (isDefault || chat.model || own || !codex) ? "chat" : "counterpart");
+  const [provider, setProvider] = useState<Provider>(start?.provider ?? settings.provider);
+  const [modelId, setModelId] = useState(start?.modelId ?? settings.model);
+  const [scope, setScope] = useState<"chat" | "counterpart">(chat ? "chat" : "counterpart");
   const [models, setModels] = useState<ModelOption[]>([]);
   const [listing, setListing] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +41,7 @@ export function ModelPicker({ api, profile, chat, settings, working, dismiss, sa
       if (!current) return;
       setModels(items);
       setListing("");
-    }).catch(() => { if (current) setListing("Could not list models. Check this provider's key in Settings, Model, or type a model ID."); });
+    }).catch(() => { if (current) setListing(provider === "codex" ? "Could not reach Codex. Check it in Settings, Model." : "Could not list models. Check this provider's key in Settings, Model, or type a model ID."); });
     return () => { current = false; };
   }, [api, provider, settings.provider, settings.baseUrl]);
 
@@ -67,7 +65,7 @@ export function ModelPicker({ api, profile, chat, settings, working, dismiss, sa
   return <Frame title="Choose a model" dismiss={dismiss} footer={<>
     {problem ? <p role="alert" className="inline-error">{problem}</p>
       : scope === "counterpart" && working && <p>Saving stops what {profile.name} is working on now.</p>}
-    {chosen && !(scope === "counterpart" && codex) && <button type="button" className="quiet-button" disabled={busy} onClick={() => void save(null)}>
+    {chosen && <button type="button" className="quiet-button" disabled={busy} onClick={() => void save(null)}>
       {scope === "chat" ? `Use ${profile.name}'s model` : "Use your default model"}</button>}
     <button type="button" className="button button-green" disabled={busy || nothing || !modelId.trim()}
       onClick={() => void save({ kind: "configured", provider, modelId: modelId.trim() })}>{busy ? "Saving" : "Use this model"}</button>
@@ -82,14 +80,15 @@ export function ModelPicker({ api, profile, chat, settings, working, dismiss, sa
     {nothing ? <p className="settings-note">{profile.name} uses the model in Settings, now {modelOf(profile, settings)}.{" "}
       <button type="button" className="link-button" onClick={openSettings}>Open Settings</button></p> : <>
       <div className="settings-grid">
-        <label>Provider<select value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setModelId(""); }}>
+        <label>Provider<select value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setModelId(event.target.value === "codex" ? "default" : ""); }}>
           <option value="anthropic">Anthropic</option>
           <option value="openai-compatible">OpenAI-compatible</option>
+          <option value="codex">Your ChatGPT plan (Codex)</option>
         </select></label>
         <label>Model<input value={modelId} maxLength={200} list={options} placeholder={models[0]?.id ?? "Model ID"} onChange={(event) => setModelId(event.target.value)} /></label>
         <datalist id={options}>{models.map((item) => <option key={item.id} value={item.id} />)}</datalist>
       </div>
-      <p className="settings-note">{listing || "It uses the key you saved for this provider."}{codex && " Codex is not listed because it can't ask before it acts."}</p>
+      <p className="settings-note">{listing || (provider === "codex" ? "It uses your ChatGPT sign-in in Codex. \"default\" is the model Codex picks." : "It uses the key you saved for this provider.")}</p>
     </>}
   </Frame>;
 }

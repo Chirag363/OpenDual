@@ -17,7 +17,7 @@ async function setup(watches: Settings["watches"], runTool: RunAppTool, queue = 
   const dir = await mkdtemp(join(tmpdir(), "opendual-watch-"));
   const store = new SqliteStore(join(dir, "host.sqlite"));
   cleanup.push(async () => { store.close(); await rm(dir, { recursive: true, force: true }); });
-  const settings: Settings = { provider: "anthropic", model: "m", effort: "low", codexSandbox: "read-only", policy: DEFAULT_POLICY, watches };
+  const settings: Settings = { provider: "anthropic", model: "m", effort: "low", policy: DEFAULT_POLICY, watches };
   const triggers: Trigger[] = [];
   const runs = new Map<string, Run>();
   let now = Date.parse("2026-12-09T09:00:00Z");
@@ -120,18 +120,12 @@ it("starts one email run at a time, and only so many a day", async () => {
   expect(app.triggers).toHaveLength(EMAIL_RUNS_PER_DAY + 1);
 });
 
-it("forgets the email watch when it is turned off or the provider is Codex, so it starts over from then", async () => {
+it("forgets the email watch when it is turned off, so it starts over from then", async () => {
   const runTool = vi.fn<RunAppTool>(async () => ({ messages: [] }));
   const app = await setup({ email: true }, runTool);
   await app.watcher.check();
   expect(app.store.watches.get("email")).toEqual({ since: app.at(), seen: [] });
   app.settings.watches = { email: false };
-  await app.watcher.check();
-  expect(app.store.watches.get("email")).toBeUndefined();
-
-  app.settings.watches = { email: true };
-  app.settings.provider = "codex";
-  await app.watcher.check();
   await app.watcher.check();
   expect(app.store.watches.get("email")).toBeUndefined();
   expect(runTool).not.toHaveBeenCalled();

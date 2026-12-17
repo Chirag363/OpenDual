@@ -1,0 +1,152 @@
+// Codex as a model: what a call sends, what comes back, and what Codex is never allowed to do itself.
+import { expect, it, vi } from "vitest";
+import { codexModels, type CodexEngine, type EngineProcess } from "../src/providers/codex.ts";
+import type { MessageParam, ToolSpec, TurnRequest } from "../src/types.ts";
+
+interface Frame { id?: number | string; method?: string; params?: Record<string, unknown>; error?: object }
+type Script = (emit: (method: string, params: object, id?: number) => void, turn: number) => void;
+
+/** Codex's app server in memory. `script` plays out each turn. */
+function fakeCodex(script: Script) {
+  const processes: { sent: Frame[]; die: () => void; signal: AbortSignal }[] = [];
+  const engine: CodexEngine = {
+    scratch: "/empty",
+    start: vi.fn<CodexEngine["start"]>(async (signal) => {
+      const queue: string[] = [];
+      const sent: Frame[] = [];
+      let wake: (() => void) | undefined;
+      let failure: Error | undefined;
+      let turns = 0;
+      const push = (frame: object) => { queue.push(JSON.stringify(frame)); wake?.(); };
+      const die = () => { failure = new Error("Codex disconnected."); wake?.(); };
+      signal.addEventListener("abort", die, { once: true });
+      processes.push({ sent, die, signal });
+      const process: EngineProcess = {
+        lines: { async next() {
+          while (!queue.length && !failure) await new Promise<void>((resolve) => { wake = resolve; });
+          return queue.length ? { value: queue.shift()!, done: false as const } : { value: undefined, done: true as const };
+        } },
+        write(line) {
+          const frame = JSON.parse(line) as Frame;
+          sent.push(frame);
+          const results: Record<string, object> = {
+            initialize: {}, "config/read": { config: { mcp_servers: { "my.server": { command: "x" } } } },
+            "thread/start": { thread: { id: "t" } }, "thread/inject_items": {}, "turn/start": { turn: { id: "u" } },
+          };
+          if (frame.method && results[frame.method]) push({ id: frame.id, result: results[frame.method] });
+          if (frame.method === "turn/start") script((method, params, id) => push({ method, id, params: { threadId: "t", turnId: "u", ...params } }), ++turns);
+        },
+        error: () => failure,
+        stderr: () => "",
+      };
+      return process;
+    }),
+  };
+  return { engine, processes, sent: (method: string) => processes.flatMap((item) => item.sent).filter((frame) => frame.method === method) };
+}
+
+const tools = [{ name: "lookup", description: "Looks up", input_schema: { type: "object", properties: { q: { type: "string" } } } }] as ToolSpec[];
+const request = (change: Partial<TurnRequest> = {}): TurnRequest =>
+  ({ system: "Be brief.", messages: [{ role: "user", content: "Hi" }], tools, maxTokens: 100, signal: new AbortController().signal, ...change });
+const call = (id: string) => ({ type: "function_call", id: `fc_${id}`, call_id: id, name: "lookup", arguments: `{"q":"${id}"}` });
+const say: Script = (emit) => {
+  emit("item/agentMessage/delta", { itemId: "m", delta: "Hel" });
+  emit("item/agentMessage/delta", { itemId: "m", delta: "lo" });
+  emit("rawResponseItem/completed", { item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello" }] } });
+  emit("rawResponse/completed", { responseId: "r", usage: { inputTokens: 7, outputTokens: 2 } });
+  emit("turn/completed", { turnId: undefined, turn: { id: "u", status: "completed" } });
+};
+const failing = (error: object): Script => (emit) => emit("turn/completed", { turnId: undefined, turn: { id: "u", status: "failed", error } });
+
+it("sends OpenDual's instructions, history and tools to a bare Codex, and streams the answer", async () => {
+  const fake = fakeCodex(say);
+  const codex = codexModels(fake.engine);
+  const shown: string[] = [];
+  const messages = [
+    { role: "user", content: "Hi" },
+    { role: "assistant", content: [{ type: "tool_use", id: "c1", name: "lookup", input: { q: "a" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "found" }] },
+  ] as MessageParam[];
+  const message = await codex.provider({ model: "default", effort: "low" }).turn(request({ messages, onText: (delta) => shown.push(delta) }));
+  expect(message).toMatchObject({ content: [{ type: "text", text: "Hello" }], stop_reason: "end_turn", usage: { input_tokens: 7, output_tokens: 2 } });
+  expect(shown).toEqual(["Hel", "lo"]);
+
+  const start = fake.sent("thread/start")[0]!.params!;
+  expect(start).toMatchObject({
+    ephemeral: true, environments: [], sandbox: "read-only", cwd: "/empty", baseInstructions: "Be brief.",
+    dynamicTools: [{ type: "function", name: "lookup", inputSchema: tools[0]!.input_schema }],
+  });
+  expect(start).not.toHaveProperty("model");
+  // The owner's own Codex servers and Codex's own abilities stay off, whatever a server is called.
+  expect(start.config).toMatchObject({ mcp_servers: { "my.server": { enabled: false } }, "features.apps": false, "features.shell_tool": false, web_search: "disabled" });
+  expect(fake.sent("thread/inject_items")[0]!.params!.items).toEqual([
+    { type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] },
+    { type: "function_call", call_id: "c1", name: "lookup", arguments: '{"q":"a"}' },
+    { type: "function_call_output", call_id: "c1", output: "found" },
+  ]);
+  codex.close();
+});
+
+it("hands tool calls back to OpenDual, unanswered, and refuses anything else Codex asks", async () => {
+  const fake = fakeCodex((emit) => {
+    emit("item/commandExecution/requestApproval", {}, 90);
+    for (const id of ["a", "b"]) {
+      emit("rawResponseItem/completed", { item: call(id) });
+      emit("item/tool/call", { callId: id, tool: "lookup" }, 91);
+    }
+    emit("rawResponse/completed", { responseId: "r", usage: { inputTokens: 1, outputTokens: 1 } });
+  });
+  const codex = codexModels(fake.engine);
+  const message = await codex.provider({ model: "gpt", effort: "low" }).turn(request());
+  expect(message).toMatchObject({ stop_reason: "tool_use", content: [{ id: "a", name: "lookup", input: { q: "a" } }, { id: "b" }] });
+  expect(fake.sent("turn/interrupt")).toHaveLength(1);
+  const answers = fake.processes[0]!.sent.filter((frame) => !frame.method);
+  expect(answers).toEqual([{ id: 90, error: { code: -32601, message: "Not available in OpenDual." } }]);
+  codex.close();
+});
+
+it("stops the answer when Codex starts work of its own, or calls a tool from a script", async () => {
+  for (const [script, text] of [
+    [(emit) => emit("item/started", { item: { type: "commandExecution", id: "x" } }), "a tool of its own"],
+    [(emit) => emit("item/tool/call", { callId: "hidden", tool: "lookup" }, 5), "Update OpenDual and Codex"],
+  ] as [Script, string][]) {
+    const fake = fakeCodex(script);
+    const codex = codexModels(fake.engine);
+    await expect(codex.provider({ model: "gpt", effort: "low" }).turn(request())).rejects.toMatchObject({ transient: false, message: expect.stringContaining(text) });
+    expect(fake.processes[0]!.signal.aborted).toBe(true);
+    codex.close();
+  }
+});
+
+it("tells the owner's own problems apart from Codex being down", async () => {
+  const turn = (error: object) => codexModels(fakeCodex(failing(error)).engine).provider({ model: "gpt", effort: "low" }).turn(request());
+  await expect(turn({ message: "Plan limit reached.", codexErrorInfo: "usageLimitExceeded" })).rejects.toMatchObject({ message: "Plan limit reached.", transient: false });
+  await expect(turn({ message: "Overloaded.", codexErrorInfo: "serverOverloaded" })).rejects.not.toHaveProperty("transient");
+});
+
+it("keeps one process for the next call, starts another for a call at the same time, and replaces a dead one", async () => {
+  const fake = fakeCodex(say);
+  const codex = codexModels(fake.engine);
+  const provider = codex.provider({ model: "gpt", effort: "low" });
+  await provider.turn(request());
+  await provider.turn(request());
+  expect(fake.processes).toHaveLength(1);
+  await Promise.all([provider.turn(request()), provider.turn(request())]);
+  expect(fake.processes).toHaveLength(2);
+  for (const process of fake.processes) process.die();
+  await provider.turn(request());
+  expect(fake.processes).toHaveLength(3);
+  codex.close();
+  expect(fake.processes.every((process) => process.signal.aborted)).toBe(true);
+  await expect(provider.turn(request())).rejects.toThrow("closing");
+});
+
+it("ends Codex when the owner stops the run", async () => {
+  const fake = fakeCodex((emit) => emit("item/agentMessage/delta", { itemId: "m", delta: "Hel" }));
+  const codex = codexModels(fake.engine);
+  const controller = new AbortController();
+  const turn = codex.provider({ model: "gpt", effort: "low" }).turn(request({ signal: controller.signal, onText: () => controller.abort() }));
+  await expect(turn).rejects.toMatchObject({ name: "AbortError" });
+  expect(fake.processes[0]!.signal.aborted).toBe(true);
+  codex.close();
+});

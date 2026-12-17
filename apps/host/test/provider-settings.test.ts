@@ -66,6 +66,6 @@ it("keeps a saved key per server and sends each only to its own server", () => {
 });
 
 it("starts Codex with its own default model unless one is named", () => {
-  expect(defaultSettings({ OPENDUAL_PROVIDER: "codex" })).toMatchObject({ provider: "codex", model: "default", codexSandbox: "read-only" });
-  expect(() => providerFor(defaultSettings({ OPENDUAL_PROVIDER: "codex" }), {})).toThrow(/Codex engine/);
+  expect(defaultSettings({ OPENDUAL_PROVIDER: "codex" })).toMatchObject({ provider: "codex", model: "default" });
+  expect(() => providerFor(defaultSettings({ OPENDUAL_PROVIDER: "codex" }), {})).toThrow(/started by the host/);
 });

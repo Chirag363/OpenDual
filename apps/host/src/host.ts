@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { realpathSync, writeFileSync } from "node:fs";
-import { abilitiesOf, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
+import { codexModels } from "@opendual/core/providers/codex";
 import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
@@ -17,7 +18,7 @@ import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
-  settingsSchema, updateConversationSchema, workspaceAccessSchema, memoryChangeSchema, ownerProfileSchema,
+  settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
@@ -28,7 +29,7 @@ import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
-import { codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
+import { codexEngine, codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
@@ -49,8 +50,8 @@ export interface HostOptions {
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
-  /** Replaces finding the owner's Codex, and the folder a writing Codex run may change (tests). */
-  codex?: { command?: CodexCommand; workspace?: string; env?: NodeJS.ProcessEnv };
+  /** Replaces finding the owner's Codex (tests). */
+  codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv };
 }
 
 export interface OpenDualHost {
@@ -172,7 +173,6 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     }
     const ledger = store.schedule;
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
-    const codex = { ...options.codex, workspace: options.codex?.workspace ?? loaded?.workspace };
     const workspace = loaded && {
       root: realpathSync(loaded.workspace),
       tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
@@ -182,7 +182,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
-    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, codex, grantable }, token, store, release);
+    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable }, token, store, release);
   } catch (error) {
     await release();
     throw error;
@@ -200,13 +200,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const saved = store.getSettings();
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
-  // Edit access was given for the folder that is gone, not for the one standing in, and is asked for again when it is back.
-  if (options.grantable?.unavailable && store.getSettings()?.codexSandbox === "workspace-write") store.saveSettings({ ...settings(), codexSandbox: "read-only" });
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => (codexFound ??= await findCodex());
+  const engine = codexEngine(codexCommand, options.codex?.env ?? process.env);
+  const codex = codexModels(engine);
+  const closeCodex = () => {
+    codex.close();
+    engine.close();
+  };
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
     grantable: options.grantable,
@@ -217,7 +221,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
-    codex: { command: codexCommand, workspace: options.codex?.workspace, env: options.codex?.env },
     store, settings, tools: options.tools,
     // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
     ownerContext: (system) => {
@@ -232,7 +235,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (options.provider) return options.provider;
       const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
       // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
-      const provider = providers.get(key) ?? providerFor(current);
+      const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
       providers.delete(key);
       providers.set(key, provider);
       if (providers.size > 4) providers.delete(providers.keys().next().value!);
@@ -361,7 +364,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
     if (profile.id === DEFAULT_COUNTERPART_ID) return;
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
-    if (!nativeSettings(profile, settings(), conversation)) throw new RequestError(409, "Choose a native model for this counterpart.", "model-missing");
   }
 
   const counterpartOf = (conversationId: string) => store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
@@ -414,18 +416,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           throw new RequestError(501, "Meeting events are not handled yet.");
       }
     }
-    if (url.pathname === "/v1/workspace" && (request.method === "GET" || request.method === "PUT")) {
-      const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
-      const current = settings();
-      const path = folder ?? options.codex?.workspace ?? null;
-      if (update?.codexSandbox === "workspace-write" && (current.provider !== "codex" || !path)) {
-        throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
-      }
-      if (update?.codexSandbox === "workspace-write" && options.grantable?.unavailable) {
-        throw new RequestError(409, "Your project folder can't be opened, so edit access can't be given. Choose another folder first.");
-      }
-      if (update) store.saveSettings({ ...current, ...update });
-      return respond(response, 200, { path, unavailable: options.grantable?.unavailable ?? null, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
+    if (url.pathname === "/v1/workspace" && request.method === "GET") {
+      return respond(response, 200, { path: folder ?? null, unavailable: options.grantable?.unavailable ?? null });
     }
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
@@ -599,10 +591,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           const profile = found(store.getCounterpart(counterpartOf(id)));
           if (!folder || !mayWrite(profile, folder)) throw new RequestError(409, `Give ${profile.name} read + write access to the project folder first.`);
         }
-        if ((input.draftOnly || input.saves) && settings().provider === "codex" && !store.getConversation(id)?.model
-          && store.getConversation(id)?.counterpartId === DEFAULT_COUNTERPART_ID) {
-          throw new RequestError(409, "Choose an API model for this chat before scheduling drafts.", "model-missing");
-        }
         if (store.schedule.count(id) >= MAX_ROUTINES) throw new RequestError(409, `A conversation can have at most ${MAX_ROUTINES} routines.`);
         const routine = store.schedule.createRoutine(id, input, options.scheduleClock.now());
         if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
@@ -673,8 +661,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const previous = settings();
         // Only saving the notes themselves shares them, so this mark is the host's to set.
         const { ownerNotesShared: _, ...input } = await readJson(request, settingsSchema);
-        // Codex's access belongs to the folder it was given for, so only /v1/workspace changes it, never a form loaded earlier.
-        const updated = { ...input, codexSandbox: previous.codexSandbox, ...(previous.ownerNotesShared && { ownerNotesShared: true }) };
+        const updated = { ...input, ...(previous.ownerNotesShared && { ownerNotesShared: true }) };
         store.saveSettings(updated);
         if (!isDeepStrictEqual(previous.policy, updated.policy)) {
           for (const run of store.unfinishedRuns()) {
@@ -747,6 +734,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     wsServer.close();
     indexer.close();
     await manager.close();
+    closeCodex();
     throw error;
   }
   let closing: Promise<void> | undefined;
@@ -763,6 +751,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       try {
         await Promise.all([stopped, manager.close(), watches.stop()]);
       } finally {
+        closeCodex();
         await release();
       }
     })(),
@@ -807,12 +796,12 @@ export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessE
   };
 }
 
-/** The model provider the owner chose. Codex is not a model provider: the orchestrator hands it whole runs. */
+/** The API model provider the owner chose. Codex needs the owner's program, which the host starts (codexEngine). */
 export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
   if (settings.provider === "openai-compatible") {
     return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: openaiKeyFor(settings.baseUrl, env) });
   }
-  if (settings.provider === "codex") throw new Error("Codex runs through the Codex engine, not a model provider.");
+  if (settings.provider === "codex") throw new Error("Codex is started by the host, not reached over an API.");
   return anthropicProvider({ model: settings.model, effort: settings.effort });
 }
 

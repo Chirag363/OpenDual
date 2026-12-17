@@ -3,7 +3,7 @@ import type { Settings } from "@opendual/protocol";
 import { diagnosticsReport, redact } from "../src/main/diagnostics.ts";
 
 const settings: Settings = {
-  provider: "openai-compatible", baseUrl: "https://llm.internal.example/v1", model: "qwen3", effort: "high", codexSandbox: "read-only",
+  provider: "openai-compatible", baseUrl: "https://llm.internal.example/v1", model: "qwen3", effort: "high",
   setupDone: true, owner: { name: "Ana Novak", timeZone: "Europe/Ljubljana" },
   policy: { classes: { read: "allow", write: "ask", external: "ask", commitment: "ask" }, approvalTimeoutMs: 120_000 },
 };

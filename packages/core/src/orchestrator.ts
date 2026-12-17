@@ -88,23 +88,15 @@ export interface Runners {
   /** OpenDual's own agent loop on a model provider. */
   agent: Runner;
   realtime: Runner;
-  /** Whole runs handed to an external agent engine (Codex). */
-  engine: Runner;
-  /** Meeting prep, and scheduled reminders and follow-ups when the engine is selected: delivered without a model. */
+  /** Meeting prep, delivered without a model. */
   scheduled: Runner;
 }
 
-/**
- * Which runner handles a run. Codex can neither ask for approvals nor be limited to a run's tools, so scheduled
- * reminders and follow-ups are delivered without it.
- */
-export function chooseRunner(settings: Pick<Settings, "provider">, run: Pick<Run, "lane" | "origin">): keyof Runners {
+/** Which runner handles a run. */
+export function chooseRunner(run: Pick<Run, "lane" | "origin">): keyof Runners {
   if (run.lane === "realtime") return "realtime";
-  const kind = scheduledKind(run.origin);
   // Meeting prep reads memory and needs no model, so it is fast and costs nothing under any provider.
-  if (kind === "meeting") return "scheduled";
-  if (settings.provider !== "codex") return "agent";
-  return kind === "reminder" || kind === "follow_up" ? "scheduled" : "engine";
+  return scheduledKind(run.origin) === "meeting" ? "scheduled" : "agent";
 }
 
 export interface OrchestratorOptions {
@@ -195,9 +187,8 @@ export class Orchestrator {
    */
   submit(trigger: Trigger, onQueued?: (run: Run) => void): Run | undefined {
     if (this.closing || this.failed) return undefined;
-    // Speech is a live turn: it takes the real-time lane, so it never waits behind a long typed request. Codex runs
-    // whole tasks and has no fast mode, so its live turns join the normal lane.
-    const lane = trigger.origin.type === "speech" && this.options.settings().provider !== "codex" ? "realtime" : "normal";
+    // Speech is a live turn: it takes the real-time lane, so it never waits behind a long typed request.
+    const lane = trigger.origin.type === "speech" ? "realtime" : "normal";
     const run: Run = {
       id: this.options.newId(), conversationId: trigger.conversationId, status: "queued", createdAt: this.now(),
       lane, origin: trigger.origin, startedAt: null, finishedAt: null, outcome: null, error: null,
@@ -277,7 +268,7 @@ export class Orchestrator {
       scope = this.options.resolveRun?.(run, chosen);
       if (scope) {
         chosen = scope.settings;
-        const runner = chooseRunner(chosen, run);
+        const runner = chooseRunner(run);
         run.counterpart = {
           id: scope.id, name: scope.name, revision: scope.revision,
           provider: chosen.provider, model: runner === "realtime" ? chosen.fastModel ?? chosen.model : chosen.model, runner,
@@ -321,19 +312,13 @@ export class Orchestrator {
       }
     };
     // Work nobody asked for in this conversation (a hand-off, or an app event that carries someone else's text) asks
-    // the owner before anything beyond a read, so it needs a runner that can ask.
+    // the owner before anything beyond a read.
     const unasked = run.origin.type === "hand_off" || run.origin.type === "connector";
     const settings = unasked ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
-    if (unasked && settings.provider === "codex") {
-      this.finish(run, "provider_unavailable", run.origin.type === "hand_off"
-        ? "Handed-off work needs an API model provider, because it must ask before acting; Codex cannot ask."
-        : "Work started by an app event needs an API model provider, because it must ask before acting; Codex cannot ask.");
-      return;
-    }
     let result: RunResult;
     try {
       const kind = scheduledKind(run.origin);
-      result = await this.options.runners[chooseRunner(settings, run)]({
+      result = await this.options.runners[chooseRunner(run)]({
         run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools, tokensLeft: scope?.tokensLeft,
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),

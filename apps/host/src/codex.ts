@@ -1,11 +1,13 @@
-// The owner's Codex program: finding it, checking its sign-in, listing its models, and starting it for a run.
-// The run itself (Codex's app-server protocol) is the Codex runner in @opendual/core.
+// The owner's Codex program: finding it, checking its sign-in, listing its models, and starting it as a model.
+// The model calls themselves (Codex's app-server protocol) are the Codex provider in @opendual/core.
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
-import { setTimeout as delay } from "node:timers/promises";
-import type { EngineProcess } from "@opendual/core/runners/codex";
+import type { CodexEngine, EngineProcess } from "@opendual/core/providers/codex";
+import { ProviderError } from "@opendual/core/types";
 import type { CodexStatus, ModelOption } from "@opendual/protocol";
 
 /** How to start Codex: the program, and arguments that go before Codex's own (tests run a script through node). */
@@ -41,9 +43,9 @@ function codexEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 /** A short command's output, without blocking the host. */
-function output(file: string, args: string[], env: NodeJS.ProcessEnv, timeout: number): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+function output(file: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, maxBuffer = 64 * 1024): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(file, args, { encoding: "utf8", timeout, windowsHide: true, env: codexEnvironment(env), maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
+    execFile(file, args, { encoding: "utf8", timeout, windowsHide: true, env: codexEnvironment(env), maxBuffer }, (error, stdout, stderr) => {
       resolve({ ok: !error, stdout: stdout ?? "", stderr: stderr ?? "" });
     });
   });
@@ -113,36 +115,64 @@ export async function listCodexModels(command: CodexCommand, env: NodeJS.Process
   }
 }
 
-/** Starts Codex's app server for one run, as the process the core Codex runner talks to. Aborting the signal kills it. */
-export function startCodex(command: CodexCommand, env: NodeJS.ProcessEnv, signal: AbortSignal): EngineProcess {
-  const child = spawn(command.file, [...command.args, "app-server", "--listen", "stdio://"], {
+/**
+ * Codex's own model list without its script runner, helper agents and file editor, which its models bring along
+ * whatever the settings say. Without them a model calls OpenDual's tools directly. Reads Codex's local list only.
+ */
+async function bareModels(command: CodexCommand, env: NodeJS.ProcessEnv): Promise<string> {
+  const listed = await output(command.file, [...command.args, "debug", "models"], env, 15_000, 16 * 1024 * 1024);
+  try {
+    const { models } = JSON.parse(listed.stdout) as { models: object[] };
+    return JSON.stringify({ models: models.map((model) => ({
+      ...model, tool_mode: null, multi_agent_version: null, multi_agent_reasoning_effort: null, experimental_supported_tools: [],
+      apply_patch_tool_type: null, supports_search_tool: false, shell_type: "disabled",
+    })) });
+  } catch {
+    throw new ProviderError("This version of Codex can't be used here. Update Codex, then try again.", false);
+  }
+}
+
+/** The owner's Codex as the process the core Codex provider talks to. `close` removes the folder it was pointed at. */
+export function codexEngine(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv): CodexEngine & { close(): void } {
+  const scratch = mkdtempSync(join(tmpdir(), "opendual-codex-"));
+  return {
+    scratch,
+    close() {
+      try {
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+      } catch { /* Codex may still hold it for a moment; it is an empty folder and a model list in the system's temp */ }
+    },
+    async start(signal) {
+      const command = await find();
+      if (!command) throw new ProviderError("Codex was not found. Install the Codex app, sign in with ChatGPT, then try again.", false);
+      const file = join(scratch, `${randomUUID()}.json`);
+      writeFileSync(file, await bareModels(command, env));
+      signal.throwIfAborted();
+      return startCodex(command, ["-c", `model_catalog_json=${JSON.stringify(file)}`], env, signal);
+    },
+  };
+}
+
+function startCodex(command: CodexCommand, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): EngineProcess {
+  const child = spawn(command.file, [...command.args, ...args, "app-server", "--listen", "stdio://"], {
     env: codexEnvironment(env), windowsHide: true, signal,
   });
   let failure: Error | undefined;
-  child.on("error", (error) => { failure = error; });
-  child.stdin.on("error", () => {});
   let stderr = "";
+  child.on("error", (error) => { failure ??= error; });
+  child.on("exit", () => { failure ??= new Error(stderr.trim().split(/\r?\n/).at(-1) || "Codex disconnected."); });
+  child.stdin.on("error", () => {});
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4_000); });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const release = () => {
+  signal.addEventListener("abort", () => {
     lines.close();
     child.stdout.destroy();
     child.stderr.destroy();
-  };
-  signal.addEventListener("abort", release, { once: true });
-  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  }, { once: true });
   return {
     lines: lines[Symbol.asyncIterator](),
     write: (line) => { child.stdin.write(line); },
     error: () => failure,
     stderr: () => stderr,
-    async close(graceMs) {
-      child.stdin.end();
-      if (graceMs > 0) await Promise.race([exited, delay(graceMs, undefined, { ref: false })]);
-      signal.removeEventListener("abort", release);
-      release();
-      child.stdin.destroy();
-      if (child.exitCode === null && child.signalCode === null) child.kill();
-    },
   };
 }

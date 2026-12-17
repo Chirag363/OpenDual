@@ -1,4 +1,4 @@
-import { lanes, providerKinds, type Run, type Settings } from "@opendual/protocol";
+import { lanes, type Run, type Settings } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { chooseRunner, handOffMessage, type Memory, type Runner } from "../src/orchestrator.ts";
 import { call, say, scriptedProvider } from "../src/providers/scripted.ts";
@@ -165,8 +165,8 @@ it.each([
   await app.orchestrator.close();
 });
 
-it.each(providerKinds)("picks the real-time runner for %s", (provider) => {
-  expect(chooseRunner({ provider }, { lane: "realtime", origin: { type: "schedule", kind: "follow_up" } })).toBe("realtime");
+it("picks the real-time runner for its lane", () => {
+  expect(chooseRunner({ lane: "realtime", origin: { type: "schedule", kind: "follow_up" } })).toBe("realtime");
 });
 
 it.each([undefined, "fast"])("passes the chosen fast model (%s), or falls back to the main model", async (fastModel) => {
@@ -272,29 +272,6 @@ it("keeps the transcript it sends under the size limit, oldest exchanges first, 
     expect(await app.finished(turn.id)).toMatchObject({ outcome: "done" });
     expect(provider.requests[0]?.messages).toEqual(kept);
   }
-});
-
-it("sends live turns to the normal lane under Codex, and fails a waiting one cleanly if Codex is chosen meanwhile", async () => {
-  const engine = heldRunner();
-  const codex = setup({ engine: engine.runner }, { settings: { ...settings, provider: "codex" } });
-  const spoken = codex.orchestrator.submit(liveText)!;
-  expect(spoken.lane).toBe("normal");
-  await vi.waitFor(() => expect(engine.started).toEqual([spoken.id]));
-  await codex.orchestrator.close();
-
-  const chosen = { ...settings };
-  const reply = Promise.withResolvers<{ text: string }>();
-  const provider = vi.fn(() => scriptedProvider([() => reply.promise]));
-  const app = setupRealtime(provider, { settings: chosen });
-  app.orchestrator.submit({ ...live, text: "Busy" });
-  await vi.waitFor(() => expect(provider).toHaveBeenCalledOnce());
-  const waiting = app.orchestrator.submit(liveText)!;
-  chosen.provider = "codex";
-  reply.resolve({ text: "Done." });
-  expect(await app.finished(waiting.id)).toMatchObject({
-    outcome: "provider_unavailable", error: "Real-time turns need an API model provider; Codex runs whole tasks.",
-  });
-  expect(provider).toHaveBeenCalledOnce();
 });
 
 it("gives a live turn the meeting prep for its conversation, framed as data", async () => {

@@ -29,7 +29,7 @@ test("a fresh host has one default profile and accepts legacy conversation input
   }
 });
 
-test("upgrade and reopen preserve chat history and Codex links under one Personal Dual", () => {
+test("upgrade and reopen preserve chat history under one Personal Dual", () => {
   const directory = mkdtempSync(join(tmpdir(), "opendual-upgrade-"));
   const path = join(directory, "host.db");
   const chat = { id: randomUUID(), title: "Original", createdAt: 12 };
@@ -42,6 +42,7 @@ test("upgrade and reopen preserve chat history and Codex links under one Persona
       db.exec(`PRAGMA user_version = ${version}`);
       db.prepare("INSERT INTO conversations (id, body) VALUES (?, ?)").run(chat.id, JSON.stringify(chat));
       db.prepare("INSERT INTO codex_threads VALUES (?, ?)").run(chat.id, "original-thread");
+      db.prepare("INSERT INTO settings (id, body) VALUES (1, ?)").run(JSON.stringify({ provider: "codex", model: "default", codexSandbox: "workspace-write" }));
       db.prepare("INSERT INTO runs (id, conversation_id, status, lane, body) VALUES (?, ?, 'finished', 'normal', '{}')")
         .run(runId, chat.id);
       db.prepare("INSERT INTO messages (run_id, role, created_at, body) VALUES (?, 'user', 13, ?)")
@@ -54,7 +55,8 @@ test("upgrade and reopen preserve chat history and Codex links under one Persona
       try {
         expect(store.listConversations()).toEqual([{ ...chat, counterpartId: DEFAULT_COUNTERPART_ID }]);
         expect(store.listMessages(chat.id)[0]?.message.content).toBe("Hello");
-        expect(store.codexThread(chat.id)).toBe("original-thread");
+        // Codex is only a model now, so the file access it once had is gone and the settings still load.
+        expect(store.getSettings()).toEqual({ provider: "codex", model: "default" });
       } finally {
         store.close();
       }
