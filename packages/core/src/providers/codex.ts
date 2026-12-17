@@ -162,6 +162,8 @@ export function codexModels(engine: CodexEngine) {
   const free: Connection[] = [];
   const open = new Set<Connection>();
   let closed = false;
+  /** Raised by each new sign-in. */
+  let signIns = 0;
 
   function drop(connection: Connection): void {
     open.delete(connection);
@@ -183,8 +185,10 @@ export function codexModels(engine: CodexEngine) {
     const abort = () => (connection ? connection.close() : controller.abort());
     request.signal.addEventListener("abort", abort, { once: true });
     let usable = false;
+    const started = signIns;
     try {
       connection ??= await Connection.open(engine, controller);
+      if (started !== signIns) connection.retired = true; // it may have read the old sign-in as it started
       open.add(connection);
       request.signal.throwIfAborted();
       const message = await answer(connection, options, reasoning, request);
@@ -291,6 +295,7 @@ export function codexModels(engine: CodexEngine) {
     },
     /** After a new sign-in: the next call starts a process that uses it. Calls under way finish first. */
     renew(): void {
+      signIns++;
       for (const connection of open) connection.retired = true;
       while (free.length) drop(free[0]!);
     },

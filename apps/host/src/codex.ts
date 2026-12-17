@@ -126,6 +126,13 @@ const SIGN_IN_MS = 10 * 60_000;
 export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv, signedIn: () => void) {
   let current: AbortController | undefined;
   let problem: string | null = null;
+  /** Ends a sign-in still open. Codex may have just finished it unseen, so running processes are renewed all the same. */
+  const stop = () => {
+    if (!current) return;
+    current.abort();
+    current = undefined;
+    signedIn();
+  };
   return {
     async status(): Promise<CodexStatus> {
       if (current) return { found: true, signedIn: null, signingIn: true, problem: null };
@@ -135,7 +142,7 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
     },
     /** Starts a sign-in, in place of one still open, and returns the page to show the owner. */
     async start(): Promise<string> {
-      current?.abort();
+      stop();
       const mine = current = new AbortController();
       problem = null;
       const late = AbortSignal.timeout(SIGN_IN_MS);
@@ -163,8 +170,7 @@ export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env
       }
     },
     cancel(): void {
-      current?.abort();
-      current = undefined;
+      stop();
       problem = null;
     },
   };

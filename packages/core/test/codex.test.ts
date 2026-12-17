@@ -161,6 +161,17 @@ it("starts a new process for the next call once the owner signs in again", async
   codex.close();
 });
 
+it("does not keep a process that was starting while the owner signed in again", async () => {
+  const fake = fakeCodex(say);
+  const codex = codexModels(fake.engine);
+  const provider = codex.provider({ model: "gpt", effort: "low" });
+  const first = provider.turn(request());
+  codex.renew();
+  await first;
+  expect(fake.processes[0]!.signal.aborted).toBe(true);
+  codex.close();
+});
+
 it("ends Codex when the owner stops the run", async () => {
   const fake = fakeCodex((emit) => emit("item/agentMessage/delta", { itemId: "m", delta: "Hel" }));
   const codex = codexModels(fake.engine);
