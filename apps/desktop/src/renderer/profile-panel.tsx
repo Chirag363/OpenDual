@@ -157,7 +157,10 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
             disabled={granting || profile.status === "archived"} others={profiles.filter((item) => item.id !== id)} paused={paused} openApps={openApps} />
-        </> : <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>}
+        </> : <>
+          <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>
+          <button type="button" className="button button-line" onClick={openApps}>Connect apps</button>
+        </>}
         {folder && profile.status === "active" && <AlwaysAllowed api={api} id={profile.id} name={profile.name} paused={paused} working={working}
           writes={!scoped || grantsOf(profile, folder).access === "write"} />}
       </div>}
