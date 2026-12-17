@@ -17,6 +17,7 @@ function fakeCodex(script: Script) {
       let wake: (() => void) | undefined;
       let failure: Error | undefined;
       let turns = 0;
+      let threads = 0;
       const push = (frame: object) => { queue.push(JSON.stringify(frame)); wake?.(); };
       const die = () => { failure = new Error("Codex disconnected."); wake?.(); };
       signal.addEventListener("abort", die, { once: true });
@@ -29,12 +30,13 @@ function fakeCodex(script: Script) {
         write(line) {
           const frame = JSON.parse(line) as Frame;
           sent.push(frame);
+          if (frame.method === "thread/start") threads++;
           const results: Record<string, object> = {
             initialize: {}, "config/read": { config: { mcp_servers: { "my.server": { command: "x" } } } },
-            "thread/start": { thread: { id: "t" } }, "thread/inject_items": {}, "turn/start": { turn: { id: "u" } },
+            "thread/start": { thread: { id: `t${threads}` } }, "thread/inject_items": {}, "turn/start": { turn: { id: "u" } },
           };
           if (frame.method && results[frame.method]) push({ id: frame.id, result: results[frame.method] });
-          if (frame.method === "turn/start") script((method, params, id) => push({ method, id, params: { threadId: "t", turnId: "u", ...params } }), ++turns);
+          if (frame.method === "turn/start") script((method, params, id) => push({ method, id, params: { threadId: `t${threads}`, turnId: "u", ...params } }), ++turns);
         },
         error: () => failure,
         stderr: () => "",
@@ -78,7 +80,7 @@ it("sends OpenDual's instructions, history and tools to a bare Codex, and stream
   });
   expect(start).not.toHaveProperty("model");
   // The owner's own Codex servers and Codex's own abilities stay off, whatever a server is called.
-  expect(start.config).toMatchObject({ mcp_servers: { "my.server": { enabled: false } }, "features.apps": false, "features.shell_tool": false, web_search: "disabled" });
+  expect(start.config).toMatchObject({ mcp_servers: { "my.server": { enabled: false } }, "features.apps": false, "features.shell_tool": false, web_search: "disabled", notify: [], developer_instructions: "" });
   expect(fake.sent("thread/inject_items")[0]!.params!.items).toEqual([
     { type: "message", role: "user", content: [{ type: "input_text", text: "Hi" }] },
     { type: "function_call", call_id: "c1", name: "lookup", arguments: '{"q":"a"}' },
@@ -121,7 +123,12 @@ it("stops the answer when Codex starts work of its own, or calls a tool from a s
 it("tells the owner's own problems apart from Codex being down", async () => {
   const turn = (error: object) => codexModels(fakeCodex(failing(error)).engine).provider({ model: "gpt", effort: "low" }).turn(request());
   await expect(turn({ message: "Plan limit reached.", codexErrorInfo: "usageLimitExceeded" })).rejects.toMatchObject({ message: "Plan limit reached.", transient: false });
-  await expect(turn({ message: "Overloaded.", codexErrorInfo: "serverOverloaded" })).rejects.not.toHaveProperty("transient");
+  for (const codexErrorInfo of ["other", "modelNotFound", { httpConnectionFailed: { httpStatusCode: 401 } }]) {
+    await expect(turn({ message: "Refused.", codexErrorInfo })).rejects.toMatchObject({ transient: false });
+  }
+  for (const codexErrorInfo of ["serverOverloaded", { httpConnectionFailed: { httpStatusCode: 502 } }, undefined]) {
+    await expect(turn({ message: "Down.", codexErrorInfo })).rejects.not.toHaveProperty("transient");
+  }
 });
 
 it("keeps one process for the next call, starts another for a call at the same time, and replaces a dead one", async () => {
@@ -149,4 +156,67 @@ it("ends Codex when the owner stops the run", async () => {
   await expect(turn).rejects.toMatchObject({ name: "AbortError" });
   expect(fake.processes[0]!.signal.aborted).toBe(true);
   codex.close();
+});
+
+it("gives up after a few reconnects in a row instead of waiting for a network", async () => {
+  const fake = fakeCodex((emit) => { for (let i = 0; i < 6; i++) emit("error", { willRetry: true, error: { message: "Reconnecting" } }); });
+  const codex = codexModels(fake.engine);
+  const error = await codex.provider({ model: "gpt", effort: "low" }).turn(request()).catch((reason: unknown) => reason);
+  expect(error).toMatchObject({ message: expect.stringContaining("could not reach ChatGPT") });
+  expect(error).not.toHaveProperty("transient"); // counts as down, so the breaker can open
+  codex.close();
+});
+
+it("returns calls to unknown and oddly named tools, so OpenDual's loop answers and counts them", async () => {
+  const fake = fakeCodex((emit) => {
+    emit("rawResponseItem/completed", { item: { ...call("a"), name: "gone", namespace: "message_user" } });
+    emit("rawResponseItem/completed", { item: { ...call("b"), name: "mcp_-find" } });
+    emit("rawResponse/completed", { responseId: "r" });
+  });
+  const codex = codexModels(fake.engine);
+  const messages = [{ role: "assistant", content: [{ type: "tool_use", id: "c", name: "mcp__find", input: {} }] }] as MessageParam[];
+  const message = await codex.provider({ model: "gpt", effort: "low" }).turn(request({ messages, tools: [{ ...tools[0]!, name: "mcp__find" }] }));
+  expect(message.content).toMatchObject([{ name: "gone" }, { name: "mcp__find" }]);
+  expect(fake.sent("thread/start")[0]!.params!.dynamicTools).toMatchObject([{ name: "mcp_-find" }]);
+  expect(fake.sent("thread/inject_items")[0]!.params!.items).toMatchObject([{ name: "mcp_-find" }]);
+  codex.close();
+});
+
+it("ignores what an earlier, stopped turn still sends, and reads the owner's servers on every call", async () => {
+  const fake = fakeCodex((emit, turn) => {
+    if (turn === 1) {
+      emit("rawResponseItem/completed", { item: call("a") });
+      emit("rawResponse/completed", { responseId: "r" });
+      return;
+    }
+    emit("turn/completed", { threadId: "t1", turnId: undefined, turn: { id: "u", status: "interrupted" } });
+    emit("item/agentMessage/delta", { threadId: "t1", itemId: "m", delta: "old" });
+    say(emit, turn);
+  });
+  const codex = codexModels(fake.engine);
+  const provider = codex.provider({ model: "gpt", effort: "low" });
+  await provider.turn(request());
+  const shown: string[] = [];
+  expect(await provider.turn(request({ onText: (delta) => shown.push(delta) }))).toMatchObject({ content: [{ text: "Hello" }] });
+  expect(shown).toEqual(["Hel", "lo"]);
+  expect(fake.processes).toHaveLength(1);
+  expect(fake.sent("config/read")).toHaveLength(2);
+  codex.close();
+});
+
+it("fails when Codex dies during an answer, and stops a start the owner or the host gave up on", async () => {
+  const dying = fakeCodex(() => dying.processes[0]!.die());
+  await expect(codexModels(dying.engine).provider({ model: "gpt", effort: "low" }).turn(request())).rejects.toThrow("disconnected");
+
+  const signals: AbortSignal[] = [];
+  const start: CodexEngine["start"] = (signal) => {
+    signals.push(signal);
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped")), { once: true }));
+  };
+  const codex = codexModels({ scratch: "/empty", start });
+  const controller = new AbortController();
+  const turn = codex.provider({ model: "gpt", effort: "low" }).turn(request({ signal: controller.signal }));
+  controller.abort();
+  await expect(turn).rejects.toMatchObject({ name: "AbortError" });
+  expect(signals[0]!.aborted).toBe(true);
 });

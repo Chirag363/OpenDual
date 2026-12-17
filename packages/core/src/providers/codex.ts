@@ -37,11 +37,18 @@ const OFF: Record<string, unknown> = {
     "goals", "memories", "tool_suggest", "skill_mcp_dependency_install", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
     "sleep_tool", "workspace_dependencies", "code_mode_host",
   ].map((name) => [`features.${name}`, false])),
-  web_search: "disabled", project_doc_max_bytes: 0, "skills.include_instructions": false, include_permissions_instructions: false,
+  // `notify` is the owner's own program, which Codex would start after each answer with the chat in its arguments.
+  notify: [], developer_instructions: "", web_search: "disabled", project_doc_max_bytes: 0, "skills.include_instructions": false, include_permissions_instructions: false,
   include_apps_instructions: false, include_environment_context: false, include_collaboration_mode_instructions: false,
 };
 /** Work Codex does itself. None of it should ever start; if it does, OpenDual's approvals are being passed by. */
 const OWN_WORK = new Set(["commandExecution", "fileChange", "mcpToolCall", "webSearch", "collabAgentToolCall", "imageGeneration"]);
+/** Reconnects in a row before a call fails. With no network, Codex itself would keep trying for good. */
+const MAX_RETRIES = 5;
+
+/** Codex keeps names that start with mcp__ for itself. A server name has no _, so the stand-in matches no other tool. */
+const toCodex = (name: string) => name.replace(/^mcp__/, "mcp_-");
+const fromCodex = (name: string) => name.replace(/^mcp_-/, "mcp__");
 
 interface Usage { inputTokens?: number; outputTokens?: number }
 interface Frame {
@@ -49,6 +56,7 @@ interface Frame {
   method?: string;
   params?: {
     threadId?: string; turnId?: string; itemId?: string; callId?: string; delta?: string; responseId?: string; usage?: Usage | null;
+    error?: { message?: string }; willRetry?: boolean;
     item?: ResponsesItem & { role?: string; namespace?: string | null };
     turn?: { id: string; status: string; error?: { message?: string; codexErrorInfo?: unknown } | null };
   };
@@ -61,8 +69,6 @@ class Connection {
   private readonly process: EngineProcess;
   private readonly controller: AbortController;
   idle: ReturnType<typeof setTimeout> | undefined;
-  /** The owner's own MCP servers for Codex, switched off by name. */
-  servers: Record<string, unknown> = {};
 
   constructor(process: EngineProcess, controller: AbortController) {
     this.process = process;
@@ -73,8 +79,6 @@ class Connection {
     const connection = new Connection(await engine.start(controller.signal), controller);
     await connection.request("initialize", { clientInfo: { name: "opendual", title: null, version: "0.0.1" }, capabilities: { experimentalApi: true } });
     connection.send({ method: "initialized" });
-    const config = await connection.request("config/read", {});
-    connection.servers = Object.fromEntries(Object.keys(config?.config?.mcp_servers ?? {}).map((name) => [name, { enabled: false }]));
     return connection;
   }
 
@@ -132,14 +136,19 @@ class Connection {
 
 /** Core messages as the raw items Codex adds to a thread. */
 function items(request: TurnRequest, reasoning: ReadonlyMap<string, ReasoningItem[]>): unknown[] {
-  return (responsesInput(request.messages, reasoning) as Array<{ type?: string; role?: string; content?: string }>).map((item) => item.type ? item
+  return (responsesInput(request.messages, reasoning) as Array<{ type?: string; name?: string; role?: string; content?: string }>).map((item) => item.type
+    ? item.name ? { ...item, name: toCodex(item.name) } : item
     : { type: "message", role: item.role, content: [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }] });
 }
 
-/** A refused sign-in, plan limit or request says nothing about Codex being down, so it does not open the breaker. */
+/** Only a server or network failure opens the breaker. A refused sign-in, plan limit or request says nothing about Codex being down. */
 function turnError(error: { message?: string; codexErrorInfo?: unknown } | null | undefined): Error {
   const message = error?.message ?? "Codex did not finish the answer.";
-  return /unauthorized|usageLimit|badRequest|contextWindow|cyberPolicy/i.test(JSON.stringify(error?.codexErrorInfo ?? "")) ? new ProviderError(message, false) : new Error(message);
+  if (!error?.codexErrorInfo) return new Error(message);
+  const info = JSON.stringify(error.codexErrorInfo);
+  const down = /serverOverloaded|internalServerError|rateLimitExceeded|httpConnectionFailed|responseStream|responseTooManyFailedAttempts/i.test(info)
+    && !/"httpStatusCode":40[0134]\b/.test(info);
+  return down ? new Error(message) : new ProviderError(message, false);
 }
 
 /** The owner's Codex, shared by every model chosen from it. A process is kept for a minute and used for one call at a time. */
@@ -191,14 +200,18 @@ export function codexModels(engine: CodexEngine) {
   }
 
   async function answer(connection: Connection, { model, effort }: { model: string; effort: string }, reasoning: Map<string, ReasoningItem[]>, request: TurnRequest): Promise<Message> {
+    // Read on every call, since Codex picks up a server the owner adds while it runs.
+    const own = (await connection.request("config/read", {}))?.config?.mcp_servers ?? {};
+    // ponytail: request.maxTokens is not sent, since Codex takes no such limit. The loop still counts what each answer used.
+    // The owner's general Codex notes (~/.codex/AGENTS.md) still reach the model; Codex has no switch for them.
     const thread = await connection.request("thread/start", {
       cwd: engine.scratch, ephemeral: true, experimentalRawEvents: true, approvalPolicy: "never", sandbox: "read-only",
       // No environment means no files and no commands, whatever else is on.
       environments: [],
       ...(model !== "default" && { model }),
       baseInstructions: request.system || "Answer the user.",
-      dynamicTools: request.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description ?? "", inputSchema: tool.input_schema })),
-      config: { ...OFF, mcp_servers: connection.servers },
+      dynamicTools: request.tools.map((tool) => ({ type: "function", name: toCodex(tool.name), description: tool.description ?? "", inputSchema: tool.input_schema })),
+      config: { ...OFF, mcp_servers: Object.fromEntries(Object.keys(own).map((name) => [name, { enabled: false }])) },
     });
     const threadId = thread?.thread?.id;
     if (!threadId) throw new Error("Codex did not start.");
@@ -206,16 +219,21 @@ export function codexModels(engine: CodexEngine) {
     const turnId = (await connection.request("turn/start", { threadId, input: [], effort, approvalPolicy: "never", environments: [] }))?.turn?.id;
     if (!turnId) throw new Error("Codex did not start.");
 
-    const ours = new Set(request.tools.map((tool) => tool.name));
     const asked = new Set<string | undefined>();
     const builder = new ResponsesBuilder(model);
     const usage = { input_tokens: 0, output_tokens: 0 };
     let id = "";
     let speaking: string | undefined;
+    let retries = 0;
     for (;;) {
       const { method, params } = await connection.read();
       if (!params || params.threadId !== threadId || (params.turnId ?? params.turn?.id) !== turnId) continue;
       const { item } = params;
+      if (method === "error" && params.willRetry) {
+        if (++retries > MAX_RETRIES) throw new Error(`Codex could not reach ChatGPT: ${params.error?.message ?? "no connection"}`);
+      } else if (method === "item/agentMessage/delta" || method === "rawResponseItem/completed") {
+        retries = 0;
+      }
       if (method === "item/agentMessage/delta" && params.delta) {
         // Shown live only: the message keeps the finished text, which has no half answer from before a reconnect.
         request.onText?.((speaking && speaking !== params.itemId ? "\n" : "") + params.delta);
@@ -226,9 +244,16 @@ export function codexModels(engine: CodexEngine) {
       } else if (method === "item/started" && item && OWN_WORK.has(item.type)) {
         throw new ProviderError("Codex tried to use a tool of its own, so the answer was stopped.", false);
       } else if (method === "rawResponseItem/completed" && item) {
-        const call = item.type === "function_call" && ours.has(item.name ?? "") && (item.namespace ?? "functions") === "functions";
-        if (call) asked.add(item.call_id);
-        if (call || item.type === "reasoning" || (item.type === "message" && item.role === "assistant")) builder.add({ type: "response.output_item.done", item });
+        // Every call goes to OpenDual's loop, also one for a tool it never offered: the loop refuses it and counts the step.
+        // Left to Codex, it would ask the model again and again inside this one call.
+        if (item.type === "function_call") {
+          asked.add(item.call_id);
+          builder.add({ type: "response.output_item.done", item: { ...item, name: fromCodex(item.name ?? "") } });
+        } else if (item.type.endsWith("_call")) {
+          throw new ProviderError("Codex tried to use a tool of its own, so the answer was stopped.", false);
+        } else if (item.type === "reasoning" || (item.type === "message" && item.role === "assistant")) {
+          builder.add({ type: "response.output_item.done", item });
+        }
       } else if (method === "rawResponse/completed") {
         id = params.responseId ?? id;
         usage.input_tokens += params.usage?.inputTokens ?? 0;

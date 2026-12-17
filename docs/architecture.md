@@ -91,7 +91,7 @@ flowchart TB
   - **Hand-offs ask first.** Work a live turn hands off asks before every write, external or commitment action, whatever the owner's policy allows. Reads follow the owner's policy.
   - **Agent runner:** OpenDual's own loop, with the model provider, the tools, the compacted history and the approval policy.
   - **Scheduled runner:** meeting prep, which gathers memory without a model.
-- **Codex is a model provider.** With the owner's ChatGPT plan selected, each model call is a throwaway thread in their own Codex that gets OpenDual's instructions, history and tools. Tool calls come back to the agent loop, so approvals and limits apply. Codex's own tools, apps, MCP servers and file access are off, and an answer stops if Codex starts work of its own.
+- **Codex is a model provider.** With the owner's ChatGPT plan selected, each model call is a throwaway thread in their own Codex that gets OpenDual's instructions, history and tools. Tool calls come back to the agent loop, so approvals and limits apply. Codex's own tools, apps, MCP servers and file access are off, and an answer stops if Codex starts work of its own. One limit: Codex has no switch for the owner's general notes in `~/.codex/AGENTS.md`, so the model still reads them.
 - **The host supplies adapters.** The run manager (`apps/host/src/run-manager.ts`) only wires them in: the SQLite run queue and log, the clock and ids, and memory (the owner profile and compacted history).
 - **Scheduled work joins the same queue.** Reminders, routines and follow-ups never call a runner directly. The scheduler submits them to the orchestrator next to the owner's messages.
 - **Every interface talks only to the host.**
