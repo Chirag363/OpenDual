@@ -32,19 +32,18 @@ flowchart TB
 
   subgraph host["Host process · loopback only · token auth"]
     API["HTTP API<br/>+ live events over SSE / WebSocket"]
-    RM["Run adapters<br/>SQLite queue · clock · memory · Codex process"]
+    RM["Run adapters<br/>SQLite queue · clock · memory"]
     subgraph harness["Agent harness · packages/core"]
       ORCH["Orchestrator<br/>trigger → runner · one queue per conversation"]
       LOOP["Agent loop"]
-      CXR["Codex runner<br/>app-server protocol"]
       GRD["Guards<br/>steps · budget · deadline · loops · breaker"]
       POL["Policy and approvals<br/>read · write · external · commitment"]
     end
-    CODEX["Codex process<br/>starts the owner's Codex app-server"]
+    CODEX["Codex process<br/>the ChatGPT plan as a model"]
     MEM["Memory<br/>owner.md · facts · compaction"]
     SCH["Scheduler<br/>reminders · routines · commitments"]
     TOOLS["Tools<br/>workspace · web · shell · MCP"]
-    DB[("SQLite<br/>conversations · runs · messages · approvals<br/>events · settings · memory · routines · Codex threads")]
+    DB[("SQLite<br/>conversations · runs · messages · approvals<br/>events · settings · memory · routines")]
   end
 
   subgraph models["Model providers"]
@@ -69,8 +68,7 @@ flowchart TB
   API --> ORCH
   RM -. adapters .-> ORCH
   ORCH --> LOOP
-  ORCH --> CXR
-  CXR --> CODEX
+  LOOP --> CODEX
   LOOP --- GRD
   LOOP --- POL
   POL -- "approval requests" --> API
@@ -87,14 +85,14 @@ flowchart TB
 
 ### How the harness is connected today
 
-- **The harness is `packages/core`.** It holds the orchestrator, the runners (the agent loop and the Codex runner), the guards, the approval policy and the model providers. It is portable: it imports no Node built-ins, so it runs in Node, Electron and React Native. It knows nothing about HTTP, SQLite or Electron.
+- **The harness is `packages/core`.** It holds the orchestrator, the runners, the guards, the approval policy and the model providers. It is portable: it imports no Node built-ins, so it runs in Node, Electron and React Native. It knows nothing about HTTP, SQLite or Electron.
 - **The orchestrator decides what runs.** The [orchestrator](../packages/core/src/orchestrator.ts) takes each trigger and queues it, one run at a time per conversation lane. It picks the lane and the runner from the trigger's origin, and it handles approvals, stopping and recovery after a crash. Every runner reports through the same events and run log.
 - **Every run records what started it.** A trigger carries an origin: a typed message or speech (with the kind of presence that sent it), a scheduled routine, reminder or follow-up, or a hand-off from a live turn. The run keeps the origin, and a new source adds an origin rather than a new path through the orchestrator.
-  - **Hand-offs ask first.** Work a live turn hands off asks before every write, external or commitment action, whatever the owner's policy allows. Reads follow the owner's policy. Under Codex, which cannot ask, handed-off work is refused.
+  - **Hand-offs ask first.** Work a live turn hands off asks before every write, external or commitment action, whatever the owner's policy allows. Reads follow the owner's policy.
   - **Agent runner:** OpenDual's own loop, with the model provider, the tools, the compacted history and the approval policy.
-  - **Codex runner:** with Codex selected, the whole run goes to the owner's own Codex. Codex runs its own loop and tools under its own sandbox.
-  - **Scheduled runner:** with Codex selected, reminders and follow-ups are delivered without a model, because Codex cannot ask for approvals.
-- **The host supplies adapters.** The run manager (`apps/host/src/run-manager.ts`) only wires them in: the SQLite run queue and log, the clock and ids, memory (the owner profile and compacted history) and the Codex process.
+  - **Scheduled runner:** meeting prep, which gathers memory without a model.
+- **Codex is a model provider.** With the owner's ChatGPT plan selected, each model call is a throwaway thread in their own Codex that gets OpenDual's instructions, history and tools. Tool calls come back to the agent loop, so approvals and limits apply. Codex's own tools, apps, MCP servers and file access are off, and an answer stops if Codex starts work of its own.
+- **The host supplies adapters.** The run manager (`apps/host/src/run-manager.ts`) only wires them in: the SQLite run queue and log, the clock and ids, and memory (the owner profile and compacted history).
 - **Scheduled work joins the same queue.** Reminders, routines and follow-ups never call a runner directly. The scheduler submits them to the orchestrator next to the owner's messages.
 - **Every interface talks only to the host.**
   - The desktop app and the terminal client connect over loopback with a token.
@@ -136,7 +134,7 @@ flowchart TB
     subgraph adapters["Adapters given to the harness"]
       QUEUE["Run queue<br/>SQLite"]
       CLOCK["Clock and scheduler storage"]
-      PROC["Engine processes<br/>Codex"]
+      PROC["Codex process"]
       STORE[("SQLite · files<br/>vector index planned")]
     end
     subgraph harness["Agent harness · packages/core · portable"]
@@ -144,7 +142,6 @@ flowchart TB
       subgraph runners["Runners"]
         AGENT["Agent runs<br/>loop · guards · policy"]
         RT["Real-time runner<br/>fast model · live lane"]
-        ENG["Engine runners<br/>Codex"]
       end
       MEMI["Memory interface<br/>profile · facts · semantic retrieval"]
       PRO["Proactive engine<br/>watchers · gatekeeper"]:::planned
@@ -172,12 +169,12 @@ flowchart TB
   PAPI --> ORCH
   CLOCK --> ORCH
   PRO -.-> ORCH
-  ORCH --> AGENT & RT & ENG
+  ORCH --> AGENT & RT
   ORCH --- QUEUE
   AGENT & RT --> MEMI
   AGENT & RT --> actions
   AGENT & RT --> LLM
-  ENG --- PROC
+  AGENT & RT --> PROC
   PROC --> CXA
   MEMI --- STORE
   CONN -.-> APPS
@@ -194,7 +191,7 @@ flowchart TB
 | **Network edge** | `apps/companion`, later a relay | The only parts that face a network. They speak to paired devices over encrypted channels. |
 | **Presence API** | `apps/host` | [One contract](presence-api.md) for every presence. Events come in (a message, speech, "meeting started", "someone asked a question"). Actions go out (say, show, ask for approval). It translates events into orchestrator calls and runs no agent logic itself. |
 | **Orchestrator** | `packages/core` (harness) | Decides what happens. For each trigger it picks a lane, a runner and a model, and it manages priority, cancellation and sub-tasks. It is pure and portable, and uses the adapters it is given for storage and time. |
-| **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles live turns: owner speech now, meeting turns later. Engine runners (Codex) hand work to an external agent. All of them share guards, policy and events. |
+| **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles live turns: owner speech now, meeting turns later. All of them share guards, policy and events. |
 | **Memory** | Interface in the harness, storage in the host | Profile, facts and semantic retrieval behind one interface. The SQLite store and the vector index are host adapters. |
 | **Action layer** | `packages/tools`, the host | Built-in tools and the MCP client. Connectors arrive as MCP servers, so they inherit the same approvals. |
 | **Adapters** | `apps/host` | The SQLite run queue, the clock and scheduler storage, engine processes, and the database. These are the parts that depend on storage and the operating system. |
@@ -238,7 +235,7 @@ Any trigger can start a run: a presence event, a schedule, a hand-off, and later
 - **Self-hosted option:** if keeping app sign-ins and tokens on the owner's machine becomes important, Nango (open source, self-hostable) is the candidate.
 - **Trade-off:** Composio is a hosted service, so data from connected apps passes through it. That is acceptable for breadth now, and is revisited when privacy is the priority.
 - **Classes per app tool:** one Composio tool runs every app tool, so each call is classed by the app tools it runs: the owner's class from Settings, else read for a tool Composio marks read-only that does not reach the open world, in an app the owner connected, else external. Reading mail runs without asking; sending, creating and deleting ask first.
-- **Watches:** the host checks connected apps itself, outside any model run. New email in the Primary inbox, since the watch was turned on, starts a run in a conversation of its own, with the senders' words framed as data. Like a hand-off, that run asks before anything beyond a read; the watch starts one at a time, at most 20 a day, and none under Codex. An upcoming meeting the owner accepted gets meeting prep, kept in step as the meeting is edited, moved or cancelled.
+- **Watches:** the host checks connected apps itself, outside any model run. New email in the Primary inbox, since the watch was turned on, starts a run in a conversation of its own, with the senders' words framed as data. Like a hand-off, that run asks before anything beyond a read; the watch starts one at a time, at most 20 a day. An upcoming meeting the owner accepted gets meeting prep, kept in step as the meeting is edited, moved or cancelled.
 
 ### Proactive engine (to be designed)
 
