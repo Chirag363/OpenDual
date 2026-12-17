@@ -41,7 +41,7 @@ export function ModelPicker({ api, profile, chat, settings, working, dismiss, sa
       if (!current) return;
       setModels(items);
       setListing("");
-    }).catch(() => { if (current) setListing(provider === "codex" ? "Could not reach Codex. Check it in Settings, Model." : "Could not list models. Check this provider's key in Settings, Model, or type a model ID."); });
+    }).catch(() => { if (current) setListing(provider === "codex" ? "Could not reach ChatGPT. Check it in Settings, Model." : "Could not list models. Check this provider's key in Settings, Model, or type a model ID."); });
     return () => { current = false; };
   }, [api, provider, settings.provider, settings.baseUrl]);
 
@@ -83,12 +83,12 @@ export function ModelPicker({ api, profile, chat, settings, working, dismiss, sa
         <label>Provider<select value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setModelId(event.target.value === "codex" ? "default" : ""); }}>
           <option value="anthropic">Anthropic</option>
           <option value="openai-compatible">OpenAI-compatible</option>
-          <option value="codex">Your ChatGPT plan (Codex)</option>
+          <option value="codex">ChatGPT subscription</option>
         </select></label>
         <label>Model<input value={modelId} maxLength={200} list={options} placeholder={models[0]?.id ?? "Model ID"} onChange={(event) => setModelId(event.target.value)} /></label>
         <datalist id={options}>{models.map((item) => <option key={item.id} value={item.id} />)}</datalist>
       </div>
-      <p className="settings-note">{listing || (provider === "codex" ? "It uses your ChatGPT sign-in in Codex. \"default\" is the model Codex picks." : "It uses the key you saved for this provider.")}</p>
+      <p className="settings-note">{listing || (provider === "codex" ? "It uses the ChatGPT account connected in Settings. \"default\" picks the model for you." : "It uses the key you saved for this provider.")}</p>
     </>}
   </Frame>;
 }

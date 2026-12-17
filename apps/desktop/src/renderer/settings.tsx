@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Activity, Blocks, Cpu, FolderOpen, Monitor, Moon, Palette, Plug, Search, ShieldCheck, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
-import type { ActionClass, CodexStatus, Decision, ModelOption, Settings } from "@opendual/protocol";
+import type { ActionClass, Decision, ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { MemorySection } from "./memory.tsx";
 import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
-import { checkConnection, codexNextStep, errorText, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
+import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
+import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { builtInTools } from "../shared/tool-list.ts";
 import { PhoneSection } from "./phone.tsx";
@@ -22,7 +23,7 @@ interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
 const groups: { label: string; sections: Section[] }[] = [
   { label: "This computer", sections: [
-    { id: "model", label: "Model", icon: Cpu, keywords: "provider api key codex anthropic openai embeddings fast effort memory search" },
+    { id: "model", label: "Model", icon: Cpu, keywords: "provider api key subscription chatgpt codex anthropic openai embeddings fast effort memory search" },
     { id: "folder", label: "Project folder", icon: FolderOpen, keywords: "files workspace code git directory" },
     { id: "apps", label: "Apps", icon: Blocks, keywords: "gmail calendar composio connect watch email" },
     { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server" },
@@ -127,8 +128,6 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   const [models, setModels] = useState<{ list: ModelOption[]; error?: string; loading?: boolean }>({ list: [] });
   // Typing an id by hand instead of picking one, for a model the provider does not list.
   const [typing, setTyping] = useState(false);
-  const [codex, setCodex] = useState<CodexStatus>();
-  const [codexChecks, recheckCodex] = useState(0);
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [tab, setTab] = useState<Tab>(initial);
   const [query, setQuery] = useState("");
@@ -180,6 +179,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
 
   // The models the provider offers (for Codex, the ones your plan offers), so the model can be picked from a list.
   const keyState = credential?.source;
+  const chatGpt = useChatGpt(api, provider === "codex");
+  const account = provider === "codex" ? chatGpt.status?.signedIn : undefined;
   useEffect(() => {
     let current = true;
     setModels({ list: [], loading: !unaddressed });
@@ -192,15 +193,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
       });
     }, 400);
     return () => { current = false; clearTimeout(timer); };
-  }, [api, provider, baseUrl, keyState, Boolean(settings), unaddressed]);
+  }, [api, provider, baseUrl, keyState, account, Boolean(settings), unaddressed]);
 
-  useEffect(() => {
-    let current = true;
-    setCodex(undefined);
-    if (provider !== "codex") return;
-    void api.codexStatus().then((value) => { if (current) setCodex(value); }).catch(() => { if (current) setCodex({ found: false, signedIn: null }); });
-    return () => { current = false; };
-  }, [api, provider, codexChecks]);
   /** Bumped when the tested choice changes, so a late result is ignored. */
   const tests = useRef(0);
   useEffect(() => { tests.current += 1; setCheck(undefined); }, [provider, baseUrl, settings?.model, keyState]);
@@ -366,7 +360,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                   if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
                   else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
                 }}>
-                  {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+                  {providerGroups.map(({ id, label }) => <optgroup key={id} label={label}>
+                    {presets.filter((preset) => groupOf(preset) === id).map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+                    {id === "subscription" && <option disabled>Claude subscription (not allowed by Anthropic)</option>}
+                  </optgroup>)}
                 </select></label>
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
@@ -390,7 +387,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                       else setSettings({ ...settings, model: event.target.value });
                     }}>
                       {!settings.model && <option value="" disabled>{models.loading ? "Loading models…" : "Choose a model"}</option>}
-                      {codexDefault && <option value="default">Codex default{standard ? ` (${standard.name ?? standard.id})` : ""}</option>}
+                      {codexDefault && <option value="default">Automatic{standard ? ` (${standard.name ?? standard.id})` : ""}</option>}
                       {models.list.map((model) => <option key={model.id} value={model.id}>
                         {model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}{model.isDefault && !codexDefault ? " (default)" : ""}
                       </option>)}
@@ -419,12 +416,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               </div>
               {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
               {models.error && <p className="settings-note">Could not load the model list: {models.error}</p>}
-              {settings.provider === "codex" && <div className="settings-note">
-                <p>{!codex ? "Looking for Codex…" : codexNextStep(codex) ?? `Codex is ready: ${codex.signedIn}.`}
-                  {codex && codexNextStep(codex) && <> <button type="button" className="quiet-button" onClick={() => recheckCodex((count) => count + 1)}>Check again</button></>}</p>
-                <p>OpenDual uses your ChatGPT plan only for the AI model, through your own Codex, and never sees the sign-in. Tools, apps and approvals
-                  are OpenDual's. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
-              </div>}
+              {settings.provider === "codex" && <>
+                <ChatGptConnection api={api} chatGpt={chatGpt} />
+                <p className="settings-note">Your plan is used only for the AI model. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
+              </>}
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Memory search</legend>
@@ -502,3 +497,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     </dialog>
   );
 }
+
+const providerGroups = [
+  { id: "subscription", label: "Subscriptions" }, { id: "key", label: "API keys" }, { id: "local", label: "On this computer" },
+] as const;

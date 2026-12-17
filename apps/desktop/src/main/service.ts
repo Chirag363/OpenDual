@@ -4,7 +4,7 @@ import {
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
@@ -13,7 +13,7 @@ import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } 
 import { z } from "zod";
 import { realpathSync } from "node:fs";
 import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.ts";
-import { webLink } from "../shared/web-link.ts";
+import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
 import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 import type { Supervisor } from "./supervisor.ts";
@@ -186,6 +186,21 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async codexStatus() {
       return (await supervisor.client()).request("/v1/engines/codex", codexStatusSchema);
+    },
+    async connectChatGpt() {
+      const client = await supervisor.client();
+      const { url } = await client.request("/v1/engines/codex/sign-in", codexSignInSchema, undefined, "POST");
+      try {
+        if (!isOpenAiPage(url)) throw new Error("Codex returned an unexpected sign-in address.");
+        await openExternal(url);
+      } catch (error) {
+        await client.request("/v1/engines/codex/sign-in", codexStatusSchema, undefined, "DELETE");
+        throw error;
+      }
+      return client.request("/v1/engines/codex", codexStatusSchema);
+    },
+    async cancelChatGpt() {
+      return (await supervisor.client()).request("/v1/engines/codex/sign-in", codexStatusSchema, undefined, "DELETE");
     },
     async saveSettings(input: unknown) {
       const value = settingsSchema.parse(input);

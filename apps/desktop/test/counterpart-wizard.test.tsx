@@ -113,7 +113,7 @@ it("offers a model for one chat or for every chat, and sends the default Dual to
   expect(picker({ chat: { ...chat, model: { kind: "configured", provider: "anthropic", modelId: "chat-model" } } })).toMatch(/value="chat-model"[\s\S]*Use Atlas&#x27;s model/);
   expect(picker({ chat: undefined })).toContain("after its first message");
   const onCodex = picker({ settings: { provider: "codex", model: "default" } as Settings });
-  expect(onCodex).toMatch(/<option value="codex" selected="">Your ChatGPT plan/);
+  expect(onCodex).toMatch(/<option value="codex" selected="">ChatGPT subscription/);
   expect(onCodex).toContain('value="default"');
   expect(picker({ chat: undefined, profile: { ...profile, id: DEFAULT_COUNTERPART_ID } })).toContain("uses the model in Settings");
 });

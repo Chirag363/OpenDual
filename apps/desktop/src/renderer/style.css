@@ -413,7 +413,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .setup-kinds label > span { display: grid; gap: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .setup-kinds strong { color: var(--text); font-size: 14px; font-weight: 600; }
 .setup-kinds em { color: var(--accent-ink); font-style: normal; font-weight: 500; }
-.setup-codex { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.chatgpt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.chatgpt p { flex-basis: 100%; margin: 0; }
 .setup-tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
 .setup-tasks button { display: grid; gap: 4px; justify-items: start; padding: 14px; text-align: left; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-small); }
 .setup-tasks button span { color: var(--text-3); font-size: 12px; }

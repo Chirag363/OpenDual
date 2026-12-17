@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
+import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
-import { checkConnection, codexNextStep, errorText, isLocal, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
+import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
+import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
 import { TwoCircles } from "./two-circles.tsx";
@@ -153,13 +154,11 @@ function Profile({ settings, busy, typed, save }: { settings: Settings; busy: bo
   </form>;
 }
 
-type Kind = "codex" | "key" | "local";
-const kinds: { id: Kind; name: string; detail: string }[] = [
-  { id: "codex", name: "My ChatGPT plan", detail: "Through the Codex app, with no key. It only provides the AI model, so everything in OpenDual works." },
+const kinds: { id: PresetGroup; name: string; detail: string }[] = [
+  { id: "subscription", name: "ChatGPT subscription", detail: "Sign in with the plan you already have. No key needed." },
   { id: "key", name: "An API key", detail: "From Anthropic, OpenAI, Google and others. You pay them for what you use. Everything in OpenDual works." },
   { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
 ];
-const kindOf = (id: string): Kind => id === "codex" ? "codex" : isLocal(presets.find((item) => item.id === id)?.baseUrl) ? "local" : "key";
 
 function Model({ name, api, settings, saving, back, later, save }: {
   name?: string; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
@@ -169,9 +168,8 @@ function Model({ name, api, settings, saving, back, later, save }: {
   // "Other server" with no address yet would read as OpenAI, so it is remembered apart from the address.
   const [custom, setCustom] = useState(() => presetOf(settings).id === "custom");
   const preset = custom ? presets.at(-1)! : presetOf(choice);
-  const kind = kindOf(preset.id);
-  const [codex, setCodex] = useState<CodexStatus>();
-  const [codexChecks, recheck] = useState(0);
+  const kind = groupOf(preset);
+  const chatGpt = useChatGpt(api);
   const [credential, setCredential] = useState<CredentialState>();
   const [key, setKey] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -181,12 +179,6 @@ function Model({ name, api, settings, saving, back, later, save }: {
   const addressed = !custom || webAddress(choice.baseUrl);
   const keyed = (credential?.source ?? "missing") !== "missing";
 
-  useEffect(() => {
-    let current = true;
-    setCodex(undefined);
-    void api.codexStatus().then((value) => { if (current) setCodex(value); }, () => { if (current) setCodex({ found: false, signedIn: null }); });
-    return () => { current = false; };
-  }, [api, codexChecks]);
   useEffect(() => {
     let current = true;
     setCredential(undefined);
@@ -212,9 +204,8 @@ function Model({ name, api, settings, saving, back, later, save }: {
     change({ provider: next.provider, baseUrl: next.baseUrl, model: next.provider === "codex" ? "default" : "" });
   }
 
-  const codexStep = codex && codexNextStep(codex);
   const needsKey = kind === "key" && !custom;
-  const ready = kind === "codex" ? Boolean(codex && !codexStep) : addressed && (!needsKey || keyed || Boolean(key.trim()));
+  const ready = kind === "subscription" ? Boolean(chatGpt.status?.signedIn) : addressed && (!needsKey || keyed || Boolean(key.trim()));
 
   /** One button: save the key if one was typed, ask the provider for its models, and go on once the chosen one is there. */
   // ponytail: a provider that lists models without checking the key lets a wrong key through until the first message.
@@ -256,18 +247,15 @@ function Model({ name, api, settings, saving, back, later, save }: {
       <legend className="sr-only">Where the model comes from</legend>
       <div className="setup-kinds">
         {kinds.map(({ id, name, detail }) => <label key={id}>
-          <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "codex" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
+          <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "subscription" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
           <span><strong>{name}</strong><span>{detail}</span>
-            {id === "codex" && codex && !codexStep && <em>Ready: {codex.signedIn}</em>}</span>
+            {id === "subscription" && chatGpt.status?.signedIn && <em>Connected</em>}</span>
         </label>)}
       </div>
-      {kind === "codex" && <div className="setup-codex" role="status">
-        <p>{!codex ? "Looking for Codex…" : codexStep ?? "Codex is ready. OpenDual never sees your ChatGPT sign-in."}</p>
-        {codexStep && <button type="button" className="button button-line" onClick={() => recheck((count) => count + 1)}>Check again</button>}
-      </div>}
-      {kind !== "codex" && <div className="settings-grid">
+      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} />}
+      {kind !== "subscription" && <div className="settings-grid">
         <label>{kind === "local" ? "App" : "Provider"}<select value={preset.id} onChange={(event) => pick(event.target.value)}>
-          {presets.filter((item) => kindOf(item.id) === kind).map((item) => <option key={item.id} value={item.id}>{item.name.replace(" (on this computer)", "")}</option>)}
+          {presets.filter((item) => groupOf(item) === kind).map((item) => <option key={item.id} value={item.id}>{item.name.replace(" (on this computer)", "")}</option>)}
         </select></label>
         {custom && <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
           value={choice.baseUrl ?? ""} onChange={(event) => { setKey(""); change({ baseUrl: event.target.value || undefined }); }} /></label>}
@@ -284,6 +272,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
       {needsKey && preset.keys && !keyed && <p className="settings-note">Create a key at{" "}
         <button type="button" className="link-button" onClick={() => void api.openLink(preset.keys!).catch(() => {})}>{new URL(preset.keys).hostname}</button>.
         It is encrypted on this computer and sent only to {preset.name}.</p>}
+      {kind === "key" && preset.hint && <p className="settings-note">{preset.hint}</p>}
       {kind === "local" && <p className="settings-note">Open {preset.name.replace(" (on this computer)", "")} and download a model in it first.</p>}
       {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}
     </fieldset>
@@ -292,7 +281,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
       <button type="button" className="quiet-button" disabled={busy} onClick={back}>Back</button>
       {/* Offline, or no key yet: setup must not trap anyone, and Settings is the way back. */}
       <button type="button" className="quiet-button setup-later" disabled={busy} onClick={later}>Do this later</button>
-      <button type="submit" className="button button-green" disabled={!ready || busy}>{kind === "codex" || (choice.model.trim() && !key.trim()) ? "Continue" : "Connect"}</button>
+      <button type="submit" className="button button-green" disabled={!ready || busy}>{kind === "subscription" || (choice.model.trim() && !key.trim()) ? "Continue" : "Connect"}</button>
     </div>
   </form>;
 }

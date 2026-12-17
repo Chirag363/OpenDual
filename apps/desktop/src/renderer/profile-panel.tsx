@@ -27,7 +27,7 @@ export function usageText({ messages, inputTokens, outputTokens }: Usage): strin
 /** The model a chat runs on: its own, else the counterpart's, else the owner's default. */
 export function modelOf(profile: CounterpartProfile | undefined, settings: Settings | undefined, chat?: Conversation): string {
   const id = chat?.model?.modelId ?? (profile?.model.kind === "configured" ? profile.model.modelId : settings?.model ?? "Default model");
-  return id === "default" ? "Codex" : id;
+  return id === "default" ? "ChatGPT" : id;
 }
 
 export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
