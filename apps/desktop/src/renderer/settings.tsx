@@ -226,9 +226,12 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     setBusy(true);
     setFeedback(undefined);
     try {
-      // A key pasted but not saved yet belongs to the provider on screen, so Save keeps both or neither.
-      if (key.trim() && provider !== "codex" && !unaddressed) {
+      // A key pasted but not saved yet belongs to the chosen provider. It goes first, and the settings follow only if that works.
+      const withKey = Boolean(key.trim()) && provider !== "codex" && !unaddressed;
+      if (withKey) {
         setCredential(await api.saveKey(provider, key.trim(), settings.baseUrl));
+        tests.current += 1;
+        setCheck(undefined);
         setKey("");
       }
       const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
@@ -247,7 +250,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         setSettings(shared);
         setSaved(shared);
       }
-      setFeedback({ text: "Settings saved." });
+      setFeedback({ text: withKey ? "Settings and API key saved. The local host restarted." : "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
     } finally {
