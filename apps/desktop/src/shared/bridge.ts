@@ -61,6 +61,9 @@ export interface McpServerInput { name: string; url?: string; token?: string; co
 /** The local host as the desktop sees it, for the Status screen. */
 export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
 
+/** The project folder, and whether it is still the empty one OpenDual made for itself. */
+export interface FolderStatus extends WorkspaceStatus { own: boolean }
+
 export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
@@ -79,7 +82,9 @@ export interface DesktopApi {
   stop(id: string): Promise<Run>;
   decide(id: string, decision: ApprovalDecision): Promise<Approval>;
   openLink(url: string): Promise<void>;
-  workspace(): Promise<WorkspaceStatus>;
+  workspace(): Promise<FolderStatus>;
+  /** Asks the owner for a folder in a system window. Null when they close it. */
+  chooseFolder(): Promise<FolderStatus | null>;
   counterparts(): Promise<CounterpartProfile[]>;
   templates(): Promise<CounterpartTemplate[]>;
   createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
@@ -101,7 +106,7 @@ export interface DesktopApi {
   saveOwnerProfile(text: string): Promise<string>;
   facts(id: string): Promise<SavedFact[]>;
   changeFact(id: string, change: MemoryChange): Promise<SavedFact[]>;
-  setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<WorkspaceStatus>;
+  setWorkspaceAccess(mode: WorkspaceStatus["codexSandbox"]): Promise<FolderStatus>;
   openWorkspace(): Promise<void>;
   settings(): Promise<Settings>;
   /** For an OpenAI-compatible provider, the key for the server at `baseUrl`. */
@@ -146,6 +151,7 @@ export const channels = {
   decide: "opendual:decide",
   openLink: "opendual:open-link",
   workspace: "opendual:workspace",
+  chooseFolder: "opendual:choose-folder",
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
   inbox: "opendual:inbox",

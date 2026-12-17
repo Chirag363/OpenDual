@@ -5,7 +5,8 @@ import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
 import { appName } from "./apps.tsx";
 import type { Color } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
-import type { DesktopApi } from "../shared/bridge.ts";
+import { FolderPicker } from "./folder.tsx";
+import type { DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 
 type Step = "role" | "identity" | "access" | "review";
@@ -52,7 +53,8 @@ export function CounterpartWizard({ api, dismiss, finish }: {
   const [id] = useState(() => crypto.randomUUID());
   const [templates, setTemplates] = useState<CounterpartTemplate[]>();
   const [settings, setSettings] = useState<Settings>();
-  const [folder, setFolder] = useState<string | null>(null);
+  const [status, setStatus] = useState<FolderStatus>();
+  const folder = status?.path ?? null;
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [step, setStep] = useState<Step>("role");
   const [draft, setDraft] = useState<Draft>({
@@ -70,7 +72,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
       if (!active) return;
       setTemplates(items);
       setSettings(saved);
-      setFolder(workspace.path);
+      setStatus(workspace);
     }).catch((error: unknown) => { if (active) setProblem(errorText(error, "Could not load roles. Close and try again.")); });
     return () => { active = false; };
   }, [api]);
@@ -135,6 +137,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
         {step === "access" && <fieldset>
           <legend>What {name} can use</legend>
           <p className="settings-note">Anything that writes, sends or changes something waits for your approval. You can skip this and change it later in its Abilities tab.</p>
+          <FolderPicker api={api} folder={status} changed={setStatus} />
           <AbilityPicker api={api} name={name} folder={folder} grants={draft} change={(next) => setDraft((current) => ({ ...current, ...next }))}
             suggested={draft.template?.suggestedApps.map(appSlug)} others={profiles} />
         </fieldset>}

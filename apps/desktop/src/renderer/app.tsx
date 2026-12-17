@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, Play, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings, type WorkspaceStatus } from "@opendual/protocol";
-import type { DesktopApi, FeedState } from "../shared/bridge.ts";
+import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
 import { accessSummary } from "./abilities.tsx";
 import { ApprovalCard } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
@@ -63,7 +63,7 @@ export function App({ api }: { api: DesktopApi }) {
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState("");
-  const [workspace, setWorkspace] = useState<WorkspaceStatus>();
+  const [workspace, setWorkspace] = useState<FolderStatus>();
   const [settings, setSettings] = useState<Settings>();
   const [changingAccess, setChangingAccess] = useState(false);
   const [attempt, retry] = useState(0);
@@ -301,13 +301,14 @@ export function App({ api }: { api: DesktopApi }) {
   }
 
   if (setup) {
-    return <Setup api={api} initial={setup} finish={(saved, draft) => {
+    return <Setup api={api} initial={setup} finish={(saved, next) => {
       setSetup(undefined);
       retry((count) => count + 1); // the provider may have changed, and the Codex workspace bar with it
-      if (!draft) return;
+      if (next && "create" in next) setCreating(true);
+      if (!next || !("draft" in next)) return;
       setWho(DEFAULT_COUNTERPART_ID);
       select(null);
-      setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: draft }));
+      setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: next.draft }));
       setPanel("profile");
       setTip(saved.provider);
     }} />;
@@ -352,7 +353,7 @@ export function App({ api }: { api: DesktopApi }) {
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
             {!archived && <div className="starters">
-              {startersFor(me).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
+              {startersFor(me, settings?.provider === "codex", workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
@@ -398,7 +399,7 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {tip && <div className="first-tip" role="note">
             <p>{tip === "codex" ? "Send it, and Codex does the task inside its own sandbox. The Activity tab on the right shows what happened."
-              : "Send it. OpenDual asks before it saves anything: choose Approve on the card that appears. Each step shows inside the reply."}</p>
+              : "Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply."}</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(undefined)}><X aria-hidden="true" /></button>
           </div>}
           {isDefault && workspace?.provider === "codex" && <div className="workspace-access">
@@ -410,6 +411,10 @@ export function App({ api }: { api: DesktopApi }) {
               <option value="read-only">Read only</option>
               <option value="workspace-write">Allow workspace edits</option>
             </select>
+          </div>}
+          {workspace?.unavailable && <div className="state-notice" role="status">
+            <span><strong>Your project folder can't be opened.</strong> OpenDual is using its own empty folder until it is back.</span>
+            <button type="button" className="button button-line" onClick={() => setSettingsOpen("folder")}>Check folder</button>
           </div>}
           {suggestFor === who && me && !archived && <div className="state-notice">
             <button className="link-button" onClick={() => { setSuggestFor(undefined); setRoutines("suggest"); }}>Set up a suggested routine for {me.name}</button>
@@ -460,7 +465,7 @@ export function App({ api }: { api: DesktopApi }) {
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
-      {creating && <CounterpartWizard api={api} dismiss={() => setCreating(false)} finish={(conversation, firstTask) => {
+      {creating && <CounterpartWizard api={api} dismiss={() => { setCreating(false); reload(); /* the folder may have changed */ }} finish={(conversation, firstTask) => {
         setCreating(false);
         retry((count) => count + 1); // picks up the new profile
         const id = conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;

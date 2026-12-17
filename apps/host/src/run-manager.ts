@@ -13,7 +13,7 @@ import type { Settings, StreamEvent } from "@opendual/protocol";
 import { startCodex, type CodexCommand } from "./codex.ts";
 import { draftBlock } from "./app-routines.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
-import { REPLY_STYLE } from "./demo.ts";
+import { REPLY_STYLE } from "./assistant.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import type { SqliteStore } from "./sqlite-store.ts";

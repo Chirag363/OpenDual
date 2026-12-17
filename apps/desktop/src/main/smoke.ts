@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
@@ -49,6 +49,16 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
       assert.ok(!readFileSync(credentialPath).includes(dummy));
       assert.equal((await service.settings()).effort, "low");
       await mcpSmoke(service, host);
+    }
+    const project = join(dirname(host.dataDirectory), "..", `${Date.now()}-opendual-smoke-project`);
+    assert.equal((await service.workspace()).own, true);
+    await assert.rejects(service.setFolder(dirname(host.dataDirectory)));
+    mkdirSync(project);
+    try {
+      const chosen = await service.setFolder(project);
+      assert.deepEqual([chosen.own, basename(chosen.path ?? "")], [false, basename(project)]);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
     }
     const templates = await service.templates();
     const developer = templates.find((template) => template.id === "senior-developer");

@@ -39,7 +39,7 @@ function missing(error: unknown): boolean {
  */
 // ponytail: checks happen before the open, so a process that swaps in a link in between can still win that race;
 // O_NOFOLLOW closes it for the last name on POSIX. Move to openat-style walking if untrusted local processes matter.
-async function locate(root: string, path: string): Promise<string> {
+export async function locate(root: string, path: string): Promise<string> {
   const parts = workspaceParts(path);
   let current = root;
   for (const part of parts) {
@@ -56,7 +56,7 @@ async function locate(root: string, path: string): Promise<string> {
   return current;
 }
 
-async function regularFile(path: string) {
+export async function regularFile(path: string) {
   const info = await lstat(path);
   if (!info.isFile()) throw new Error("Not a regular file.");
   if (info.nlink > 1) throw new Error("Files with more than one hard link are not used.");

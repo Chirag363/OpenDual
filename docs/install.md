@@ -11,14 +11,16 @@ OpenDual runs on your own computer. The installer sets up the desktop app; the f
 
 ## First run
 
-Setup asks for three things, and each is saved as you go. If you close the app partway through, it picks up where you stopped.
+There is no account and no sign-up. Setup has four steps, and each is saved as you go. The two circles are you and your Dual: they come together as setup goes on. If you close the app partway through, it picks up where you stopped.
 
-1. **You:** your name and time zone, and a summary of what stays on this computer.
-2. **A model:**
-   - If you have a ChatGPT plan, OpenDual looks for Codex first. Sign in to Codex with ChatGPT, choose **Check again**, then **Use Codex**.
-   - Otherwise, pick a provider, paste its API key, choose **Save key**, then **Test connection**. If you can't connect yet, choose **Set up the model later** and finish it in **Settings**.
-   - Ollama and LM Studio run models on this computer and need no key.
-3. **A first task:** save a note or set a reminder. OpenDual asks before it saves anything; choose **Approve** on the card that appears. The timeline on the right shows each step it took. Codex runs its own tools in its own sandbox and doesn't ask, so with Codex the first tasks are a look at your workspace or a plan for the day.
+1. **You:** your name and time zone.
+2. **Model:** where OpenDual's answers come from.
+   - **My ChatGPT plan** uses the Codex app. Sign in to Codex with ChatGPT, then choose **Check again**. Codex brings its own tools and works in its own sandbox without asking, so OpenDual's notes, reminders and approval cards are off.
+   - **An API key** works with everything in OpenDual. Pick the provider, paste the key and choose **Connect**.
+   - **A model on this computer** uses Ollama or LM Studio and needs no key.
+   - If you can't connect yet, choose **Do this later** and finish in **Settings**.
+3. **Project folder:** the folder OpenDual's file tools work in, such as a code project or a folder of documents. You can skip this and change it later in **Settings → Project folder**.
+4. **First task:** pick one to send, or create a counterpart such as a Senior Developer. OpenDual asks before it saves or changes anything; choose **Approve** on the card that appears.
 
 You can pair your phone and connect Gmail or Google Calendar any time from **Settings**.
 

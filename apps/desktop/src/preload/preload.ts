@@ -23,6 +23,7 @@ const api: DesktopApi = {
   decide: (id, decision) => ipcRenderer.invoke(channels.decide, id, decision),
   openLink: (url) => ipcRenderer.invoke(channels.openLink, url),
   workspace: () => ipcRenderer.invoke(channels.workspace),
+  chooseFolder: () => ipcRenderer.invoke(channels.chooseFolder),
   counterparts: () => ipcRenderer.invoke(channels.counterparts),
   templates: () => ipcRenderer.invoke(channels.templates),
   createCounterpart: (input) => ipcRenderer.invoke(channels.createCounterpart, input),

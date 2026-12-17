@@ -35,7 +35,7 @@
 | ✋ **You approve the actions** | Each tool has an action class (read, write, external, commitment). You decide what is allowed, what asks first, and what is never allowed. |
 | 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
-| 🛠️ **Tools and MCP** | A workspace folder for files, web fetch, a shell that asks before every command, and any MCP server listed in `tools.json`. |
+| 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web pages by address, a shell that asks before every command, and any MCP server you add in Settings. |
 | 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can chat with any of your counterparts, see who is waiting for you, and approve actions from the phone. |
 | 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT plan through Codex**. |
 | 🧪 **Evals** | Scripted scenarios cover every guard and policy outcome. A real run can be turned into a redacted regression test. |
@@ -44,7 +44,7 @@
 
 ### Download for Windows
 
-Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. On first run, OpenDual asks for your name and time zone and helps you connect a model. It then walks you through a first task that shows how approvals work. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The first beta installer is not published yet. Until it is, run OpenDual from source.
+Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The first beta installer is not published yet. Until it is, run OpenDual from source.
 
 ### From source
 
@@ -62,7 +62,7 @@ pnpm install --frozen-lockfile
 pnpm desktop
 ```
 
-First-run setup asks who you are and which model to use. It looks for Codex if you have a ChatGPT plan, and it tests an API key or a local model before you continue. Then try saving a note and approve the write. If something goes wrong later, open **Settings → Status**.
+First-run setup asks who you are, which model to use and which folder to work in. It checks that an API key or a local model answers before you continue. Then try saving a note and approve the write. If something goes wrong later, open **Settings → Status**.
 
 To build an installer, run `pnpm desktop:package`. It writes `apps/desktop/dist/installer/OpenDual-Setup-<version>-x64.exe`.
 

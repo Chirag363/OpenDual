@@ -24,7 +24,7 @@ import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Ca
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
-import { DEMO_SYSTEM, demoTools } from "./demo.ts";
+import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
@@ -41,7 +41,7 @@ export interface HostOptions {
   provider?: Provider;
   redactProviderError?: (message: string) => string;
   system?: string;
-  /** Replaces the default tools: the demo tools, the built-in tools and the MCP servers in tools.json. */
+  /** Replaces the default tools: the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
@@ -161,7 +161,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
-      const builtIn = [...demoTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
+      const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
         reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
@@ -178,6 +178,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
     };
     const grantable: Grantable | undefined = loaded && {
+      unavailable: loaded.unavailable,
       workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
@@ -199,6 +200,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const saved = store.getSettings();
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
+  // Edit access was given for the folder that is gone, not for the one standing in, and is asked for again when it is back.
+  if (options.grantable?.unavailable && store.getSettings()?.codexSandbox === "workspace-write") store.saveSettings({ ...settings(), codexSandbox: "read-only" });
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
@@ -222,7 +225,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const withName = withOwner(system, current.owner);
       return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
     },
-    system: () => withOwnerProfile(withOwner(options.system ?? DEMO_SYSTEM, settings().owner), options.dataDir),
+    system: () => withOwnerProfile(withOwner(options.system ?? ASSISTANT_SYSTEM, settings().owner), options.dataDir),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -415,11 +418,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const update = request.method === "PUT" ? await readJson(request, workspaceAccessSchema) : undefined;
       const current = settings();
       const path = folder ?? options.codex?.workspace ?? null;
-      if (update && (current.provider !== "codex" || (update.codexSandbox === "workspace-write" && !path))) {
+      if (update?.codexSandbox === "workspace-write" && (current.provider !== "codex" || !path)) {
         throw new RequestError(409, "Select Codex and configure a workspace before changing its access.");
       }
+      if (update?.codexSandbox === "workspace-write" && options.grantable?.unavailable) {
+        throw new RequestError(409, "Your project folder can't be opened, so edit access can't be given. Choose another folder first.");
+      }
       if (update) store.saveSettings({ ...current, ...update });
-      return respond(response, 200, { path, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
+      return respond(response, 200, { path, unavailable: options.grantable?.unavailable ?? null, provider: current.provider, codexSandbox: update?.codexSandbox ?? current.codexSandbox });
     }
     const [version, collection, id, action, ...rest] = url.pathname.slice(1).split("/");
     if (version !== "v1" || rest.length) throw new RequestError(404, "Not found.");
@@ -667,7 +673,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const previous = settings();
         // Only saving the notes themselves shares them, so this mark is the host's to set.
         const { ownerNotesShared: _, ...input } = await readJson(request, settingsSchema);
-        const updated = previous.ownerNotesShared ? { ...input, ownerNotesShared: true } : input;
+        // Codex's access belongs to the folder it was given for, so only /v1/workspace changes it, never a form loaded earlier.
+        const updated = { ...input, codexSandbox: previous.codexSandbox, ...(previous.ownerNotesShared && { ownerNotesShared: true }) };
         store.saveSettings(updated);
         if (!isDeepStrictEqual(previous.policy, updated.policy)) {
           for (const run of store.unfinishedRuns()) {

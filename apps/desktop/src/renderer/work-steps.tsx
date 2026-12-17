@@ -17,6 +17,7 @@ function pathOf(input: unknown): string | undefined {
 
 const verbs: Record<string, (path: string | undefined, input: unknown) => string> = {
   list_files: (path) => path ? `Listed ${path}` : "Listed project files",
+  git_changes: () => "Read the code changes",
   read_file: (path) => `Read ${path ?? "a file"}`,
   write_file: (path) => `Wrote ${path ?? "a file"}`,
   remember: () => "Saved a fact to memory",
@@ -28,6 +29,11 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   read_from_app: (_path, input) => `Used an app: ${appAction(input)}`,
   act_in_app: (_path, input) => `Used an app: ${appAction(input)}`,
   write_note: () => "Saved a note",
+  read_notes: () => "Read your notes",
+  remind_me: () => "Set a reminder",
+  prepare_meeting: () => "Scheduled meeting prep",
+  record_commitment: () => "Recorded a promise",
+  run_shell: () => "Ran a command",
 };
 
 /** One tool call in plain words: "Wrote reports/week.md". */

@@ -1,45 +1,67 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BellRing, FolderOpen, ListChecks, NotebookPen } from "lucide-react";
 import type { CodexStatus, ModelOption, Settings } from "@opendual/protocol";
-import type { CredentialState, DesktopApi } from "../shared/bridge.ts";
+import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { checkConnection, codexNextStep, errorText, isLocal, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
+import { FolderPicker } from "./folder.tsx";
+import { tasksFor } from "./identity.tsx";
+import { TwoCircles } from "./two-circles.tsx";
 
-type Step = "profile" | "model" | "first";
+const steps = ["profile", "model", "folder", "first"] as const;
+type Step = typeof steps[number];
 const STEP_KEY = "opendual.setup";
+const LATER_KEY = "opendual.setup.model-later";
+const stepNames: Record<Step, string> = { profile: "You", model: "Model", folder: "Project folder", first: "First task" };
 
-/** Where to pick up: the profile is saved in Settings, the model step is remembered on this computer. */
+/** Where to pick up: the profile is saved in Settings, the later steps are remembered on this computer. */
 function resumeAt(settings: Settings): Step {
   if (!settings.owner) return "profile";
-  try { return localStorage.getItem(STEP_KEY) === "first" ? "first" : "model"; } catch { return "model"; }
+  try { return steps.find((step) => step !== "profile" && step === localStorage.getItem(STEP_KEY)) ?? "model"; } catch { return "model"; }
 }
 function remember(step: Step | null) {
   try { if (step) localStorage.setItem(STEP_KEY, step); else localStorage.removeItem(STEP_KEY); } catch { /* setup resumes at the model step */ }
 }
 
-export const firstTasks = [
-  { icon: NotebookPen, label: "Save a note", text: "Save a note: try OpenDual's reminders this week" },
-  { icon: BellRing, label: "Set a reminder", text: "Remind me in ten minutes to stretch" },
-];
-/** Codex has its own tools, not OpenDual's notes and reminders, so its first tasks use what it has. */
-export const codexTasks = [
-  { icon: FolderOpen, label: "Look around", text: "List the files in my workspace and say what each one is for" },
-  { icon: ListChecks, label: "Plan my day", text: "Help me plan today. Ask me what I need to get done first." },
-];
+/** What to open once setup is done: a message ready to send, or the window that creates a counterpart. */
+export type AfterSetup = { draft: string } | { create: true } | undefined;
 
-/** First-run setup: who the owner is, which model to use, and a first task that shows an approval. */
-export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Settings; finish: (settings: Settings, draft?: string) => void }) {
+/** First-run setup: who the owner is, which model to use, where it may work, and a first task. There is no account. */
+export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Settings; finish: (settings: Settings, next: AfterSetup) => void }) {
   const [settings, setSettings] = useState(initial);
   const [step, setStep] = useState<Step>(() => resumeAt(initial));
+  /** The furthest step seen, so going back does not put the Dual to sleep. */
+  const [reached, setReached] = useState(() => steps.indexOf(step));
+  const [modelSkipped, setModelSkipped] = useState(() => { try { return localStorage.getItem(LATER_KEY) !== null; } catch { return false; } });
+  const main = useRef<HTMLElement>(null);
+  const shown = useRef(step);
+  /** The name and time zone as they are typed, for the circles. */
+  const [owner, setOwner] = useState<Settings["owner"]>();
+  const [folder, setFolder] = useState<FolderStatus>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
-  async function save(change: Partial<Settings>, next?: Step) {
+  useEffect(() => {
+    let current = true;
+    void api.workspace().then((value) => { if (current) setFolder(value); }, () => {});
+    return () => { current = false; };
+  }, [api]);
+
+  // The button that was pressed is gone, so a new step takes the focus and is read out. The first one focuses its field.
+  useEffect(() => {
+    if (shown.current !== step) main.current?.querySelector<HTMLElement>("h1")?.focus();
+    shown.current = step;
+  }, [step]);
+
+  function skipModel(skipped: boolean) {
+    setModelSkipped(skipped);
+    try { if (skipped) localStorage.setItem(LATER_KEY, "1"); else localStorage.removeItem(LATER_KEY); } catch { /* only a label */ }
+  }
+  function go(next: Step) { remember(next); setProblem(""); setStep(next); setReached((most) => Math.max(most, steps.indexOf(next))); }
+  async function save(change: Partial<Settings>) {
     setBusy(true);
     setProblem("");
     try {
       const saved = await api.saveSettings({ ...settings, ...change });
       setSettings(saved);
-      if (next) { remember(next); setStep(next); }
       return saved;
     } catch (error) {
       setProblem(errorText(error, "Could not save."));
@@ -48,93 +70,118 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
       setBusy(false);
     }
   }
-
-  async function done(draft?: string) {
+  async function done(next: AfterSetup) {
     const saved = await save({ setupDone: true });
     if (!saved) return;
     remember(null);
-    finish(saved, draft);
+    skipModel(false);
+    finish(saved, next);
   }
 
-  const index = ["profile", "model", "first"].indexOf(step);
+  const index = steps.indexOf(step);
+  const codex = settings.provider === "codex";
+  const person = owner ?? settings.owner;
+  const name = settings.owner?.name;
   return (
     <div className="setup">
-      <div className="setup-card">
-        <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span>
-          <span className="setup-progress" aria-label={`Step ${index + 1} of 3`}>{index + 1} / 3</span></div>
-        {step === "profile" && <Profile settings={settings} busy={busy} save={(owner) => void save({ owner }, "model")} />}
-        {step === "model" && <Model api={api} settings={settings} busy={busy} back={() => setStep("profile")}
-          later={() => { remember("first"); setStep("first"); }} save={(change) => void save(change, "first")} />}
+      <main className="setup-main" ref={main}>
+        <header className="setup-top">
+          <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
+          <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
+        </header>
+        {step === "profile" && <Profile settings={settings} busy={busy} typed={setOwner} save={(owner) => void save({ owner }).then((saved) => { if (saved) go("model"); })} />}
+        {step === "model" && <Model name={name} api={api} settings={settings} saving={busy} back={() => go("profile")}
+          later={() => { skipModel(true); go("folder"); }}
+          save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); go("folder"); } })} />}
+        {step === "folder" && <section aria-labelledby="setup-title">
+          <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">Now give it somewhere to work.</h1>
+          <p>Choose a project or a folder of documents. {codex ? "Codex starts there." : "OpenDual's file tools stay inside it."}</p>
+          <FolderPicker api={api} folder={folder} changed={setFolder} />
+          <ul className="setup-list">
+            <li>{codex ? "Codex looks at files here with its own tools, and starts read-only." : "It opens files here when a task needs them. What it reads goes to the model you chose."}</li>
+            <li>{codex ? "You can let it edit files from the bar above the message box." : "It asks you before it saves a file or runs a command."}</li>
+            <li>You can change the folder any time in Settings.</li>
+          </ul>
+          <div className="setup-actions">
+            <button type="button" className="quiet-button" onClick={() => go("model")}>Back</button>
+            <button type="button" className="button button-green" onClick={() => go("first")}>{folder?.own === false ? "Continue" : "Continue without one"}</button>
+          </div>
+        </section>}
         {step === "first" && <section aria-labelledby="setup-title">
-          <h1 id="setup-title">Try a first task</h1>
-          <p>Pick one. OpenDual puts it in the message box for you to send.</p>
+          <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">Meet your Dual. What should it do first?</h1>
+          <p>Pick one and it goes in the message box for you to read and send.
+            {codex ? " Codex works in its own sandbox and doesn't stop to ask." : " When a task saves something, a card in the chat asks you first."}</p>
           <div className="setup-tasks">
-            {(settings.provider === "codex" ? codexTasks : firstTasks).map(({ icon: Icon, label, text }) => <button type="button" key={label} disabled={busy} onClick={() => void done(text)}>
+            {tasksFor(codex, folder?.own === false).map(({ icon: Icon, label, text }) => <button type="button" key={label} disabled={busy} onClick={() => void done({ draft: text })}>
               <Icon aria-hidden="true" /><strong>{label}</strong><span>{text}</span>
             </button>)}
           </div>
-          {settings.provider === "codex"
-            ? <p className="settings-note">Codex runs its own tools inside its own sandbox, so it does not ask before acting, and it starts
-              read-only. With an API-key model, OpenDual asks before anything that writes or acts, and you approve it in the chat.</p>
-            : <p className="settings-note">Saving a note writes to a file, so OpenDual asks first: an approval card appears in the chat,
-              and nothing happens until you choose Approve. The timeline on the right shows each step it took.</p>}
-          <p className="settings-note">Pair your phone and connect apps such as Gmail or Google Calendar any time in Settings.</p>
+          <p>Want a specialist? <button type="button" className="link-button" disabled={busy} onClick={() => void done({ create: true })}>Create a counterpart</button> such
+            as a Senior Developer or a Researcher, with its own memory and only the access you give it.</p>
           <div className="setup-actions">
-            <button type="button" className="quiet-button" onClick={() => setStep("model")}>Back</button>
-            <button type="button" className="button button-line" disabled={busy} onClick={() => void done()}>Skip and start</button>
+            <button type="button" className="quiet-button" onClick={() => go("folder")}>Back</button>
+            <button type="button" className="button button-line" disabled={busy} onClick={() => void done(undefined)}>Skip and start</button>
           </div>
         </section>}
         {problem && <p className="inline-error" role="alert">{problem}</p>}
-      </div>
+      </main>
+      <aside className="setup-side">
+        <TwoCircles step={index} name={person?.name.trim() ?? ""} place={person?.timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? ""}
+          model={reached > steps.indexOf("model") && !modelSkipped ? presetOf(settings).name.replace(/ \(.*/, "") : undefined}
+          folder={reached > steps.indexOf("model") && folder?.own === false ? folder.path?.split(/[\\/]/).at(-1) : undefined} />
+        <p className="setup-line">{step === "first" && "One human. Two presences."}</p>
+        <p className="setup-private">No account and no sign-up. Your chats, notes and memory are kept on this computer. Only what a task needs goes to the model you choose.</p>
+      </aside>
     </div>
   );
 }
 
-function Profile({ settings, busy, save }: { settings: Settings; busy: boolean; save: (owner: NonNullable<Settings["owner"]>) => void }) {
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function Profile({ settings, busy, typed, save }: { settings: Settings; busy: boolean; typed: (owner: NonNullable<Settings["owner"]>) => void; save: (owner: NonNullable<Settings["owner"]>) => void }) {
   const [name, setName] = useState(settings.owner?.name ?? "");
-  const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? local);
+  const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   return <form aria-labelledby="setup-title" onSubmit={(event) => { event.preventDefault(); save({ name: name.trim(), timeZone }); }}>
-    <h1 id="setup-title">Welcome to OpenDual</h1>
-    <p>Your assistant runs on this computer. Tell it who it works for.</p>
+    <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">First, who are you?</h1>
+    <p>OpenDual is your digital counterpart. It runs on this computer, works for you, and asks before it changes anything.</p>
     <fieldset disabled={busy}>
       <div className="settings-grid">
-        <label>Your name<input required autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>Time zone<select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
+        <label>Your name<input required autoFocus={!settings.owner} maxLength={80} autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); typed({ name: event.target.value, timeZone }); }} /></label>
+        <label>Time zone<select value={timeZone} onChange={(event) => { setTimeZone(event.target.value); typed({ name, timeZone: event.target.value }); }}>
           {zones(timeZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
         </select></label>
       </div>
     </fieldset>
-    <h2 className="apps-heading">What stays on this computer</h2>
-    <ul className="setup-list">
-      <li>Your conversations, notes, memory, reminders and settings, in OpenDual's data folder.</li>
-      <li>API keys, encrypted with Windows' protection for your account.</li>
-      <li>What you send to a model goes to the provider you choose next. A local model such as Ollama keeps it here too.</li>
-    </ul>
     <div className="setup-actions"><span /><button type="submit" className="button button-green" disabled={busy || !name.trim()}>Continue</button></div>
   </form>;
 }
 
-function Model({ api, settings, busy, back, later, save }: {
-  api: DesktopApi; settings: Settings; busy: boolean; back: () => void; later: () => void;
+type Kind = "codex" | "key" | "local";
+const kinds: { id: Kind; name: string; detail: string }[] = [
+  { id: "codex", name: "My ChatGPT plan", detail: "Through the Codex app, with no key. Codex brings its own tools, so OpenDual's notes, reminders and approval cards are off." },
+  { id: "key", name: "An API key", detail: "From Anthropic, OpenAI, Google and others. You pay them for what you use. Everything in OpenDual works." },
+  { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
+];
+const kindOf = (id: string): Kind => id === "codex" ? "codex" : isLocal(presets.find((item) => item.id === id)?.baseUrl) ? "local" : "key";
+
+function Model({ name, api, settings, saving, back, later, save }: {
+  name?: string; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
   // "Other server" with no address yet would read as OpenAI, so it is remembered apart from the address.
   const [custom, setCustom] = useState(() => presetOf(settings).id === "custom");
   const preset = custom ? presets.at(-1)! : presetOf(choice);
+  const kind = kindOf(preset.id);
   const [codex, setCodex] = useState<CodexStatus>();
   const [codexChecks, recheck] = useState(0);
   const [credential, setCredential] = useState<CredentialState>();
   const [key, setKey] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
-  const [check, setCheck] = useState<Check & { testing?: boolean }>();
-  const [saving, setSaving] = useState(false);
-  const [keySaves, keySaved] = useState(0);
-  /** Bumped on every change, so a test that finishes after the choice changed is ignored. */
-  const tests = useRef(0);
+  const [check, setCheck] = useState<Check>();
+  const [connecting, setConnecting] = useState(false);
+  const busy = saving || connecting;
+  const addressed = !custom || webAddress(choice.baseUrl);
+  const keyed = (credential?.source ?? "missing") !== "missing";
 
-  // Codex is looked for first: someone with a ChatGPT plan needs no key.
   useEffect(() => {
     let current = true;
     setCodex(undefined);
@@ -145,114 +192,108 @@ function Model({ api, settings, busy, back, later, save }: {
     let current = true;
     setCredential(undefined);
     // Without an address, a custom server's key would be looked up (and saved) for OpenAI.
-    if (choice.provider === "codex" || (custom && !webAddress(choice.baseUrl))) return;
+    if (choice.provider === "codex" || !addressed) return;
     void api.credential(choice.provider, choice.baseUrl).then((value) => { if (current) setCredential(value); }, () => {});
     return () => { current = false; };
-  }, [api, choice.provider, choice.baseUrl, custom]);
-  useEffect(() => {
-    tests.current += 1;
-    setCheck(undefined);
-  }, [choice.provider, choice.baseUrl, choice.model, credential?.source]);
+  }, [api, choice.provider, choice.baseUrl, addressed]);
   useEffect(() => {
     let current = true;
     setModels([]);
-    // The list needs a key, except from Codex and local servers.
-    if (choice.provider !== "codex" && !isLocal(choice.baseUrl) && (credential?.source ?? "missing") === "missing") return;
+    // The list needs a key, except from local servers.
+    if (choice.provider === "codex" || (!isLocal(choice.baseUrl) && !keyed)) return;
     void api.models(choice.provider, choice.baseUrl).then((list) => { if (current) setModels(list); }, () => {});
     return () => { current = false; };
-  }, [api, choice.provider, choice.baseUrl, credential?.source, keySaves]);
+  }, [api, choice.provider, choice.baseUrl, keyed]);
 
+  function change(next: Partial<typeof choice>) { setCheck(undefined); setChoice((current) => ({ ...current, ...next })); }
   function pick(id: string) {
     const next = presets.find((item) => item.id === id)!;
     setCustom(next.id === "custom");
     setKey(""); // a key typed for one server is never saved for another
-    setChoice({ provider: next.provider, baseUrl: next.baseUrl, model: next.provider === "codex" ? "default" : "" });
-  }
-
-  async function saveKey(event: FormEvent) {
-    event.preventDefault();
-    if (choice.provider === "codex" || !addressed) return;
-    setSaving(true);
-    try {
-      setCredential(await api.saveKey(choice.provider, key, choice.baseUrl));
-      setKey("");
-      // A replaced key is untested, even though the key state stays "stored".
-      tests.current += 1;
-      setCheck(undefined);
-      keySaved((count) => count + 1);
-    } catch (error) {
-      setCheck({ ok: false, text: errorText(error, "Could not save the key.") });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function test() {
-    const tested = ++tests.current;
-    setCheck({ ok: false, text: "Testing…", testing: true });
-    const outcome = await api.models(choice.provider, choice.baseUrl).then((list) => ({ models: list }),
-      (error: unknown) => ({ error: errorText(error, "Could not reach the provider.") }));
-    if (tested !== tests.current) return;
-    if ("models" in outcome) setModels(outcome.models);
-    setCheck(checkConnection(choice, outcome));
+    change({ provider: next.provider, baseUrl: next.baseUrl, model: next.provider === "codex" ? "default" : "" });
   }
 
   const codexStep = codex && codexNextStep(codex);
-  const needsKey = choice.provider !== "codex" && !isLocal(choice.baseUrl) && preset.id !== "custom";
-  const addressed = !custom || webAddress(choice.baseUrl);
-  // Some providers list models without a key, so a listed model alone does not prove the key works.
-  // ponytail: a missing key is caught here, a wrong one only on the first run; a one-token request would catch both.
-  const ready = choice.provider === "codex" ? Boolean(codex && !codexStep)
-    : addressed && Boolean(check?.ok) && (!needsKey || (credential?.source ?? "missing") !== "missing");
-  return <section aria-labelledby="setup-title">
-    <h1 id="setup-title">Choose a model</h1>
-    <p>OpenDual thinks with a model you choose. Use your ChatGPT plan through Codex, an API key, or a model on this computer.</p>
-    <p className="key-state">{!codex ? "Looking for Codex…" : codexStep ? "Codex is not ready on this computer." : `Codex is ready: ${codex.signedIn}.`}
-      {codex && !codexStep && choice.provider !== "codex" && <> <button type="button" className="quiet-button" onClick={() => pick("codex")}>Use Codex</button></>}
-      {codexStep && choice.provider !== "codex" && <> <button type="button" className="quiet-button" onClick={() => recheck((count) => count + 1)}>Check again</button></>}</p>
-    <fieldset disabled={busy || saving}>
-      <div className="settings-grid">
-        <label>Provider<select value={preset.id} onChange={(event) => pick(event.target.value)}>
-          {presets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+  const needsKey = kind === "key" && !custom;
+  const ready = kind === "codex" ? Boolean(codex && !codexStep) : addressed && (!needsKey || keyed || Boolean(key.trim()));
+
+  /** One button: save the key if one was typed, ask the provider for its models, and go on once the chosen one is there. */
+  // ponytail: a provider that lists models without checking the key lets a wrong key through until the first message.
+  async function connect(event: FormEvent) {
+    event.preventDefault();
+    if (!ready || busy) return;
+    const { provider, baseUrl } = choice;
+    const model = choice.model.trim();
+    if (provider === "codex") return save({ provider, model: model || "default", baseUrl: undefined, fastModel: undefined });
+    setConnecting(true);
+    setCheck(undefined);
+    try {
+      if (key.trim()) {
+        setCredential(await api.saveKey(provider, key.trim(), baseUrl));
+        setKey("");
+      }
+      const list = await api.models(provider, baseUrl);
+      setModels(list);
+      if (!model) {
+        const standard = list.find((item) => item.isDefault);
+        if (standard) setChoice((current) => ({ ...current, model: standard.id }));
+        setCheck({ ok: true, text: `Connected to ${preset.name}.`, next: standard ? "Continue with this model, or choose another." : "Now choose a model." });
+        return;
+      }
+      const result = checkConnection({ provider, baseUrl, model }, { models: list });
+      setCheck(result);
+      if (result.ok) save({ provider, model, baseUrl, fastModel: undefined });
+    } catch (error) {
+      setCheck(checkConnection({ provider, baseUrl, model }, { error: errorText(error, "Could not reach the provider.") }));
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  return <form aria-labelledby="setup-title" onSubmit={(event) => void connect(event)}>
+    <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">{name && `Hi ${name}. `}Give your Dual a mind.</h1>
+    <p>It thinks with a model you choose. Nothing comes built in, so use one you already have.</p>
+    <fieldset disabled={busy}>
+      <legend className="sr-only">Where the model comes from</legend>
+      <div className="setup-kinds">
+        {kinds.map(({ id, name, detail }) => <label key={id}>
+          <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "codex" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
+          <span><strong>{name}</strong><span>{detail}</span>
+            {id === "codex" && codex && !codexStep && <em>Ready: {codex.signedIn}</em>}</span>
+        </label>)}
+      </div>
+      {kind === "codex" && <div className="setup-codex" role="status">
+        <p>{!codex ? "Looking for Codex…" : codexStep ?? "Codex is ready. OpenDual never sees your ChatGPT sign-in."}</p>
+        {codexStep && <button type="button" className="button button-line" onClick={() => recheck((count) => count + 1)}>Check again</button>}
+      </div>}
+      {kind !== "codex" && <div className="settings-grid">
+        <label>{kind === "local" ? "App" : "Provider"}<select value={preset.id} onChange={(event) => pick(event.target.value)}>
+          {presets.filter((item) => kindOf(item.id) === kind).map((item) => <option key={item.id} value={item.id}>{item.name.replace(" (on this computer)", "")}</option>)}
         </select></label>
-        {preset.id === "custom" ? <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
-          value={choice.baseUrl ?? ""} onChange={(event) => { setKey(""); setChoice({ ...choice, baseUrl: event.target.value || undefined }); }} /></label>
-          : choice.provider !== "codex" && <label>Model{models.length
-            ? <select required value={choice.model} onChange={(event) => setChoice({ ...choice, model: event.target.value })}>
-              {!models.some((model) => model.id === choice.model) && <option value={choice.model} disabled>Choose a model</option>}
-              {models.map((model) => <option key={model.id} value={model.id}>{model.name ?? model.id}{model.isDefault ? " (default)" : ""}</option>)}
-            </select>
-            : <input required maxLength={160} placeholder={needsKey && credential?.source === "missing" ? "Save the key first" : "Model ID"}
-              value={choice.model} onChange={(event) => setChoice({ ...choice, model: event.target.value })} />}</label>}
-      </div>
-      {preset.id === "custom" && <label className="setup-wide">Model<input required maxLength={160} placeholder="Model ID" value={choice.model}
-        onChange={(event) => setChoice({ ...choice, model: event.target.value })} /></label>}
-      {preset.hint && <p className="settings-note">{preset.hint}</p>}
+        {custom && <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
+          value={choice.baseUrl ?? ""} onChange={(event) => { setKey(""); change({ baseUrl: event.target.value || undefined }); }} /></label>}
+        {kind === "key" && <label>API key{custom ? " (if it needs one)" : ""}<input type="password" autoComplete="off" maxLength={4096} disabled={!credential?.available}
+          placeholder={credential?.source === "stored" ? "Saved. Paste a new one to replace it" : credential?.source === "environment" ? "Using a key from the environment" : "Paste your key"}
+          value={key} onChange={(event) => { setCheck(undefined); setKey(event.target.value); }} /></label>}
+        {(kind === "local" || keyed || custom) && <label>Model{models.length
+          ? <select value={choice.model} onChange={(event) => change({ model: event.target.value })}>
+            {!models.some((model) => model.id === choice.model) && <option value={choice.model}>{choice.model || "Choose a model"}</option>}
+            {models.map((model) => <option key={model.id} value={model.id}>{model.name ?? model.id}{model.isDefault ? " (default)" : ""}</option>)}
+          </select>
+          : <input maxLength={160} placeholder="Listed once connected" value={choice.model} onChange={(event) => change({ model: event.target.value })} />}</label>}
+      </div>}
+      {needsKey && preset.keys && !keyed && <p className="settings-note">Create a key at{" "}
+        <button type="button" className="link-button" onClick={() => void api.openLink(preset.keys!).catch(() => {})}>{new URL(preset.keys).hostname}</button>.
+        It is encrypted on this computer and sent only to {preset.name}.</p>}
+      {kind === "local" && <p className="settings-note">Open {preset.name.replace(" (on this computer)", "")} and download a model in it first.</p>}
+      {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}
     </fieldset>
-    {choice.provider === "codex" && <div className="settings-note">
-      <p>{codexStep ?? "Runs use your own Codex and its ChatGPT sign-in. OpenDual never sees it."}</p>
-      {codexStep && <button type="button" className="button button-line" onClick={() => recheck((count) => count + 1)}>Check again</button>}
-    </div>}
-    {choice.provider !== "codex" && <>
-      {(needsKey || preset.id === "custom") && <form className="key-row" onSubmit={(event) => void saveKey(event)}>
-        <input type="password" aria-label="API key" autoComplete="off" maxLength={4096} disabled={!credential?.available || saving}
-          placeholder={credential?.source === "stored" ? "Key saved. Paste a new one to replace it" : credential?.source === "environment" ? "Using a key from the environment" : "Paste your API key"}
-          value={key} onChange={(event) => setKey(event.target.value)} />
-        <button type="submit" className="button button-line" disabled={!key.trim() || saving || !addressed}>{saving ? "Saving" : "Save key"}</button>
-      </form>}
-      {preset.keys && credential?.source === "missing" && <p className="settings-note">Create a key at {preset.keys}. It is encrypted on this computer and sent only to {preset.name}.</p>}
-      {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
-      <div className="test-row">
-        <button type="button" className="button button-line" disabled={!choice.model.trim() || check?.testing || saving || !addressed} onClick={() => void test()}>Test connection</button>
-        {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
-      </div>
-    </>}
+    <p role="status" className={check && !check.ok ? "inline-error" : "key-state"}>{connecting ? "Connecting…" : check && <>{check.text}{check.next && <><br />{check.next}</>}</>}</p>
     <div className="setup-actions">
-      <button type="button" className="quiet-button" onClick={back}>Back</button>
-      {/* Offline, or no key yet: setup must not trap anyone, and Settings → Status is the way back. */}
-      <button type="button" className="quiet-button setup-later" disabled={busy} onClick={later}>Set up the model later</button>
-      <button type="button" className="button button-green" disabled={!ready || busy}
-        onClick={() => save({ provider: choice.provider, model: choice.model.trim(), baseUrl: choice.baseUrl, fastModel: undefined })}>Continue</button>
+      <button type="button" className="quiet-button" disabled={busy} onClick={back}>Back</button>
+      {/* Offline, or no key yet: setup must not trap anyone, and Settings is the way back. */}
+      <button type="button" className="quiet-button setup-later" disabled={busy} onClick={later}>Do this later</button>
+      <button type="submit" className="button button-green" disabled={!ready || busy}>{kind === "codex" || (choice.model.trim() && !key.trim()) ? "Continue" : "Connect"}</button>
     </div>
-  </section>;
+  </form>;
 }

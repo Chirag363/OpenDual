@@ -125,7 +125,7 @@ button svg, a svg, .settings-nav svg { width: 16px; height: 16px; flex: none; st
   transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 150ms var(--ease-out), transform 120ms var(--ease-out);
 }
 
-select, .settings input:not([type="checkbox"], [type="radio"]) {
+select, :is(.settings, .setup) input:not([type="checkbox"], [type="radio"]) {
   min-height: 36px; min-width: 0; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px;
   background-color: var(--field); color: var(--text); font-size: 13px;
 }
@@ -136,8 +136,8 @@ select {
   background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%;
   background-size: 5px 5px; background-repeat: no-repeat;
 }
-select:hover, .settings input:not([type="checkbox"], [type="radio"]):hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
-select:focus-visible, .settings input:focus-visible { outline: 0; border-color: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 22%, transparent); }
+select:hover, :is(.settings, .setup) input:not([type="checkbox"], [type="radio"]):hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
+select:focus-visible, :is(.settings, .setup) input:focus-visible { outline: 0; border-color: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 22%, transparent); }
 select option { background: var(--surface); color: var(--text); }
 input::placeholder, textarea::placeholder { color: var(--text-3); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--live); width: 16px; height: 16px; }
@@ -299,6 +299,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .settings-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
 .settings-grid .quiet-button { align-self: flex-start; }
 .policy-row { display: grid; grid-template-columns: 1fr minmax(160px, 36%); align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.folder-picker { display: flex; align-items: center; gap: 12px; margin: 12px 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--field); }
+.policy-tool { display: grid; gap: 2px; padding: 8px 0; }
+.policy-tool small { color: var(--text-3); font-size: 12px; }
 .policy-row:last-of-type { border-bottom: 0; }
 .key-row { display: flex; gap: 8px; margin: 12px 0 8px; }
 .key-row input { flex: 1; }
@@ -373,21 +376,54 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
   * { transition: none !important; }
 }
 
-/* First-run setup: one card in the middle of the window. */
-.setup { height: 100%; overflow: auto; display: grid; place-items: center; padding: 32px; background: var(--bg); }
-.setup-card { width: min(620px, 100%); padding: 8px 32px 28px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: var(--shadow-float); }
-.setup-card .brand { padding-inline: 0; }
+/* First-run setup: one question on the left, and you and your Dual coming together on the right. */
+.setup { height: 100%; display: grid; grid-template-columns: minmax(420px, 1.15fr) minmax(0, 1fr); background: var(--bg); }
+.setup-side { display: grid; grid-template-rows: 1fr auto minmax(64px, 1fr) auto; justify-items: center; padding: 32px; background: var(--bg-rail); border-left: 1px solid var(--line); overflow: hidden; }
+.two-circles { grid-row: 2; width: min(100%, 560px); overflow: visible; }
+.two-circles g, .two-circles circle { transition: transform 900ms var(--ease-out), fill 600ms var(--ease-out), stroke 600ms var(--ease-out); }
+.two-circles text { text-anchor: middle; fill: var(--text); }
+.circle-you { fill: none; stroke: var(--text); stroke-width: 1.5; }
+.circle-dual { fill: var(--bg-rail); stroke: var(--live); stroke-width: 1.5; stroke-dasharray: 3 5; }
+.two-circles[data-awake] .circle-dual { fill: var(--accent); stroke: var(--accent); stroke-dasharray: none; }
+.two-circles .circle-name { font: 400 20px/1 var(--font-display); }
+.two-circles .circle-fact { font-size: 11px; fill: var(--text-2); }
+.two-circles[data-awake] .circle-dual ~ text { fill: var(--on-accent); }
+@media (max-width: 920px) { .two-circles .circle-fact { display: none; } .two-circles .circle-name { font-size: 26px; } }
+.setup-line { grid-row: 3; margin: 32px 0 0; font: 400 26px/1.2 var(--font-display); text-align: center; }
+.setup-private { grid-row: 4; max-width: 44ch; margin: 0; color: var(--text-3); font-size: 12px; line-height: 1.55; text-align: center; text-wrap: balance; }
+.setup-main { display: flex; flex-direction: column; overflow: auto; padding: 16px clamp(32px, 6vw, 88px) 40px; }
+.setup-main > * { width: 100%; max-width: 560px; }
+.setup-main > section, .setup-main > form { margin-block: auto; padding-top: 24px; }
+.setup-main > :has(+ .inline-error) { margin-bottom: 0; }
+.setup-main > .inline-error { margin: 12px 0 auto; }
+.setup-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.setup-top .brand { padding-inline: 0; }
+.setup-top p { margin: 0; color: var(--text-3); font-size: 12px; }
 .setup-progress { margin-left: auto; color: var(--text-3); font-size: 12px; font-weight: 500; }
-.setup-card h1 { margin: 16px 0 8px; font: 400 32px/1.15 var(--font-display); }
-.setup-card > section > p, .setup-card > form > p { color: var(--text-2); line-height: 1.55; }
-.setup-card fieldset { border: 0; padding: 0; margin: 0; }
-.setup-list { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
-.setup-wide { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
+.setup-main h1 { margin: 0 0 12px; font: 400 44px/1.08 var(--font-display); letter-spacing: -.015em; text-wrap: balance; }
+.setup-main h1:focus { outline: none; }
+.setup-main > section > p, .setup-main > form > p { margin: 0 0 20px; color: var(--text-2); font-size: 15px; line-height: 1.55; }
+.setup-main > form > p[role="status"] { margin: 16px 0 0; font-size: 13px; }
+.setup-main > form > p.inline-error { color: var(--warn); }
+.setup-main fieldset { border: 0; padding: 0; margin: 0; }
+.setup-list { display: grid; gap: 6px; margin: 20px 0 0; padding-left: 18px; list-style: disc; color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.setup-kinds { display: grid; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.setup-kinds label { display: flex; gap: 12px; padding: 14px 16px; cursor: pointer; }
+.setup-kinds label + label { border-top: 1px solid var(--line); }
+.setup-kinds label:hover { background: color-mix(in srgb, var(--raised) 50%, transparent); }
+.setup-kinds label:has(input:checked) { background: var(--raised); }
+.setup-kinds label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: -2px; border-radius: 12px; }
+.setup-kinds input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--live); outline: none; }
+.setup-kinds label > span { display: grid; gap: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.setup-kinds strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.setup-kinds em { color: var(--accent-ink); font-style: normal; font-weight: 500; }
+.setup-codex { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; color: var(--text-2); font-size: 13px; line-height: 1.55; }
 .setup-tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
 .setup-tasks button { display: grid; gap: 4px; justify-items: start; padding: 14px; text-align: left; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-small); }
 .setup-tasks button span { color: var(--text-3); font-size: 12px; }
+.setup-tasks button:not(:disabled):hover { background: var(--raised); }
 .setup-tasks svg { width: 18px; height: 18px; color: var(--accent-ink); }
-.setup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.setup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 32px; }
 .setup-later { margin-left: auto; }
 .first-tip { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text-2); font-size: 13px; }
 .first-tip p { margin: 6px 0; flex: 1; line-height: 1.5; }
