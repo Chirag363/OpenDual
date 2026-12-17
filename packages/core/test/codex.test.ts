@@ -170,6 +170,21 @@ it("gives up when Codex is still reconnecting after a while, instead of waiting 
   codex.close();
 });
 
+it("keeps going when Codex reconnects and works on between two short drops", async () => {
+  let now = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 20_000));
+  const fake = fakeCodex((emit, turn) => {
+    emit("error", { willRetry: true });
+    emit("item/started", { item: { type: "reasoning", id: "x" } });
+    emit("error", { willRetry: true });
+    say(emit, turn);
+  });
+  const codex = codexModels(fake.engine);
+  expect(await codex.provider({ model: "gpt", effort: "low" }).turn(request())).toMatchObject({ content: [{ text: "Hello" }] });
+  clock.mockRestore();
+  codex.close();
+});
+
 it("returns calls to unknown and oddly named tools, so OpenDual's loop answers and counts them", async () => {
   const fake = fakeCodex((emit) => {
     emit("rawResponseItem/completed", { item: { ...call("a"), name: "gone", namespace: "message_user" } });

@@ -43,7 +43,10 @@ const OFF: Record<string, unknown> = {
 };
 /** Work Codex does itself. None of it should ever start; if it does, OpenDual's approvals are being passed by. */
 const OWN_WORK = new Set(["commandExecution", "fileChange", "mcpToolCall", "webSearch", "collabAgentToolCall", "imageGeneration"]);
-/** How long Codex may keep reconnecting before a call fails. With no network it would try for good, ever more slowly. */
+/**
+ * How long Codex may keep reconnecting before a call fails. With no network it would try for good, ever more slowly.
+ * ponytail: checked when Codex reports a retry, so offline takes about 30 seconds; use a timer if that is too slow.
+ */
 const RECONNECT_MS = 15_000;
 
 /** Codex keeps names that start with mcp__ for itself. A server name has no _, so the stand-in matches no other tool. */
@@ -230,9 +233,10 @@ export function codexModels(engine: CodexEngine) {
       if (!params || params.threadId !== threadId || (params.turnId ?? params.turn?.id) !== turnId) continue;
       const { item } = params;
       if (method === "error" && params.willRetry) {
-        lost ??= Date.now();
-        if (Date.now() - lost >= RECONNECT_MS) throw new Error(`Codex could not reach ChatGPT: ${params.error?.message ?? "no connection"}`);
-      } else if (method === "item/agentMessage/delta" || method === "rawResponseItem/completed") {
+        const now = Date.now();
+        lost ??= now;
+        if (now - lost >= RECONNECT_MS) throw new Error(`Codex could not reach ChatGPT: ${params.error?.message ?? "no connection"}`);
+      } else if (method?.startsWith("item/") || method === "rawResponseItem/completed") {
         lost = undefined;
       }
       if (method === "item/agentMessage/delta" && params.delta) {
