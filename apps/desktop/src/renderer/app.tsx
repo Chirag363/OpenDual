@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, ChevronDown, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, RotateCcw, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
@@ -8,10 +8,9 @@ import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { MessageActions } from "./message-actions.tsx";
-import { presetOf } from "../shared/model-setup.ts";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
-import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
 import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
@@ -59,7 +58,6 @@ export function App({ api }: { api: DesktopApi }) {
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
-  const [pickingModel, setPickingModel] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -329,10 +327,6 @@ export function App({ api }: { api: DesktopApi }) {
     }} />;
   }
 
-  const modelChoice = draftModels[draftKey] ?? chat?.model ?? (me?.model.kind === "configured" ? me.model : undefined);
-  const providerChoice = modelChoice?.provider ?? settings?.provider;
-  const providerName = providerChoice === "codex" ? "ChatGPT" : providerChoice === "anthropic" ? "Anthropic"
-    : providerChoice === "openai-compatible" && settings?.provider === "openai-compatible" ? presetOf(settings).name : "OpenAI";
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
@@ -445,10 +439,10 @@ export function App({ api }: { api: DesktopApi }) {
                 <span role="img" className="multimodal-placeholder" title="File attachments coming soon" aria-label="File attachments coming soon"><FilePlus2 aria-hidden="true" /></span>
                 <span role="img" className="multimodal-placeholder" title="Images coming soon" aria-label="Images coming soon"><ImagePlus aria-hidden="true" /></span>
                 <span role="img" className="multimodal-placeholder" title="Voice input coming soon" aria-label="Voice input coming soon"><Mic aria-hidden="true" /></span>
-                <button type="button" className="composer-model" title="Choose provider and model" aria-label="Choose provider and model" aria-haspopup="dialog"
-                  disabled={!me || !settings} onClick={() => setPickingModel(true)}>
-                  <span>{providerName} · {draftModels[draftKey]?.modelId ?? modelOf(me, settings, chat)}</span><ChevronDown aria-hidden="true" />
-                </button>
+                {me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
+                  pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
+                  savedProfile={changed} reload={reload} openSettings={() => setSettingsOpen("model")}
+                  savedChat={(saved) => { setDraftModels((items) => ({ ...items, [saved.id]: undefined })); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
               </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
@@ -469,10 +463,6 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
-      {pickingModel && me && settings && <ModelPicker api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
-        pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
-        dismiss={() => setPickingModel(false)} savedProfile={changed} reload={reload} openSettings={() => { setPickingModel(false); setSettingsOpen("model"); }}
-        savedChat={(saved) => { setDraftModels((items) => ({ ...items, [saved.id]: undefined })); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
