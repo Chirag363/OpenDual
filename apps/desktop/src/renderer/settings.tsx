@@ -155,7 +155,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     let current = true;
     dialog.current?.showModal();
     void api.settings().then((value) => {
-      if (current) { setSettings(value); setSaved(value); }
+      if (!current) return;
+      setSettings(value);
+      setSaved(value);
+      if (value.provider !== "anthropic") setKey(""); // typed before this, it was for Anthropic
     }).catch((error: unknown) => {
       if (current) setFeedback({ text: error instanceof Error ? error.message : "Could not load settings.", error: true });
     });
@@ -223,6 +226,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     setBusy(true);
     setFeedback(undefined);
     try {
+      // A key pasted but not saved yet belongs to the provider on screen, so Save keeps both or neither.
+      if (key.trim() && provider !== "codex" && !unaddressed) {
+        setCredential(await api.saveKey(provider, key.trim(), settings.baseUrl));
+        setKey("");
+      }
       const { fastModel: input, embeddings: memory, owner: you, ...rest } = settings;
       const owner = you?.name.trim() ? { ...you, name: you.name.trim() } : undefined;
       const fastModel = input?.trim();
@@ -288,9 +296,9 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
 
   const tools = [...new Set([...Object.keys(builtInTools), ...Object.keys(settings?.policy.tools ?? {})])];
   const local = settings && groupOf(presetOf(settings)) === "local";
-  /** The chosen provider's key, next to the provider. A local server needs none. */
-  const keyBox = credential && provider !== "codex" && !local && <div className="key-box">
-    <label htmlFor={keyField}>API key for {settings ? presetOf(settings).name : "Anthropic (Claude)"}</label>
+  /** The chosen provider's key, next to the provider. A local server seldom needs one. */
+  const keyBox = credential && provider !== "codex" && <div className="key-box">
+    <label htmlFor={keyField}>API key for {settings ? presetOf(settings).name : "Anthropic (Claude)"}{local && ", only if it asks for one"}</label>
     <div className="key-row">
       <input id={keyField} type="password" autoComplete="off" value={key}
         placeholder={credential.source === "stored" ? "Saved. Paste a new one to replace it" : credential.source === "environment" ? "Using a key from the environment" : "Paste your key"}

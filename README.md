@@ -204,4 +204,4 @@ OpenDual is in early development and is built in public. Everything under [What 
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE). The app and provider logos belong to their owners, who do not endorse OpenDual; see [their sources and rules](apps/desktop/src/renderer/logos/README.md).
