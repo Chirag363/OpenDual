@@ -1,6 +1,6 @@
 // The orchestrator: takes a trigger, picks the runner for it, and runs it in its conversation's lane, one run at a
 // time per lane. It owns the run lifecycle: queueing, starting, approvals, finishing, and recovery after a
-// crash. Storage, time, ids, memory and engine processes are adapters the host passes in, so this stays portable.
+// crash. Storage, time, ids and memory are adapters the host passes in, so this stays portable.
 import type { Approval, ApprovalDecision, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import type { HistoryRequest, RunResult } from "./loop.ts";
 import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";

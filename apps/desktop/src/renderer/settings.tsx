@@ -424,7 +424,6 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                   {codex && codexNextStep(codex) && <> <button type="button" className="quiet-button" onClick={() => recheckCodex((count) => count + 1)}>Check again</button></>}</p>
                 <p>OpenDual uses your ChatGPT plan only for the AI model, through your own Codex, and never sees the sign-in. Tools, apps and approvals
                   are OpenDual's. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
-                <p>Real-time turns require an API model provider.</p>
               </div>}
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>

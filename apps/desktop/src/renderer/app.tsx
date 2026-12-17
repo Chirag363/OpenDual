@@ -69,7 +69,7 @@ export function App({ api }: { api: DesktopApi }) {
   /** Settings while first-run setup is unfinished. */
   const [setup, setSetup] = useState<Settings>();
   /** After setup's first task: what to expect from it, until dismissed. */
-  const [tip, setTip] = useState<Settings["provider"]>();
+  const [tip, setTip] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const following = useRef(true);
@@ -289,7 +289,7 @@ export function App({ api }: { api: DesktopApi }) {
   }, [api]);
 
   if (setup) {
-    return <Setup api={api} initial={setup} finish={(saved, next) => {
+    return <Setup api={api} initial={setup} finish={(_, next) => {
       setSetup(undefined);
       retry((count) => count + 1); // the provider and the folder may have changed
       if (next && "create" in next) setCreating(true);
@@ -298,7 +298,7 @@ export function App({ api }: { api: DesktopApi }) {
       select(null);
       setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: next.draft }));
       setPanel("profile");
-      setTip(saved.provider);
+      setTip(true);
     }} />;
   }
 
@@ -380,7 +380,7 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {tip && <div className="first-tip" role="note">
             <p>Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply.</p>
-            <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(undefined)}><X aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(false)}><X aria-hidden="true" /></button>
           </div>}
           {workspace?.unavailable && <div className="state-notice" role="status">
             <span><strong>Your project folder can't be opened.</strong> OpenDual is using its own empty folder until it is back.</span>
