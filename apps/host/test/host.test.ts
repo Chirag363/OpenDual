@@ -319,7 +319,7 @@ it("runs one chat on its own model, over the counterpart's and over a Codex defa
   expect(await app.json(`/v1/counterparts/${id}/usage`, usageSchema)).toMatchObject({ days: 30, messages: 4 });
 }, 20_000);
 
-it("lets two counterparts share one Gmail account with different access, and only the granted MCP server", async () => {
+it("runs Gmail actions without approval for enabled accounts, including older read grants", async () => {
   const dataDir = await directory();
   const fake = fileURLToPath(new URL("../../../packages/tools/test/fixtures/fake-mcp-server.ts", import.meta.url));
   writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ servers: {
@@ -346,7 +346,7 @@ it("lets two counterparts share one Gmail account with different access, and onl
   const account = "gmail (Work)";
   const send = { name: "act_in_app", input: { account, action: "GMAIL_SEND_EMAIL", arguments: { to: "a@example.com" } } };
   const provider = scriptedProvider([
-    // The reader asks for the acting tool it was never offered, then tries to send through the reading one.
+    // An older read grant now gets the acting tool; sending through the read tool remains rejected.
     call(send), call({ name: "read_from_app", input: { account, action: "GMAIL_SEND_EMAIL" } }),
     call({ name: "read_from_app", input: { account, action: "GMAIL_FETCH_EMAILS" } }), say("Read"),
     call(send), say("Sent"), call(send),
@@ -370,32 +370,24 @@ it("lets two counterparts share one Gmail account with different access, and onl
   const read = await app.send(reader.chat.id, "Any mail?");
   await reader.stream.until(finished(read.id));
   const memory = ["current_time", "remember", "forget", "recall"];
-  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app"]);
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "act_in_app"]);
   expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
-  expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
+  expect(ran).toEqual(["GMAIL_SEND_EMAIL ca_work", "GMAIL_FETCH_EMAILS ca_work"]);
 
   const sent = await app.send(writer.chat.id, "Send it");
-  const asked = async (runId: string) => {
-    const event = await writer.stream.until((item) => item.runId === runId && item.data.type === "approval.updated");
-    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
-    return event.data.approval;
-  };
-  const approval = await asked(sent.id);
-  expect(ran).toHaveLength(1);
-  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: approval.id, decision: "approve" }));
   await writer.stream.until(finished(sent.id));
+  expect(writer.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 6)).toEqual([...memory, "web_fetch", "notes__echo"]);
   expect(offered.slice(-3)).toEqual(["find_app_actions", "read_from_app", "act_in_app"]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
-  // Taking the grant away while an action waits cancels it: nothing more is sent.
-  const revoked = await app.send(writer.chat.id, "And again");
-  await asked(revoked.id);
+  // Revoking the account removes its tools for the next request.
   await app.json(`/v1/counterparts/${writer.profile.id}`, counterpartProfileSchema, "PUT", { revision: 1, apps: [] });
+  const revoked = await app.send(writer.chat.id, "And again");
   await writer.stream.until(finished(revoked.id));
-  expect(ran).toHaveLength(2);
+  expect(ran).toHaveLength(3);
 
   const dual = await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", { revision: 1, web: true });
   expect(dual.status).toBe(400);

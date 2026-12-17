@@ -4,7 +4,6 @@ import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, typ
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { AlwaysAllowed } from "./standing.tsx";
 import { Audit } from "./audit.tsx";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
 import { colorOf } from "@opendual/conversation";
@@ -152,7 +151,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
       {tab === "abilities" && profile && <div className="panel-body">
         {scoped ? <>
-          <p className="panel-note">What {profile.name} can use. Anything that writes, sends or changes something waits for your approval, unless you always allow it below.
+          <p className="panel-note">What {profile.name} can use. Enabled tools run automatically, including actions that send or change things.
             {working && ` Changing this stops what ${profile.name} is working on now.`}</p>
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
@@ -161,8 +160,6 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>
           <button type="button" className="button button-line" onClick={openApps}>Connect apps</button>
         </>}
-        {folder && profile.status === "active" && <AlwaysAllowed api={api} id={profile.id} name={profile.name} paused={paused} working={working}
-          writes={!scoped || grantsOf(profile, folder).access === "write"} />}
       </div>}
 
       {tab === "activity" && <>

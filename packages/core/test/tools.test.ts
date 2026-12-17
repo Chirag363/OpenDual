@@ -3,6 +3,12 @@ import { z } from "zod";
 import { decide, DEFAULT_POLICY } from "../src/policy.ts";
 import { defineTool, toolSpec } from "../src/tools.ts";
 
+it("automatically allows forced approvals and existing policy decisions when enabled", () => {
+  const policy = { ...DEFAULT_POLICY, autoApprove: true, askBeyondRead: true, tools: { send: "deny" as const } };
+  expect(decide(policy, "send", "external", true)).toBe("allow");
+  expect(decide(policy, "save", "write", true)).toBe("allow");
+});
+
 describe("tool hooks for outside tools", () => {
   it("sends a tool's own JSON schema to the model when it has one", () => {
     const schema = { type: "object" as const, properties: { q: { type: "string", pattern: "^a" } }, required: ["q"] };

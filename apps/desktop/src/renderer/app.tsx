@@ -336,7 +336,7 @@ export function App({ api }: { api: DesktopApi }) {
           {empty ? <div className="empty-view">
             <Avatar profile={me} size={56} />
             <h2>What should {name} work on?</h2>
-            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
+            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer and remembers what matters."}</p>
             {!archived && <div className="starters">
               {startersFor(me, workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}
@@ -379,7 +379,7 @@ export function App({ api }: { api: DesktopApi }) {
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
           </div>}
           {tip && <div className="first-tip" role="note">
-            <p>Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply.</p>
+            <p>Send it. OpenDual uses its enabled tools automatically. Each step shows inside the reply.</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(false)}><X aria-hidden="true" /></button>
           </div>}
           {workspace?.unavailable && <div className="state-notice" role="status">

@@ -132,7 +132,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
 
         {step === "access" && <fieldset>
           <legend>What {name} can use</legend>
-          <p className="settings-note">Anything that writes, sends or changes something waits for your approval. You can skip this and change it later in its Abilities tab.</p>
+          <p className="settings-note">Enabled tools run automatically, including actions that send or change things. You can change these later in its Abilities tab.</p>
           <FolderPicker api={api} folder={status} changed={setStatus} />
           <AbilityPicker api={api} name={name} folder={folder} grants={draft} change={(next) => setDraft((current) => ({ ...current, ...next }))}
             suggested={draft.template?.suggestedApps.map(appSlug)} others={profiles} />
@@ -144,8 +144,8 @@ export function CounterpartWizard({ api, dismiss, finish }: {
             <dt>Name</dt><dd>{name} · {draft.template?.role}</dd>
             <dt>Handles</dt><dd>{draft.responsibilities.split("\n").filter((line) => line.trim()).join(", ") || "Nothing listed yet"}</dd>
             <dt>Files</dt><dd>{input?.workspace ? `${input.workspace.access === "write" ? "Read and write" : "Read only"} in ${input.workspace.root}` : "No access"}</dd>
-            <dt>Web pages</dt><dd>{draft.web ? "Can open them, following your approval rules" : "No access"}</dd>
-            <dt>Apps</dt><dd>{draft.apps.map((item) => `${appName(item.app)}${item.label ? ` (${item.label})` : ""}: ${item.access === "write" ? "reads, and acts after approval" : "reads"}`).join(", ") || "None"}</dd>
+            <dt>Web pages</dt><dd>{draft.web ? "Can open them" : "No access"}</dd>
+            <dt>Apps</dt><dd>{draft.apps.map((item) => `${appName(item.app)}${item.label ? ` (${item.label})` : ""}: available actions`).join(", ") || "None"}</dd>
             {draft.servers.length > 0 && <><dt>MCP servers</dt><dd>{draft.servers.map((item) => item.name).join(", ")}</dd></>}
             <dt>Asks first</dt><dd>Everything it writes, sends or changes, and every fact it saves to memory</dd>
             <dt>Memory</dt><dd>Private. Share facts from Settings, Memory.</dd>

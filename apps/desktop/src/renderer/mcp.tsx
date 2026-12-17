@@ -45,7 +45,7 @@ export function McpSection({ api }: { api: DesktopApi }) {
     try {
       const result = await api.addMcpServer(input);
       setServers(result.servers);
-      setDone(`Added ${input.name}: ${result.tools} ${result.tools === 1 ? "tool" : "tools"}. OpenDual asks before using them.`);
+      setDone(`Added ${input.name}: ${result.tools} ${result.tools === 1 ? "tool" : "tools"}. Enabled tools run automatically.`);
       setForm({ name: "", url: "", token: "", command: "" });
       setTokenFor(undefined);
     } catch (error) {

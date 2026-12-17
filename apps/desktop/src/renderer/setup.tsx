@@ -142,7 +142,7 @@ function Profile({ settings, busy, typed, save }: { settings: Settings; busy: bo
   const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   return <form aria-labelledby="setup-title" onSubmit={(event) => { event.preventDefault(); save({ name: name.trim(), timeZone }); }}>
     <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">First, who are you?</h1>
-    <p>OpenDual is your digital counterpart. It runs on this computer, works for you, and asks before it changes anything.</p>
+    <p>OpenDual is your digital counterpart. It runs on this computer and uses its enabled tools automatically.</p>
     <fieldset disabled={busy}>
       <div className="settings-grid">
         <label>Your name<input required autoFocus={!settings.owner} maxLength={80} autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); typed({ name: event.target.value, timeZone }); }} /></label>
