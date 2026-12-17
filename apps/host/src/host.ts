@@ -29,7 +29,7 @@ import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
-import { codexEngine, codexStatus, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
+import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
@@ -211,7 +211,9 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   };
   const engine = codexEngine(codexCommand, options.codex?.env ?? process.env);
   const codex = codexModels(engine);
+  const signIn = chatGptSignIn(codexCommand, options.codex?.env ?? process.env, () => codex.renew());
   const closeCodex = () => {
+    signIn.cancel();
     codex.close();
     engine.close();
   };
@@ -657,7 +659,20 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       }
     }
     if (collection === "engines" && id === "codex" && action === undefined && method === "GET") {
-      return respond(response, 200, await codexStatus(await codexCommand(), options.codex?.env));
+      return respond(response, 200, await signIn.status());
+    }
+    if (collection === "engines" && id === "codex" && action === "sign-in") {
+      if (method === "POST") {
+        try {
+          return respond(response, 200, { url: await signIn.start() });
+        } catch (error) {
+          throw new RequestError(502, `Could not start the ChatGPT sign-in: ${secretRedactor(process.env)(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
+        }
+      }
+      if (method === "DELETE") {
+        signIn.cancel();
+        return respond(response, 200, await signIn.status());
+      }
     }
     if (collection === "settings" && id === undefined) {
       if (method === "GET") return respond(response, 200, settings());

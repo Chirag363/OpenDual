@@ -51,54 +51,133 @@ function output(file: string, args: string[], env: NodeJS.ProcessEnv, timeout: n
   });
 }
 
-/** Whether Codex is installed and signed in. Only Codex's own one-line answer is returned, never any credential. */
-export async function codexStatus(command: CodexCommand | undefined, env: NodeJS.ProcessEnv = process.env): Promise<CodexStatus> {
-  if (!command) return { found: false, signedIn: null };
-  const result = await output(command.file, [...command.args, "login", "status"], env, 15_000);
-  const line = `${result.stdout}\n${result.stderr}`.trim().split(/\r?\n/).find(Boolean) ?? "";
-  return { found: true, signedIn: result.ok && /logged in/i.test(line) ? line.slice(0, 200) : null };
-}
+interface AppFrame { id?: unknown; method?: string; params?: Record<string, unknown>; error?: { message?: string }; result?: unknown }
 
-/**
- * The models the owner's plan offers, asked of their own Codex (`model/list`), for the picker in Settings. This only
- * reads Codex's catalog; it starts no turn and uses none of the plan.
- */
-export async function listCodexModels(command: CodexCommand, env: NodeJS.ProcessEnv = process.env): Promise<ModelOption[]> {
-  const child = spawn(command.file, [...command.args, "app-server", "--listen", "stdio://"], {
-    env: codexEnvironment(env), windowsHide: true, signal: AbortSignal.timeout(20_000),
-  });
+/** A short-lived Codex app server for questions about the owner's account. It starts no turn and uses none of the plan. */
+async function appServer(command: CodexCommand, env: NodeJS.ProcessEnv, signal: AbortSignal) {
+  const child = spawn(command.file, [...command.args, "app-server", "--listen", "stdio://"], { env: codexEnvironment(env), windowsHide: true, signal });
   child.on("error", () => {});
   child.stdin.on("error", () => {});
+  child.stderr.resume();
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
-  let next = 0;
+  let last = 0;
   const send = (frame: object) => child.stdin.write(`${JSON.stringify(frame)}\n`);
-  const request = async (method: string, params: object): Promise<unknown> => {
-    const id = ++next;
-    send({ id, method, params });
+  async function next(wanted: (frame: AppFrame) => boolean): Promise<AppFrame> {
     for (;;) {
       const line = await lines.next();
-      if (line.done) throw new Error("Codex closed before listing its models.");
-      let frame: { id?: unknown; method?: string; error?: { message?: string }; result?: unknown };
+      if (line.done) throw new Error("Codex closed before it answered.");
+      let frame: AppFrame | null;
       try {
-        frame = JSON.parse(line.value) as typeof frame;
+        frame = JSON.parse(line.value) as AppFrame | null;
       } catch {
         continue;
       }
-      if (frame.method) {
-        if (frame.id !== undefined) send({ id: frame.id, error: { code: -32601, message: "Unavailable while listing models." } });
-      } else if (frame.id === id) {
-        if (frame.error) throw new Error(frame.error.message ?? "Codex could not list its models.");
-        return frame.result;
-      }
+      if (!frame || typeof frame !== "object") continue;
+      if (frame.method && frame.id !== undefined) send({ id: frame.id, error: { code: -32601, message: "Not available in OpenDual." } });
+      else if (wanted(frame)) return frame;
     }
+  }
+  const server = {
+    async request(method: string, params: object): Promise<unknown> {
+      const id = ++last;
+      send({ id, method, params });
+      const frame = await next((item) => !item.method && item.id === id);
+      if (frame.error) throw new Error(frame.error.message ?? "Codex refused the request.");
+      return frame.result;
+    },
+    /** The next notification of this kind. */
+    async notified(method: string, wanted: (params: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> {
+      return (await next((item) => item.method === method && wanted(item.params ?? {}))).params ?? {};
+    },
+    close() {
+      child.stdin.end();
+      if (child.exitCode === null) child.kill();
+    },
   };
   try {
-    await request("initialize", { clientInfo: { name: "opendual", title: null, version: "0.0.1" }, capabilities: null });
+    await server.request("initialize", { clientInfo: { name: "opendual", title: null, version: "0.0.1" }, capabilities: null });
     send({ method: "initialized" });
+    return server;
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+}
+
+/** The ChatGPT account Codex is signed in to, as "email · Plus plan", or null. An API key saved in Codex is not a ChatGPT plan. */
+async function chatGptAccount(command: CodexCommand, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const server = await appServer(command, env, AbortSignal.timeout(20_000));
+  try {
+    const { account } = await server.request("account/read", {}) as { account?: { type?: string; email?: string | null; planType?: string | null } | null };
+    if (account?.type !== "chatgpt") return null;
+    const plan = account.planType && account.planType !== "unknown" ? ` · ${account.planType[0]!.toUpperCase()}${account.planType.slice(1)} plan` : "";
+    return `${account.email ?? "ChatGPT"}${plan}`.slice(0, 200);
+  } finally {
+    server.close();
+  }
+}
+
+const SIGN_IN_MS = 10 * 60_000;
+
+/**
+ * The owner's ChatGPT sign-in, done by their own Codex: it makes OpenAI's sign-in page, receives the answer and keeps
+ * the sign-in. OpenDual only opens the page and learns whether it worked.
+ */
+export function chatGptSignIn(find: () => Promise<CodexCommand | undefined>, env: NodeJS.ProcessEnv, signedIn: () => void) {
+  let current: AbortController | undefined;
+  let problem: string | null = null;
+  return {
+    async status(): Promise<CodexStatus> {
+      if (current) return { found: true, signedIn: null, signingIn: true, problem: null };
+      const command = await find();
+      const account = command ? await chatGptAccount(command, env).catch(() => null) : null;
+      return { found: Boolean(command), signedIn: account, signingIn: Boolean(current), problem };
+    },
+    /** Starts a sign-in, in place of one still open, and returns the page to show the owner. */
+    async start(): Promise<string> {
+      current?.abort();
+      const mine = current = new AbortController();
+      problem = null;
+      const late = AbortSignal.timeout(SIGN_IN_MS);
+      const end = (failure: string | null) => {
+        if (current !== mine) return;
+        current = undefined;
+        problem = failure;
+      };
+      let server: Awaited<ReturnType<typeof appServer>> | undefined;
+      try {
+        const command = await find();
+        if (!command) throw new Error("Codex was not found.");
+        server = await appServer(command, env, AbortSignal.any([mine.signal, late]));
+        const { loginId, authUrl } = await server.request("account/login/start", { type: "chatgpt" }) as { loginId?: string; authUrl?: string };
+        if (!authUrl) throw new Error("Codex did not open a sign-in page. Update Codex, then try again.");
+        void server.notified("account/login/completed", (params) => params.loginId === loginId).then((result) => {
+          if (result.success) signedIn();
+          end(result.success ? null : `ChatGPT was not connected: ${String(result.error ?? "the sign-in did not finish")}`.slice(0, 300));
+        }, () => end(late.aborted ? "The sign-in took too long. Try again." : "Codex stopped before the sign-in finished. Try again.")).finally(() => server?.close());
+        return authUrl;
+      } catch (error) {
+        server?.close();
+        end(null);
+        throw error;
+      }
+    },
+    cancel(): void {
+      current?.abort();
+      current = undefined;
+      problem = null;
+    },
+  };
+}
+
+/** The models the owner's plan offers, asked of their own Codex, for the picker in Settings. */
+export async function listCodexModels(command: CodexCommand, env: NodeJS.ProcessEnv = process.env): Promise<ModelOption[]> {
+  const server = await appServer(command, env, AbortSignal.timeout(20_000));
+  try {
     const models: ModelOption[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 10; page++) {
-      const result = await request("model/list", { includeHidden: false, cursor }) as {
+      const result = await server.request("model/list", { includeHidden: false, cursor }) as {
         data?: Array<{ model?: unknown; displayName?: unknown; hidden?: unknown; isDefault?: unknown }>; nextCursor?: string | null;
       } | undefined;
       for (const model of result?.data ?? []) {
@@ -110,8 +189,7 @@ export async function listCodexModels(command: CodexCommand, env: NodeJS.Process
     }
     return models;
   } finally {
-    child.stdin.end();
-    if (child.exitCode === null) child.kill();
+    server.close();
   }
 }
 
@@ -146,7 +224,7 @@ export function codexEngine(find: () => Promise<CodexCommand | undefined>, env: 
     },
     async start(signal) {
       const command = await find();
-      if (!command) throw new ProviderError("Codex was not found. Install the Codex app, sign in with ChatGPT, then try again.", false);
+      if (!command) throw new ProviderError("Codex was not found. Install the Codex app, then connect ChatGPT in Settings, Model.", false);
       const file = join(scratch, `${randomUUID()}.json`);
       writeFileSync(file, await bareModels(command, env, signal));
       // A megabyte for each process, so it goes when the process does. `close` removes what could not go yet.

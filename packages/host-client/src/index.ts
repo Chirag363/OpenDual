@@ -20,7 +20,7 @@ export class HostError extends Error {
 async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024 }: {
   token?: string;
   body?: object;
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   maxBytes?: number;
 }) {
   const body = value === undefined ? undefined : JSON.stringify(value);
@@ -87,7 +87,7 @@ export function hostClient(port: number, token: string, verifyError = "Could not
   const base = new URL(`http://${LOOPBACK}:${port}`);
   const connect = () => authenticateHost(base, port, token).catch((cause: unknown) => { throw new Error(verifyError, { cause }); });
   const client = {
-    async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" = body === undefined ? "GET" : "POST"): Promise<T> {
+    async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" | "DELETE" = body === undefined ? "GET" : "POST"): Promise<T> {
       const agent = await connect();
       try {
         const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method });

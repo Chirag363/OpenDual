@@ -212,7 +212,11 @@ export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKin
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
 export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });
 export const modelsSchema = z.object({ models: z.array(modelOptionSchema) });
-export const codexStatusSchema = z.object({ found: z.boolean(), signedIn: z.string().nullable() });
+/** `signedIn` is the ChatGPT account's email and plan. While `signingIn`, the owner is finishing on OpenAI's page. */
+export const codexStatusSchema = z.object({
+  found: z.boolean(), signedIn: z.string().nullable(), signingIn: z.boolean(), problem: z.string().nullable(),
+});
+export const codexSignInSchema = z.object({ url: z.url() });
 export const hostNonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const hostIdentitySchema = z.object({ proof: hostNonceSchema });
 

@@ -85,6 +85,9 @@ class Connection {
     return connection;
   }
 
+  /** Signed in before the owner changed accounts, so it is not used again. */
+  retired = false;
+
   get dead(): boolean {
     return this.process.error() !== undefined;
   }
@@ -193,7 +196,7 @@ export function codexModels(engine: CodexEngine) {
     } finally {
       request.signal.removeEventListener("abort", abort);
       if (!connection) controller.abort();
-      else if (!usable || closed) drop(connection);
+      else if (!usable || closed || connection.retired) drop(connection);
       else {
         const kept = connection;
         kept.idle = setTimeout(() => drop(kept), IDLE_MS);
@@ -285,6 +288,11 @@ export function codexModels(engine: CodexEngine) {
     provider(options: { model: string; effort: string }): Provider {
       const reasoning = new Map<string, ReasoningItem[]>();
       return { id: `codex:${options.model}`, turn: (request) => turn(options, reasoning, request) };
+    },
+    /** After a new sign-in: the next call starts a process that uses it. Calls under way finish first. */
+    renew(): void {
+      for (const connection of open) connection.retired = true;
+      while (free.length) drop(free[0]!);
     },
     close(): void {
       closed = true;

@@ -148,6 +148,19 @@ it("keeps one process for the next call, starts another for a call at the same t
   await expect(provider.turn(request())).rejects.toThrow("closing");
 });
 
+it("starts a new process for the next call once the owner signs in again", async () => {
+  const fake = fakeCodex(say);
+  const codex = codexModels(fake.engine);
+  const provider = codex.provider({ model: "gpt", effort: "low" });
+  await provider.turn(request());
+  codex.renew();
+  expect(fake.processes[0]!.signal.aborted).toBe(true);
+  await provider.turn(request({ onText: () => codex.renew() })); // under way: finishes, then is not used again
+  await provider.turn(request());
+  expect(fake.processes).toHaveLength(3);
+  codex.close();
+});
+
 it("ends Codex when the owner stops the run", async () => {
   const fake = fakeCodex((emit) => emit("item/agentMessage/delta", { itemId: "m", delta: "Hel" }));
   const codex = codexModels(fake.engine);

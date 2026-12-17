@@ -1,14 +1,10 @@
 // A local Codex fixture: its model list, and an app server that answers as the newest user text asks.
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
 const args = process.argv.slice(2);
 const log = process.env.FAKE_CODEX_LOG;
-if (args[0] === "login" && args[1] === "status") {
-  console.log("Logged in using ChatGPT");
-  process.exit(0);
-}
 if (args[0] === "debug" && args[1] === "models") {
   console.log(JSON.stringify({ models: [{ slug: "gpt-a", tool_mode: "code_mode_only", multi_agent_version: "v2" }] }));
   process.exit(0);
@@ -26,6 +22,17 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ userAgent: "fake-codex" });
   } else if (method === "config/read") {
     reply({ config: {} });
+  } else if (method === "account/read") {
+    // Signed in unless the test left a sign-in to finish; its file names the account.
+    const account = existsSync(`${log}.account`) ? JSON.parse(readFileSync(`${log}.account`, "utf8")) : { type: "chatgpt", email: "ana@example.com", planType: "plus" };
+    reply({ account, requiresOpenaiAuth: true });
+  } else if (method === "account/login/start") {
+    reply({ type: params.type, loginId: "login-1", authUrl: "https://auth.openai.com/oauth/authorize?state=x" });
+    emit({ method: "account/login/completed", params: { loginId: "an-older-login", success: true, error: null } });
+    while (!existsSync(`${log}.sign-in`)) await delay(20);
+    const error = readFileSync(`${log}.sign-in`, "utf8") || null;
+    if (!error) rmSync(`${log}.account`, { force: true });
+    emit({ method: "account/login/completed", params: { loginId: "login-1", success: !error, error } });
   } else if (method === "model/list") {
     reply({ nextCursor: null, data: [
       { id: "gpt-a", model: "gpt-a", displayName: "GPT-A", hidden: false, isDefault: true },

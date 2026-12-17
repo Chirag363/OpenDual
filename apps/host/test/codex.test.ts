@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import {
-  approvalSchema, approvalsSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
+  approvalSchema, approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
   streamEventSchema, type Run,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
     await host.close();
     await rm(dataDir, { recursive: true, force: true });
     await rm(log, { force: true });
-    await rm(`${log}.release`, { force: true });
+    for (const end of ["release", "account", "sign-in"]) await rm(`${log}.${end}`, { force: true });
   });
   const auth = { Authorization: `Bearer ${readToken(dataDir)}` };
   async function json<T>(path: string, schema: ZodType<T>, method = "GET", body?: object): Promise<T> {
@@ -173,10 +173,43 @@ it("lists the models the owner's Codex plan offers, for the picker in Settings",
   ] });
 });
 
-it("says whether Codex is installed and signed in, without exposing anything else", async () => {
+const connected = { found: true, signedIn: "ana@example.com · Plus plan", signingIn: false, problem: null };
+const ENGINE = "/v1/engines/codex";
+
+it("names the connected ChatGPT account, and does not take an API key in Codex for a plan", async () => {
   const app = await codexHost();
-  expect(await app.json("/v1/engines/codex", codexStatusSchema)).toEqual({ found: true, signedIn: "Logged in using ChatGPT" });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(connected);
+  writeFileSync(`${app.log}.account`, JSON.stringify({ type: "apiKey" }));
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual({ ...connected, signedIn: null });
 });
+
+it("connects ChatGPT through OpenAI's page, can be cancelled, and says why it failed", async () => {
+  const app = await codexHost();
+  writeFileSync(`${app.log}.account`, "null");
+  const waiting = { ...connected, signedIn: null, signingIn: true };
+  const start = () => app.json(`${ENGINE}/sign-in`, codexSignInSchema, "POST");
+  const settled = () => vi.waitFor(async () => {
+    const status = await app.json(ENGINE, codexStatusSchema);
+    expect(status.signingIn).toBe(false);
+    return status;
+  }, 10_000);
+
+  expect(await start()).toEqual({ url: "https://auth.openai.com/oauth/authorize?state=x" });
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(waiting);
+  // Opening the page again replaces the first try, which must not end the second.
+  await start();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(await app.json(ENGINE, codexStatusSchema)).toEqual(waiting);
+  expect(await app.json(`${ENGINE}/sign-in`, codexStatusSchema, "DELETE")).toEqual({ ...waiting, signingIn: false });
+
+  writeFileSync(`${app.log}.sign-in`, "access denied");
+  await start();
+  expect(await settled()).toEqual({ ...waiting, signingIn: false, problem: "ChatGPT was not connected: access denied" });
+
+  writeFileSync(`${app.log}.sign-in`, "");
+  await start();
+  expect(await settled()).toEqual(connected);
+}, 20_000);
 
 it("explains a missing Codex instead of failing silently", async () => {
   vi.stubEnv("OPENDUAL_CODEX_PATH", join(tmpdir(), "no-such-codex.exe"));
