@@ -39,11 +39,12 @@ it("opens on the kind of model already saved, with a custom server's address", (
 });
 
 it("shows each step of connecting ChatGPT", () => {
-  const show = (status: Partial<CodexStatus> | undefined, problem = "") => renderToStaticMarkup(<ChatGptConnection api={api} chatGpt={{
-    status: status && { found: true, signedIn: null, signingIn: false, problem: null, ...status }, problem, recheck() {}, connect() {}, cancel() {},
+  const show = (status: Partial<CodexStatus> | undefined, problem = "", busy = false) => renderToStaticMarkup(<ChatGptConnection api={api} chatGpt={{
+    status: status && { found: true, signedIn: null, signingIn: false, problem: null, ...status }, busy, problem, recheck() {}, connect() {}, cancel() {},
   }} />);
   expect(show({ found: false })).toContain("Get Codex");
   expect(show({}, "It failed.")).toMatch(/Connect ChatGPT.*It failed\./);
+  expect(show({}, "", true)).toMatch(/disabled=""[^>]*>Opening…/);
   expect(show({ signingIn: true })).toContain("Finish in your browser");
   expect(show({ signedIn: "ana@example.com · Plus plan" })).toMatch(/Connected: ana@example.com · Plus plan.*Use another account/);
 });

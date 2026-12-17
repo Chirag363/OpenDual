@@ -12,6 +12,8 @@ export function useChatGpt(api: DesktopApi, on = true) {
   const [status, setStatus] = useState<CodexStatus>();
   const [problem, setProblem] = useState("");
   const [checks, setChecks] = useState(0);
+  /** While Codex opens the page, so a second click cannot replace the first sign-in. */
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!on) return;
     let current = true;
@@ -35,10 +37,11 @@ export function useChatGpt(api: DesktopApi, on = true) {
 
   const act = (action: () => Promise<CodexStatus>) => {
     setProblem("");
-    void action().then(setStatus, (error: unknown) => setProblem(errorText(error, "Could not open the ChatGPT sign-in.")));
+    setBusy(true);
+    void action().then(setStatus, (error: unknown) => setProblem(errorText(error, "Could not open the ChatGPT sign-in."))).finally(() => setBusy(false));
   };
   return {
-    status, problem: problem || status?.problem || "",
+    status, busy, problem: problem || status?.problem || "",
     recheck: () => { setProblem(""); setChecks((count) => count + 1); },
     connect: () => act(() => api.connectChatGpt()),
     cancel: () => act(() => api.cancelChatGpt()),
@@ -47,7 +50,7 @@ export function useChatGpt(api: DesktopApi, on = true) {
 
 /** What to do next to use a ChatGPT plan, or which account is connected. */
 export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: ReturnType<typeof useChatGpt> }) {
-  const { status, problem, recheck, connect, cancel } = chatGpt;
+  const { status, busy, problem, recheck, connect, cancel } = chatGpt;
   return <div className="chatgpt" role="status">
     {!status ? <p>Checking ChatGPT…</p>
       : !status.found ? <>
@@ -56,14 +59,14 @@ export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: 
         <button type="button" className="quiet-button" onClick={recheck}>Check again</button>
       </> : status.signingIn ? <>
         <p>Finish in your browser: choose your ChatGPT account and allow access. This updates by itself.</p>
-        <button type="button" className="button button-line" onClick={connect}>Open the page again</button>
-        <button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
+        <button type="button" className="button button-line" disabled={busy} onClick={connect}>Open the page again</button>
+        <button type="button" className="quiet-button" disabled={busy} onClick={cancel}>Cancel</button>
       </> : status.signedIn ? <>
         <p><span className="dot dot-green" /> Connected: {status.signedIn}</p>
-        <button type="button" className="quiet-button" onClick={connect}>Use another account</button>
+        <button type="button" className="quiet-button" disabled={busy} onClick={connect}>{busy ? "Opening…" : "Use another account"}</button>
       </> : <>
         <p>Use the ChatGPT plan you already pay for. You sign in on OpenAI's own page, so OpenDual never sees your password.</p>
-        <button type="button" className="button button-line" onClick={connect}>Connect ChatGPT</button>
+        <button type="button" className="button button-line" disabled={busy} onClick={connect}>{busy ? "Opening…" : "Connect ChatGPT"}</button>
       </>}
     {problem && !status?.signingIn && <p className="inline-error">{problem}</p>}
     {status?.found && <p className="settings-note">Codex on this computer uses the same sign-in.</p>}
