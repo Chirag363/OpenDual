@@ -1,5 +1,5 @@
 // Codex as the model, against a fake `codex` program: what it is given, what streams back, and what it never gets.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import {
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ZodType } from "zod";
+import { codexEngine } from "../src/codex.ts";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 
@@ -183,4 +184,15 @@ it("explains a missing Codex instead of failing silently", async () => {
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Missing" });
   const run = await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "owner.message", conversationId: conversation.id, text: "Hi" }));
   expect(await app.finished(run.id)).toMatchObject({ outcome: "provider_error", error: expect.stringContaining("Codex was not found") });
+});
+
+it("removes the model list it wrote for a Codex process when that process ends", async () => {
+  const engine = codexEngine(async () => ({ file: process.execPath, args: [fake] }), process.env);
+  const controller = new AbortController();
+  await engine.start(controller.signal);
+  expect(readdirSync(engine.scratch)).toHaveLength(1);
+  controller.abort();
+  await vi.waitFor(() => expect(readdirSync(engine.scratch)).toEqual([]));
+  engine.close();
+  expect(existsSync(engine.scratch)).toBe(false);
 });

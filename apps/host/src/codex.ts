@@ -2,7 +2,7 @@
 // The model calls themselves (Codex's app-server protocol) are the Codex provider in @opendual/core.
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rm, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -149,6 +149,8 @@ export function codexEngine(find: () => Promise<CodexCommand | undefined>, env: 
       if (!command) throw new ProviderError("Codex was not found. Install the Codex app, sign in with ChatGPT, then try again.", false);
       const file = join(scratch, `${randomUUID()}.json`);
       writeFileSync(file, await bareModels(command, env, signal));
+      // A megabyte for each process, so it goes when the process does. `close` removes what could not go yet.
+      signal.addEventListener("abort", () => rm(file, { force: true }, () => {}), { once: true });
       return startCodex(command, ["-c", `model_catalog_json=${JSON.stringify(file)}`], env, signal);
     },
   };
