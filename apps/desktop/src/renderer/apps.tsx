@@ -3,13 +3,14 @@ import {
   Blocks, CalendarDays, FileText, GitPullRequest, HardDrive, ListChecks, Mail, MessageSquare, NotebookPen, Search, Sheet, SquareKanban, Users,
   type LucideIcon,
 } from "lucide-react";
+import { Logo } from "./logo.tsx";
 import type { AppConnection, AppsState, AppToolClass, AppToolSetting, DesktopApi } from "../shared/bridge.ts";
 
 const message = (error: unknown, fallback: string) => error instanceof Error
   ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")
   : fallback;
 // ponytail: connections come back as slugs only, so "googlecalendar" reads as "Google Calendar" by rule, not by lookup.
-export const appName = (slug: string) => slug.replace(/^google(?=[a-z])/, "google ").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+export const appName = (slug: string) => slug === "clickup" ? "ClickUp" : slug.replace(/^google(?=[a-z])/, "google ").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const pending = (status: string) => status === "INITIATED" || status === "INITIALIZING";
 
 interface App { slug: string; name: string; about: string; icon: LucideIcon }
@@ -156,6 +157,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
           {results && (results.length ? <ul className="app-grid">{results.filter((app) => !popular.some((item) => item.slug === app.slug)).map(card)}</ul>
             : <p className="key-state">No apps match that search.</p>)}
         </>}
+        <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
         {!state && !problem && <p className="key-state">Loading apps…</p>}
 
         {state && hasKey && <details className="apps-advanced">
@@ -182,9 +184,8 @@ function AppCard({ api, app, connections, busy, waiting, connect, remove }: {
 }) {
   const active = connections.some((item) => item.status === "ACTIVE");
   const [showTools, setShowTools] = useState(false);
-  const Icon = app.icon;
   return <li className={`app-card ${active ? "app-card-on" : ""} ${showTools ? "app-card-open" : ""}`}>
-    <span className="app-icon"><Icon aria-hidden="true" /></span>
+    <Logo id={app.slug} name={app.name} icon={app.icon} />
     <span className="app-text">
       <strong>{app.name}</strong>
       <small>{active ? <><span className="dot dot-green" aria-hidden="true" />Connected</> : waiting || connections.length ? "Waiting for sign-in" : app.about}</small>

@@ -8,6 +8,7 @@ import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
+import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { builtInTools } from "../shared/tool-list.ts";
@@ -117,6 +118,7 @@ const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function SettingsDialog({ api, dismiss, initial = "model" }: { api: DesktopApi; dismiss: () => void; initial?: SettingsTab }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fastModels = useId();
+  const keyField = useId();
   const [settings, setSettings] = useState<Settings>();
   /** The settings as the host last returned them, before any unsaved edit. */
   const [saved, setSaved] = useState<Settings>();
@@ -285,6 +287,29 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   }
 
   const tools = [...new Set([...Object.keys(builtInTools), ...Object.keys(settings?.policy.tools ?? {})])];
+  const local = settings && groupOf(presetOf(settings)) === "local";
+  /** The chosen provider's key, next to the provider. A local server needs none. */
+  const keyBox = credential && provider !== "codex" && !local && <div className="key-box">
+    <label htmlFor={keyField}>API key for {settings ? presetOf(settings).name : "Anthropic (Claude)"}</label>
+    <div className="key-row">
+      <input id={keyField} type="password" autoComplete="off" value={key}
+        placeholder={credential.source === "stored" ? "Saved. Paste a new one to replace it" : credential.source === "environment" ? "Using a key from the environment" : "Paste your key"}
+        maxLength={4096} disabled={!credential.available || busy || unaddressed} onChange={(event) => setKey(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault(); // saves the key, not the settings around it
+          if (key.trim()) void submitKey(key);
+        }} />
+      <button type="button" className="button button-line" disabled={!key.trim() || !credential.available || busy} onClick={() => void submitKey(key)}>Save key</button>
+    </div>
+    <p className="settings-note">{credential.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}. ` : ""}
+      {settings && presetOf(settings).keys && credential.source === "missing" && <>Create one at <button type="button" className="link-button"
+        onClick={() => void api.openLink(presetOf(settings).keys!).catch(() => {})}>{new URL(presetOf(settings).keys!).hostname}</button>. </>}
+      Saving or removing a key restarts the local host and stops active runs.</p>
+    {credential.source === "stored" && <button type="button" className="quiet-button" disabled={busy} onClick={() => void submitKey(null)}>Remove saved key</button>}
+    {!credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
+  </div>;
+
   return (
     <dialog ref={dialog} className="settings" aria-labelledby="settings-title" onCancel={dismiss}>
       <header className="settings-heading"><h2 id="settings-title">Settings</h2><button type="button" className="icon-button" aria-label="Close settings" onClick={dismiss}><X aria-hidden="true" /></button></header>
@@ -349,22 +374,17 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
+              <ProviderPicker value={custom ? "custom" : presetOf(settings).id} pick={(id) => {
+                const preset = presets.find((item) => item.id === id)!;
+                const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
+                setCustom(preset.id === "custom");
+                setKey(""); // a key typed for one server is never saved for another
+                // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
+                const model = preset.provider === "codex" ? "default" : "";
+                if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
+                else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
+              }} />
               <div className="settings-grid">
-                <label>Provider<select value={custom ? "custom" : presetOf(settings).id} onChange={(event) => {
-                  const preset = presets.find((item) => item.id === event.target.value)!;
-                  const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
-                  setCustom(preset.id === "custom");
-                  setKey(""); // a key typed for one server is never saved for another
-                  // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
-                  const model = preset.provider === "codex" ? "default" : "";
-                  if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
-                  else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
-                }}>
-                  {providerGroups.map(({ id, label }) => <optgroup key={id} label={label}>
-                    {presets.filter((preset) => groupOf(preset) === id).map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
-                    {id === "subscription" && <option disabled>Claude subscription (not allowed by Anthropic)</option>}
-                  </optgroup>)}
-                </select></label>
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
                     onChange={(event) => {
@@ -374,6 +394,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                     }} />
                 </label>}
               </div>
+              {keyBox}
+              {settings.provider === "codex" && <>
+                <ChatGptConnection api={api} chatGpt={chatGpt} />
+                <p className="settings-note">Your plan is used only for the AI model. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
+              </>}
               <div className="settings-grid">
                 {(() => {
                   const codexDefault = settings.provider === "codex";
@@ -416,10 +441,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               </div>
               {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
               {models.error && <p className="settings-note">Could not load the model list: {models.error}</p>}
-              {settings.provider === "codex" && <>
-                <ChatGptConnection api={api} chatGpt={chatGpt} />
-                <p className="settings-note">Your plan is used only for the AI model. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
-              </>}
+              {settings.provider !== "codex" && <div className="test-row">
+                <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
+                {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
+              </div>}
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Memory search</legend>
@@ -467,27 +492,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset></>}
           </form>
         ) : !feedback && <p className="key-state">Loading settings…</p>)}
-        {tab === "model" && credential && provider !== "codex" && (
-          <fieldset disabled={busy}>
-            <legend>API key</legend>
-            <p className="settings-note">For {settings ? presetOf(settings).name : "Anthropic (Claude)"}</p>
-            <p className="key-state">{credential?.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}` :
-              credential?.source === "environment" ? "Using a key from the environment" :
-              provider === "openai-compatible" ? "No key saved. Local servers such as Ollama need none." : "No key saved"}</p>
-            <p className="settings-note">Changing the key restarts the local host and stops active runs.</p>
-            <div className="key-row">
-              <input type="password" aria-label="New API key" autoComplete="off" placeholder="Enter API key" value={key}
-                maxLength={4096} disabled={!credential?.available} onChange={(event) => setKey(event.target.value)} />
-              <button type="button" className="button button-line" disabled={!key.trim() || !credential?.available} onClick={() => void submitKey(key)}>Save key</button>
-            </div>
-            {credential?.source === "stored" && <button type="button" className="quiet-button" onClick={() => void submitKey(null)}>Remove saved key</button>}
-            {credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
-          </fieldset>
-        )}
-        {tab === "model" && settings && settings.provider !== "codex" && <div className="test-row">
-          <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
-          {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
-        </div>}
+        {/* Without settings there is no form, but a key can still be fixed. */}
+        {tab === "model" && !settings && keyBox}
       </div>
       </div>
       {saves && <footer className="settings-footer">
@@ -498,6 +504,3 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   );
 }
 
-const providerGroups = [
-  { id: "subscription", label: "Subscriptions" }, { id: "key", label: "API keys" }, { id: "local", label: "On this computer" },
-] as const;

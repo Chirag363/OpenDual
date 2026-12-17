@@ -4,6 +4,7 @@ import { DEFAULT_COUNTERPART_ID, type Abilities, type AppGrant, type Counterpart
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { appName } from "./apps.tsx";
+import { logoOf } from "./logo.tsx";
 
 /** Everything the owner can let a counterpart use. */
 export interface Grants {
@@ -171,7 +172,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       ? <button type="button" className="link-button" onClick={openApps}>Connect an app</button> : "Connect apps later in Settings, Apps."}</p>}
     {rows.map((row) => {
       const also = sharing(row.account);
-      return <Ability key={row.key} icon={Blocks} on={row.connected && row.access !== "none"} name={row.label ? `${row.name} · ${row.label}` : row.name}
+      return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} on={row.connected && row.access !== "none"} name={row.label ? `${row.name} · ${row.label}` : row.name}
         detail={join(
           waiting === row.app && !row.connected ? "Finish signing in in your browser" : !row.account ? "Not connected"
             : !row.connected ? (apps?.error ? "Could not check the connection" : "No longer connected") : row.access === "write" ? "Reads; sending and changing ask you" : row.access === "read" ? "Reads, cannot send or change" : `Connected, ${name} can't use it`,
@@ -211,9 +212,9 @@ function Switch({ label, on, disabled, change }: { label: string; on: boolean; d
   return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} disabled={disabled} onChange={(event) => change(event.target.checked)} />;
 }
 
-export function Ability({ icon: Icon, on, name, detail, title, children }: { icon: LucideIcon; on: boolean; name: string; detail: string; title?: string; children: ReactNode }) {
+export function Ability({ icon: Icon, logo, on, name, detail, title, children }: { icon: LucideIcon; logo?: string; on: boolean; name: string; detail: string; title?: string; children: ReactNode }) {
   return <div className="grant">
-    <Icon aria-hidden="true" data-on={on ? "" : undefined} />
+    {logo ? <span className="app-icon app-logo grant-logo"><img src={logo} alt="" /></span> : <Icon aria-hidden="true" data-on={on ? "" : undefined} />}
     <span><strong>{name}</strong><span title={title ?? detail}>{detail}</span></span>
     <em>{children}</em>
   </div>;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
+import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
@@ -253,10 +254,8 @@ function Model({ name, api, settings, saving, back, later, save }: {
         </label>)}
       </div>
       {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} />}
+      {kind !== "subscription" && <ProviderPicker value={preset.id} pick={pick} only={kind} />}
       {kind !== "subscription" && <div className="settings-grid">
-        <label>{kind === "local" ? "App" : "Provider"}<select value={preset.id} onChange={(event) => pick(event.target.value)}>
-          {presets.filter((item) => groupOf(item) === kind).map((item) => <option key={item.id} value={item.id}>{item.name.replace(" (on this computer)", "")}</option>)}
-        </select></label>
         {custom && <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
           value={choice.baseUrl ?? ""} onChange={(event) => { setKey(""); change({ baseUrl: event.target.value || undefined }); }} /></label>}
         {kind === "key" && <label>API key{custom ? " (if it needs one)" : ""}<input type="password" autoComplete="off" maxLength={4096} disabled={!credential?.available}
