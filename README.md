@@ -37,7 +37,7 @@
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
 | 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web pages by address, a shell that asks before every command, and any MCP server you add in Settings. |
 | 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can chat with any of your counterparts, see who is waiting for you, and approve actions from the phone. |
-| 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT plan through Codex**. |
+| 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT subscription**. |
 | 🧪 **Evals** | Scripted scenarios cover every guard and policy outcome. A real run can be turned into a redacted regression test. |
 
 ## Quick start
@@ -90,7 +90,7 @@ Pick a provider in **Settings**. The model list shows the models that provider o
 | Kind | Providers |
 |---|---|
 | **Anthropic** | Claude, with an API key |
-| **Your ChatGPT plan** | The models in your plan, through your own Codex signed in with ChatGPT, with no API key |
+| **ChatGPT subscription** | The models in your plan: choose **Connect ChatGPT** and sign in on OpenAI's page, with no API key |
 | **API-key services** | OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, xAI (Grok), Together AI, Fireworks, Cerebras |
 | **On your computer** | Ollama and LM Studio, with no key |
 | **Anything else** | Any server that speaks OpenAI chat completions |
@@ -112,15 +112,15 @@ Settings saved in the app take precedence. `OPENAI_API_KEY` from the environment
 </details>
 
 <details>
-<summary><b>Codex: use your ChatGPT plan</b></summary>
+<summary><b>Use your ChatGPT subscription</b></summary>
 
-Choose **Codex** and OpenDual uses the models in your ChatGPT plan, through your own installed Codex: the Codex app, or the `codex` CLI on your PATH. You can override the program with `OPENDUAL_CODEX_PATH`.
+Choose **ChatGPT subscription**, then **Connect ChatGPT**. Your browser opens OpenAI's sign-in page; pick your account and OpenDual shows it as connected. This goes through OpenAI's Codex, which needs to be installed: the Codex app, or the `codex` CLI on your PATH. You can override the program with `OPENDUAL_CODEX_PATH`.
 
-- **Sign-in:** Codex uses its own ChatGPT sign-in, so sign in with Codex first. OpenDual never sees that sign-in, and it keeps API keys out of Codex's environment.
+- **Sign-in:** Codex keeps the sign-in, and Codex on the same computer uses it too. OpenDual never sees your password or the sign-in itself, and it keeps API keys out of Codex's environment.
 - **Only the model:** tools, apps, MCP servers, memory and approvals are OpenDual's, the same as with any other model. Codex's own tools, file access and servers are switched off.
 - **Apps:** apps you connected in ChatGPT are not used. Connect them in **Settings → Apps** or **Settings → MCP servers**, so OpenDual's approvals cover them.
 
-Claude Pro and Max subscriptions are not supported: Anthropic does not allow other apps to sign in with Claude.ai accounts.
+Claude subscriptions are not supported: Anthropic does not allow other apps to offer Claude account sign-in without its approval. Claude works with an API key.
 </details>
 
 ## How it fits together
