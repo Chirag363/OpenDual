@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
-import { realpathSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { abilitiesOf, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -204,7 +204,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const providers = new Map<string, Provider>();
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
-  const codexCommand = async () => (codexFound ??= await findCodex());
+  const codexCommand = async () => {
+    // An update of the Codex app moves the program, so a path that is gone is looked for again.
+    if (codexFound && !existsSync(codexFound.file)) codexFound = undefined;
+    return codexFound ??= await findCodex();
+  };
   const engine = codexEngine(codexCommand, options.codex?.env ?? process.env);
   const codex = codexModels(engine);
   const closeCodex = () => {

@@ -43,9 +43,9 @@ function codexEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 /** A short command's output, without blocking the host. */
-function output(file: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, maxBuffer = 64 * 1024): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+function output(file: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, maxBuffer = 64 * 1024, signal?: AbortSignal): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(file, args, { encoding: "utf8", timeout, windowsHide: true, env: codexEnvironment(env), maxBuffer }, (error, stdout, stderr) => {
+    execFile(file, args, { encoding: "utf8", timeout, windowsHide: true, env: codexEnvironment(env), maxBuffer, signal }, (error, stdout, stderr) => {
       resolve({ ok: !error, stdout: stdout ?? "", stderr: stderr ?? "" });
     });
   });
@@ -119,8 +119,10 @@ export async function listCodexModels(command: CodexCommand, env: NodeJS.Process
  * Codex's own model list without its script runner, helper agents and file editor, which its models bring along
  * whatever the settings say. Without them a model calls OpenDual's tools directly. Reads Codex's local list only.
  */
-async function bareModels(command: CodexCommand, env: NodeJS.ProcessEnv): Promise<string> {
-  const listed = await output(command.file, [...command.args, "debug", "models"], env, 15_000, 16 * 1024 * 1024);
+async function bareModels(command: CodexCommand, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string> {
+  const listed = await output(command.file, [...command.args, "debug", "models"], env, 15_000, 16 * 1024 * 1024, signal);
+  signal.throwIfAborted();
+  if (!listed.ok) throw new Error("Codex did not list its models. Try again, and update Codex if this keeps happening.");
   try {
     const { models } = JSON.parse(listed.stdout) as { models: object[] };
     return JSON.stringify({ models: models.map((model) => ({
@@ -146,8 +148,7 @@ export function codexEngine(find: () => Promise<CodexCommand | undefined>, env: 
       const command = await find();
       if (!command) throw new ProviderError("Codex was not found. Install the Codex app, sign in with ChatGPT, then try again.", false);
       const file = join(scratch, `${randomUUID()}.json`);
-      writeFileSync(file, await bareModels(command, env));
-      signal.throwIfAborted();
+      writeFileSync(file, await bareModels(command, env, signal));
       return startCodex(command, ["-c", `model_catalog_json=${JSON.stringify(file)}`], env, signal);
     },
   };
