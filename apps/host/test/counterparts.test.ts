@@ -4,11 +4,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema, type Conversation, type Settings } from "@opendual/protocol";
+import { nativeSettings } from "../src/counterpart-run.ts";
 import { counterpartTemplates } from "../src/counterpart-templates.ts";
 import { counterpartMigration } from "../src/counterpart-migration.ts";
 import { migrations } from "../src/migrations.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
+
+test("a chat on another provider leaves the default provider's fast model behind", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    const profile = store.getCounterpart(DEFAULT_COUNTERPART_ID)!;
+    const settings = { provider: "anthropic", model: "big", fastModel: "small" } as Settings;
+    const chat = (provider: "anthropic" | "codex") =>
+      ({ id: "c", title: "", createdAt: 1, model: { kind: "configured", provider, modelId: "own" } }) as Conversation;
+    expect(nativeSettings(profile, settings, chat("anthropic")).fastModel).toBe("small");
+    expect(nativeSettings(profile, settings, chat("codex"))).toMatchObject({ provider: "codex", model: "own", fastModel: undefined });
+  } finally {
+    store.close();
+  }
+});
 
 test("a fresh host has one default profile and accepts legacy conversation input", () => {
   const store = new SqliteStore(":memory:");

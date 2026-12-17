@@ -16,6 +16,7 @@ export function nativeSettings(profile: CounterpartProfile, settings: Settings, 
     ...settings, provider,
     baseUrl: provider === settings.provider ? settings.baseUrl : undefined,
     model: model.kind === "configured" ? model.modelId : settings.model,
+    fastModel: provider === settings.provider ? settings.fastModel : undefined,
   };
 }
 
