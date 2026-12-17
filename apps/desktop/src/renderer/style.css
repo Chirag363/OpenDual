@@ -666,6 +666,37 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .inbox-row > span > span { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row em { font-style: normal; font-size: 11px; color: var(--text-2); white-space: nowrap; flex: none; }
 
+/* Navigation: quiet surfaces with clear selection and consistent icon anchors. */
+.sidebar { padding-inline: 12px; }
+.sidebar .brand { min-height: 64px; padding-inline: 9px; font-size: 16px; letter-spacing: -.02em; }
+.sidebar .inbox-link { min-height: 46px; gap: 11px; margin: 4px 0 0; padding: 5px 10px; border-radius: 11px; background: color-mix(in srgb, var(--surface) 52%, transparent); }
+.sidebar .inbox-link:hover, .sidebar .inbox-link[aria-pressed="true"] { background: var(--raised); border-color: var(--line-strong); }
+.sidebar .inbox-link-on { background: var(--warn-surface); border-color: var(--warn-line); }
+.sidebar-nav-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--raised); }
+.sidebar-nav-icon svg { width: 16px; height: 16px; stroke-width: 1.6; }
+.sidebar .needs-count { font: 500 11px var(--font-sans); white-space: nowrap; }
+.sidebar .sidebar-label { margin: 25px 9px 8px; font-size: 11px; font-weight: 600; letter-spacing: .035em; color: var(--text-3); }
+.sidebar .sidebar-label-row { margin-top: 21px; }
+.sidebar-label-row .small-icon { width: 28px; height: 28px; border: 1px solid var(--line); background: var(--surface); }
+.sidebar-label-row .small-icon:hover { border-color: var(--line-strong); }
+.counterpart-list { gap: 4px; }
+.counterpart-link { min-height: 58px; padding: 8px; }
+.counterpart-link[aria-current] { box-shadow: inset 2px 0 var(--live); }
+.counterpart-name strong { overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.counterpart-status { margin-top: 2px; font-size: 11px; }
+.sidebar .new-chat { min-height: 40px; margin: 3px 0 7px; padding-inline: 12px; border-radius: 9px; gap: 10px; font-size: 13px; }
+.sidebar .new-chat svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.sidebar .new-chat:hover { border-color: var(--live); }
+.sidebar .conversation-link { justify-content: flex-start; min-height: 38px; gap: 9px; padding-inline: 11px; }
+.sidebar .conversation-link > span { flex: 1; min-width: 0; }
+.sidebar .conversation-icon { width: 15px; height: 15px; flex: none; color: var(--text-3); stroke-width: 1.6; }
+.sidebar .conversation-link[aria-current] { box-shadow: inset 2px 0 var(--live); }
+.sidebar .conversation-link[aria-current] .conversation-icon { color: var(--live); }
+.sidebar .conversation-link time { font: 11px var(--font-sans); }
+.sidebar-footer { gap: 8px; }
+.sidebar .settings-button { min-height: 40px; padding-inline: 11px; font-size: 13px; }
+.sidebar .settings-button svg { width: 17px; height: 17px; stroke-width: 1.6; }
+.sidebar .host-status { padding: 12px 11px 2px; }
 /* Chat activity menu and the composer's access link. */
 .menu-wrap { position: relative; }
 .menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-float); }
