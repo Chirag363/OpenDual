@@ -1,4 +1,4 @@
-import { Archive, CalendarClock, Inbox, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
+import { Archive, CalendarClock, Inbox, Pencil, Plus, Settings as SettingsIcon } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
@@ -78,9 +78,8 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
         </button>)}
       </details>}
 
-      <div className="sidebar-label sidebar-label-row">Chats with {current?.name ?? "OpenDual"}
-        <button type="button" className="icon-button small-icon" aria-label="New conversation" title="New conversation" onClick={newChat}><SquarePen aria-hidden="true" /></button>
-      </div>
+      <div className="sidebar-label">Chats with {current?.name ?? "OpenDual"}</div>
+      <button type="button" className="new-chat" onClick={newChat}><Plus aria-hidden="true" />New chat</button>
       <nav className="conversation-list" aria-label="Conversation history">
         {conversations.map((conversation) => (
           <button type="button" key={conversation.id} className="conversation-link" aria-current={selected === conversation.id ? "page" : undefined} onClick={() => openChat(who, conversation.id)}>
