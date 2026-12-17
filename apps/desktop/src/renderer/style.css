@@ -234,6 +234,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--live); width: 
 .composer textarea { display: block; width: 100%; padding: 6px 8px; min-height: 44px; max-height: min(184px, 30vh); field-sizing: content; resize: none; overflow: auto; background: transparent; outline: 0; font-size: 15px; line-height: 1.5; color: var(--text); }
 .composer textarea:focus-visible { outline: 0; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 8px; }
+.composer-tools { display: flex; align-items: center; min-width: 0; gap: 2px; }
+.multimodal-placeholder { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 32px; color: var(--text-3); opacity: .5; flex: none; }
+.multimodal-placeholder svg { width: 17px; height: 17px; }
+.composer-model { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 260px; padding: 5px 8px; border-radius: 8px; color: var(--text-2); font-size: 12px; }
+.composer-model:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.composer-model span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-model svg { width: 14px; height: 14px; flex: none; }
 .compose-hint { color: var(--text-3); font-size: 12px; }
 kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--field); font: 11px/16px var(--font-mono); text-align: center; color: var(--text-2); }
 .compose-actions { display: flex; justify-content: flex-end; gap: 8px; }
