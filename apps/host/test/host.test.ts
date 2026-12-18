@@ -126,7 +126,7 @@ it("creates profiles once, checks revisions and restores archived chat history a
   expect((await reopened.raw("/v1/conversations", "POST", { counterpartId: input.id })).status).toBe(201);
 }, 20_000);
 
-it("recalls approved facts across scoped chats and shares only through owner operations", async () => {
+it("recalls automatically saved facts across scoped chats and shares only through owner operations", async () => {
   const provider = scriptedProvider([
     call({ name: "remember", input: { fact: "Use cobalt" } }), say("Saved"),
     call({ name: "recall", input: { query: "cobalt" } }), say("Found"),
@@ -140,11 +140,8 @@ it("recalls approved facts across scoped chats and shares only through owner ope
   const first = await chat();
   const stream = app.stream(first.id);
   const run = await app.send(first.id, "Remember this color");
-  const pending = await stream.until((event) => event.data.type === "approval.updated");
-  if (pending.data.type !== "approval.updated") throw new Error("Expected memory approval");
-  await app.json("/v1/presence/events", approvalSchema, "POST",
-    asOwner({ type: "approval.answer", approvalId: pending.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
+  expect(stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   const second = await chat();
   const query = await app.send(second.id, "Which color?");
   await app.stream(second.id).until(finished(query.id));
@@ -410,7 +407,7 @@ it("grants the configured workspace when a counterpart is created, and refuses a
   expect(await app.json("/v1/counterparts", counterpartProfileSchema, "POST", create(id, root))).toEqual(profile);
 });
 
-it("puts a counterpart's personality in its prompt and reports it waiting until the owner answers", async () => {
+it("puts a counterpart's personality in its prompt and runs its enabled tool automatically", async () => {
   const provider = scriptedProvider([call({ name: "remember", input: { fact: "Prefers small diffs" } }), say("Saved")]);
   const app = await fixture({ provider });
   const id = randomUUID();
@@ -422,13 +419,10 @@ it("puts a counterpart's personality in its prompt and reports it waiting until 
   const chat = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Review", counterpartId: id });
   const stream = app.stream(chat.id);
   const run = await app.send(chat.id, "Remember this");
-  const asked = await stream.until((item) => item.runId === run.id && item.data.type === "approval.updated");
+  await stream.until(finished(run.id));
   expect(provider.requests[0]?.system).toContain("Be direct. Lead with the problem.");
   expect(provider.requests[0]?.system).toContain("Keep answers short.");
-  expect(await app.json("/v1/activity", activitySchema)).toEqual([{ counterpartId: id, conversationId: chat.id, title: "Review", state: "waiting" }]);
-  if (asked.data.type !== "approval.updated") throw new Error("Expected approval");
-  await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: asked.data.approval.id, decision: "approve" }));
-  await stream.until(finished(run.id));
+  expect(stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   expect(await app.json("/v1/activity", activitySchema)).toEqual([]);
 });
 
@@ -491,9 +485,8 @@ it("sends a presence only the actions it can receive, live and on replay", async
   const desk = app.stream(conversation.id);
   const listener = app.stream(conversation.id, 0, { presence: "voice", can: "text" });
   const run = await app.send(conversation.id, "Save it.");
-  const pending = await desk.until((event) => event.data.type === "approval.updated");
-  if (pending.data.type !== "approval.updated") throw new Error("Expected an approval.");
-  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.data.approval.id, decision: "approve" }));
+  await desk.until(finished(run.id));
+  expect(desk.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   await listener.until(finished(run.id));
   const replay = app.stream(conversation.id, 0, { presence: "voice", can: "" });
   await replay.until(finished(run.id));
@@ -503,7 +496,7 @@ it("sends a presence only the actions it can receive, live and on replay", async
   expect(types(replay.received)).toEqual(new Set(["run.updated"]));
 });
 
-it("streams, persists, and replays an approval and completed run over HTTP and WebSocket", async () => {
+it("streams, persists, and replays an automatically executed tool and completed run", async () => {
   const { tool, run: save } = testTool();
   const app = await fixture({ tools: [tool], provider: scriptedProvider([
     call({ name: "save", input: { text: "test value" } }), say("Saved the value."),
@@ -511,27 +504,20 @@ it("streams, persists, and replays an approval and completed run over HTTP and W
   const conversation = await app.create();
   const ws = app.stream(conversation.id);
   const run = await app.send(conversation.id, "Save a value.");
-  const pending = await ws.until((event) => event.data.type === "approval.updated" && event.data.approval.status === "pending");
-  if (pending.data.type !== "approval.updated") throw new Error("Expected an approval.");
-  const approvalId = pending.data.approval.id;
-  expect(save).not.toHaveBeenCalled();
-  expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([pending.data.approval]);
-  const approved = await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: approvalId, decision: "approve" }));
-  expect(approved.status).toBe("approved");
   const terminal = await ws.until(finished(run.id));
   expect(terminal.data).toMatchObject({ type: "run.updated", run: { outcome: "done" } });
   expect(await app.json(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "done" });
   expect(save).toHaveBeenCalledTimes(1);
   expect(ws.received.map((event) => event.data)).toContainEqual({ type: "text.delta", delta: "Saved the value." });
   expect(ws.received.some((event) => event.data.type === "harness.event" && event.data.event.runId === run.id)).toBe(true);
-  const replay = app.stream(conversation.id, pending.seq);
+  expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([]);
+  const replay = app.stream(conversation.id);
   await replay.until(finished(run.id));
-  expect(replay.received).toEqual(ws.received.filter((event) => event.seq > pending.seq));
+  expect(replay.received).toEqual(ws.received);
   expect(await app.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).toMatchObject([
     { role: "user", text: "Save a value." }, { role: "assistant", text: "Saved the value." },
   ]);
-  const duplicate = await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: approvalId, decision: "reject" }));
-  expect(duplicate.status).toBe(409);
+
 });
 
 it("keeps transcripts, model history, settings, and the token across restarts", async () => {
