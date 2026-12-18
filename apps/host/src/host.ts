@@ -25,8 +25,9 @@ import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Ca
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
-import { ASSISTANT_SYSTEM, assistantTools, withAbout } from "./assistant.ts";
-import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
+import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
+import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
+import { promptSections, type PromptSection } from "./prompt.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -220,6 +221,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     codex.close();
     engine.close();
   };
+  /**
+   * A run's prompt sections. The default Dual (no identity) always reads the owner's profile; a counterpart reads it
+   * only when the owner chose to share it. Name and time zone reach every Dual.
+   */
+  const promptFor = (identity?: string): PromptSection[] => {
+    const current = settings();
+    const profile = identity === undefined || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined;
+    return promptSections({ identity: identity ?? options.system ?? ASSISTANT_SYSTEM, owner: current.owner, profile });
+  };
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
     grantable: options.grantable,
@@ -231,13 +241,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
     store, settings, tools: options.tools,
-    // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
-    ownerContext: (system) => {
-      const current = settings();
-      const withName = withOwner(withAbout(system), current.owner);
-      return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
-    },
-    system: () => withOwnerProfile(withOwner(withAbout(options.system ?? ASSISTANT_SYSTEM), settings().owner), options.dataDir),
+    prompt: (identity) => promptFor(identity),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {

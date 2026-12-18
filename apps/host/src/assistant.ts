@@ -10,21 +10,6 @@ export const ASSISTANT_SYSTEM = `You are the owner's personal assistant. ${REPLY
 
 const NOTES_CHARS = 40_000;
 
-const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
-
-/**
- * What the Dual knows about OpenDual itself, so a question about where or how its own work runs gets OpenDual's
- * answer instead of a generic one. Goes ahead of the owner's name and profile.
- */
-export function withAbout(system: string, platform: NodeJS.Platform = process.platform): string {
-  return `${system}\n\n# About OpenDual
-You run inside OpenDual, an open-source personal agent the owner runs on their own computer (${SYSTEMS[platform] ?? platform}). Facts about it:
-- Automations, reminders and meeting prep run only while OpenDual is open on this computer; missed times run together when it returns. Use list_routines to see what is scheduled before you say anything about it.
-- Gmail, Google Docs, Google Calendar and other apps connect in Settings → Apps, and you use them through your app tools. Files in the project folder are documents, not the live setup.
-- OpenDual has no supported way to run on a server or VPS yet. If asked, say so and offer what works now, such as keeping this computer on.
-- Before suggesting outside scripts, servers, cron jobs or API credentials, check whether your own tools or automations already do the job, and prefer them.`;
-}
-
 export const timeTool = defineTool({
   name: "current_time",
   description: "The current date and time, with the owner's time zone.",

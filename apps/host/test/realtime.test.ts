@@ -157,7 +157,7 @@ it("keeps each tool call beside its result in model history when the lanes overl
     policy: { ...DEFAULT_POLICY, tools: { hand_off: "deny" } },
   };
   const manager = runManager({
-    store, settings: () => settings, system: () => "Test", tools: [tool],
+    store, settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools: [tool],
     provider: ({ model }) => model === "fast" ? realtime : normal, publish: () => {},
   });
   const finished = (run: Run) => vi.waitFor(() => expect(store.getRun(run.id)).toMatchObject({ status: "finished", outcome: "done" }));

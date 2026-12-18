@@ -6,7 +6,7 @@ import { untilAborted } from "@opendual/core/guards";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
-import { DEFAULT_COUNTERPART_ID, meetingSchema, type Meeting, type MemoryChange, type SavedFact, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, meetingSchema, type Meeting, type MemoryChange, type SavedFact } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -440,16 +440,6 @@ export function memoryTools(store: MemoryStore, embedder?: () => Embedder | unde
       },
     }),
   ];
-}
-
-/** The owner's name and time zone from Settings, ahead of the profile. */
-export function withOwner(system: string, owner: Settings["owner"]): string {
-  return owner ? `${system}\n\nThe owner is ${owner.name}. Their time zone is ${owner.timeZone}.` : system;
-}
-
-export function withOwnerProfile(system: string, dataDir: string): string {
-  const profile = readOwnerProfile(dataDir);
-  return profile ? `${system}\n\n# Owner profile\n${profile}` : system;
 }
 
 /** Replaces the owner's profile in one step, so a run never reads half of it. */

@@ -176,7 +176,7 @@ it("prepares a meeting shortly before it starts, and live turns read the prep un
   await expect(Promise.resolve().then(() => prepare.run({ title: "Past", startsAt: iso(base - hour) }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
     .rejects.toThrow(/future/);
 
-  const manager = runManager({ store, settings: () => settings, system: () => "Test", tools: [], publish: () => {},
+  const manager = runManager({ store, settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools: [], publish: () => {},
     provider: () => { throw new Error("Meeting prep needs no model."); } });
   cleanup.push(() => manager.close());
   manager.start();
