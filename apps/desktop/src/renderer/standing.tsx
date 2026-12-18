@@ -73,7 +73,7 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     {!grants && !problem && <p className="panel-note" role="status">Loading…</p>}
     {grants?.length === 0 && <p className="panel-note">No folders yet.</p>}
-    {grants?.map((grant) => <Ability key={grant.id} icon={FolderCheck} on name={`Save files in ${grant.folder}`} detail={grantDetail(grant)}>
+    {grants?.map((grant) => <Ability key={grant.id} icon={FolderCheck} name={`Save files in ${grant.folder}`} detail={grantDetail(grant)}>
       <button type="button" className="button button-line" disabled={busy} aria-label={`Stop always allowing ${grant.folder}`}
         onClick={() => void change(() => api.revokeGrant(grant.id), "Could not remove this permission.")}>Remove</button>
     </Ability>)}

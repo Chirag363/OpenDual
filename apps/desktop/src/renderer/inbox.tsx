@@ -26,7 +26,7 @@ export function InboxPanel({ inbox, profiles, open, close }: {
     const profile = profileOf(counterpartId);
     return <button type="button" key={key} className="inbox-row" onClick={() => open(counterpartId, conversationId)}>
       <Avatar profile={profile} size={28} />
-      <span><strong>{profile?.name ?? "OpenDual"}</strong><span title={title}>{title}</span></span>
+      <span className="inbox-text"><strong>{profile?.name ?? "OpenDual"}</strong><span title={title}>{title}</span></span>
       <em className={tone}>{note}</em>
     </button>;
   };
@@ -44,18 +44,20 @@ export function InboxPanel({ inbox, profiles, open, close }: {
       <div className="panel-body">
         <section aria-labelledby="inbox-waiting">
           <h3 id="inbox-waiting">Waiting for you</h3>
-          {waiting.map((item) => row(item.conversationId, item, "Needs your approval", "status-waiting"))}
-          {!waiting.length && <p className="panel-note">Nothing is waiting for you.</p>}
+          {waiting.length > 0
+            ? <div className="row-list">{waiting.map((item) => row(item.conversationId, item, "Needs approval", "status-waiting"))}</div>
+            : <p className="panel-note">Nothing waiting.</p>}
         </section>
         {working.length > 0 && <section aria-labelledby="inbox-working">
           <h3 id="inbox-working">In progress</h3>
-          {working.map((item) => row(item.conversationId, item, "Working", "status-working"))}
+          <div className="row-list">{working.map((item) => row(item.conversationId, item, "Working", "status-working"))}</div>
         </section>}
         <section aria-labelledby="inbox-recent">
           <h3 id="inbox-recent">Recent work</h3>
-          {recent.map((item) => row(item.runId, item, `${outcomeText(item.outcome)} · ${when(item.finishedAt)}`,
-            item.outcome === "done" || item.outcome === "stopped" ? undefined : "status-waiting"))}
-          {!recent.length && <p className="panel-note">Finished work shows here, newest first.</p>}
+          {recent.length > 0
+            ? <div className="row-list">{recent.map((item) => row(item.runId, item, `${outcomeText(item.outcome)} · ${when(item.finishedAt)}`,
+              item.outcome === "done" || item.outcome === "stopped" ? undefined : "status-waiting"))}</div>
+            : <p className="panel-note">Nothing finished yet.</p>}
         </section>
       </div>
     </aside>
