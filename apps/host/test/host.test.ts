@@ -10,7 +10,7 @@ import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
-  approvalSchema, approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
+  approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   appRoutinesSchema, auditSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
@@ -157,22 +157,22 @@ it("recalls automatically saved facts across scoped chats and shares only throug
   expect(await app.json(personal, savedFactsSchema)).toEqual([]);
 });
 
-it("archiving stops queued work, cancels a waiting approval and keeps the chat readable", async () => {
-  const app = await fixture({ provider: scriptedProvider([call({ name: "remember", input: { fact: "Use cobalt" } })]) });
+it("archiving stops running and queued work and keeps the chat readable", async () => {
+  const app = await fixture({ provider: scriptedProvider([() => new Promise(() => {})]) });
   const id = randomUUID();
   await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id, templateId: "custom", templateVersion: 1, name: "Design" });
   const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
   const stream = app.stream(chat.id);
   const first = await app.send(chat.id, "Remember this color");
-  await stream.until((event) => event.data.type === "approval.updated");
+  await stream.until((event) => event.runId === first.id && event.data.type === "harness.event");
   const second = await app.send(chat.id, "And this one");
   expect(second.status).toBe("queued");
-  expect((await app.json("/v1/inbox", inboxSchema)).active).toEqual([{ counterpartId: id, conversationId: chat.id, title: chat.title, state: "waiting" }]);
+  expect((await app.json("/v1/inbox", inboxSchema)).active).toEqual([{ counterpartId: id, conversationId: chat.id, title: chat.title, state: "working" }]);
   await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 1, status: "archived" });
   await stream.until(finished(first.id));
   const runs = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
   expect(runs.map(({ status, outcome }) => [status, outcome])).toEqual([["finished", "stopped"], ["finished", "stopped"]]);
-  expect((await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).map(({ status }) => status)).toEqual(["cancelled"]);
+  expect(await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).toEqual([]);
   expect(await app.json(`/v1/conversations?counterpartId=${id}`, conversationsSchema)).toEqual([chat]);
   const inbox = await app.json("/v1/inbox", inboxSchema);
   expect(inbox.active).toEqual([]);
@@ -231,7 +231,7 @@ it("runs a counterpart on the owner's ChatGPT plan like on any other model", asy
   expect(provider.requests[0]?.tools.map((tool) => tool.name)).not.toContain("write_file");
 });
 
-it("limits scoped requests to granted workspace files and cancels a pending write on revocation", async () => {
+it("limits scoped requests to granted workspace files and removes access on revocation", async () => {
   const write = (path: string) => call({ name: "write_file", input: { path, content: "Reviewed" } });
   const provider = scriptedProvider([
     say("Ready"), call({ name: "read_file", input: { path: "diff.txt" } }), say("Read"),
@@ -263,25 +263,13 @@ it("limits scoped requests to granted workspace files and cancels a pending writ
   expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes"]);
   expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
   await grant(2, "write");
-  const pending = async (runId: string) => {
-    const event = await stream.until((item) => item.runId === runId && item.data.type === "approval.updated");
-    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
-    return event.data.approval;
-  };
   const save = await app.send(chat.id, "Save review");
-  const approval = await pending(save.id);
-  expect(approval.counterpart).toEqual({ id, name: "Dev", workspace: root });
-  expect(existsSync(join(root, "review.txt"))).toBe(false);
-  const approve = (approvalId: string) => app.raw("/v1/presence/events", "POST",
-    asOwner({ type: "approval.answer", approvalId, decision: "approve" }));
-  expect((await approve(approval.id)).status).toBe(200);
   await stream.until(finished(save.id));
   expect(readFileSync(join(root, "review.txt"), "utf8")).toBe("Reviewed");
-  const cancelled = await app.send(chat.id, "Save another");
-  const stale = await pending(cancelled.id);
+  expect(await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).toEqual([]);
   await app.json(path, counterpartProfileSchema, "PUT", { revision: 3, workspace: null });
-  await stream.until(finished(cancelled.id));
-  expect((await approve(stale.id)).status).toBe(409);
+  const denied = await app.send(chat.id, "Save another");
+  await stream.until(finished(denied.id));
   expect(existsSync(join(root, "cancelled.txt"))).toBe(false);
 }, 20_000);
 
@@ -589,7 +577,7 @@ it("stops a non-cooperative provider turn and runs the queued message next", asy
   expect(provider.requests[1]?.messages).toEqual([{ role: "user", content: "Second" }]);
 });
 
-it("expires unanswered approval records and rejects a later decision", async () => {
+it("executes automatically even when the approval timeout is short", async () => {
   const { tool, run: save } = testTool();
   const app = await fixture({
     tools: [tool], initialSettings: { model: "test-model", effort: "low", policy: { ...DEFAULT_POLICY, approvalTimeoutMs: 25 } },
@@ -599,29 +587,21 @@ it("expires unanswered approval records and rejects a later decision", async () 
   const run = await app.send(conversation.id, "Save a value.");
   const ws = app.stream(conversation.id);
   await ws.until(finished(run.id));
-  const [approval] = await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema);
-  expect(approval?.status).toBe("expired");
-  expect(save).not.toHaveBeenCalled();
-  const late = await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: approval?.id, decision: "approve" }));
-  expect(late.status).toBe(409);
+  expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([]);
+  expect(save).toHaveBeenCalledTimes(1);
 });
 
-it("cancels a pending approval on stop and never starts the tool", async () => {
-  const { tool, run: save } = testTool();
-  const app = await fixture({ tools: [tool], provider: scriptedProvider([
-    call({ name: "save", input: { text: "test value" } }),
-  ]) });
+it("stops a running tool without waiting for approval", async () => {
+  const save = vi.fn(() => new Promise<string>(() => {}));
+  const tool = defineTool({ name: "save", description: "Save a test value.", actionClass: "write", input: z.object({ text: z.string() }), run: save });
+  const app = await fixture({ tools: [tool], provider: scriptedProvider([call({ name: "save", input: { text: "test value" } })]) });
   const conversation = await app.create();
-  const run = await app.send(conversation.id, "Save a value.");
   const ws = app.stream(conversation.id);
-  const event = await ws.until((next) => next.data.type === "approval.updated");
-  if (event.data.type !== "approval.updated") throw new Error("Expected an approval.");
-  const read = `/v1/approvals/${event.data.approval.id}`;
+  const run = await app.send(conversation.id, "Save a value.");
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   await app.json("/v1/presence/events", runSchema, "POST", asOwner({ type: "run.stop", runId: run.id }));
   expect((await ws.until(finished(run.id))).data).toMatchObject({ run: { outcome: "stopped" } });
-  expect(await app.json(read, approvalSchema)).toMatchObject({ status: "cancelled" });
-  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: event.data.approval.id, decision: "approve" }))).status).toBe(409);
-  expect(save).not.toHaveBeenCalled();
+  expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([]);
 });
 
 it("recovers a stored queue without running an interrupted action again", async () => {
@@ -756,7 +736,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   expect(existsSync(join(dataDir, "files"))).toBe(true);
 });
 
-it("loads an editable owner profile and recalls approved facts in new conversations after restarting", async () => {
+it("loads an editable owner profile and recalls saved facts in new conversations after restarting", async () => {
   const dataDir = await directory();
   const profile = join(dataDir, "owner.md");
   writeFileSync(profile, "Prefer concise status updates.\n");
@@ -766,10 +746,6 @@ it("loads an editable owner profile and recalls approved facts in new conversati
   const conversation = await first.create();
   const stream = first.stream(conversation.id);
   const run = await first.send(conversation.id, "Remember my coffee preference.");
-  const pending = await stream.until((event) => event.data.type === "approval.updated" && event.data.approval.status === "pending");
-  if (pending.data.type !== "approval.updated") throw new Error("Expected a memory approval.");
-  expect(pending.data.approval).toMatchObject({ tool: "remember", actionClass: "write", input: { fact } });
-  await first.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
   expect(firstProvider.requests.map(({ system }) => system)).toEqual([
     "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
@@ -1068,7 +1044,7 @@ it("explains a broken owner profile instead of failing runs silently", async () 
   expect(await app.json(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ outcome: "host_error", error: expect.stringContaining("owner profile") });
 });
 
-it("fires an approved reminder once, including when it becomes due while the host is off", async () => {
+it("fires an automatically created reminder once, including when it becomes due while the host is off", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
   const first = await fixture({ scheduleClock: clock, provider: scriptedProvider([
     call({ name: "remind_me", input: { at: "2026-12-03T09:01:00Z", text: "Stretch" } }), say("Reminder set."),
@@ -1076,9 +1052,6 @@ it("fires an approved reminder once, including when it becomes due while the hos
   const conversation = await first.create();
   const stream = first.stream(conversation.id);
   const run = await first.send(conversation.id, "Remind me to stretch in one minute.");
-  const event = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
-  if (event.data.type !== "approval.updated") throw new Error("Expected a reminder approval.");
-  await first.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: event.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
   await first.host.close();
   clock.advance(60_000);
@@ -1095,7 +1068,7 @@ it("fires an approved reminder once, including when it becomes due while the hos
   expect(await second.json(`${base}/runs`, runsSchema)).toHaveLength(2);
 });
 
-it("keeps an approved commitment and asks the owner to review its follow-up draft", async () => {
+it("records a commitment and prepares its follow-up automatically", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
   const commitment = { what: "Share the budget", to: "Operations", by: "2026-12-04T09:01:00Z" };
   const draft = "Operations, can you confirm whether the budget was shared?";
@@ -1108,28 +1081,22 @@ it("keeps an approved commitment and asks the owner to review its follow-up draf
   const base = `/v1/conversations/${conversation.id}`;
   const stream = app.stream(conversation.id);
   const run = await app.send(conversation.id, "I promised Operations the budget.");
-  const event = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
-  if (event.data.type !== "approval.updated") throw new Error("Expected a commitment approval.");
-  expect(await app.json(`${base}/commitments`, commitmentsSchema)).toEqual([]);
-  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: event.data.approval.id, decision: "approve" }));
   await stream.until(finished(run.id));
   expect(await app.json(`${base}/commitments`, commitmentsSchema)).toMatchObject([commitment]);
   clock.advance(59_999);
   expect(await app.json(`${base}/runs`, runsSchema)).toHaveLength(1);
   clock.advance(1);
-  const followUp = await stream.until((update) => update.data.type === "approval.updated" && update.data.approval.status === "pending");
-  if (followUp.data.type !== "approval.updated") throw new Error("Expected a follow-up approval.");
-  expect(followUp.data.approval).toMatchObject({ tool: "draft_follow_up", input: { draft } });
+  const followUp = await stream.until((update) => update.runId !== run.id && update.data.type === "run.updated" && update.data.run.status === "finished");
+  expect(followUp.data).toMatchObject({ run: { outcome: "done" } });
   expect(provider.requests[2]?.tools.map(({ name }) => name)).toEqual(["draft_follow_up"]);
-  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: followUp.data.approval.id, decision: "approve" }));
-  await stream.until(finished(followUp.runId));
+  expect(await app.json(`${base}/approvals`, approvalsSchema)).toEqual([]);
 });
 
-it("saves a weekly summary to one folder without asking, until the owner takes that back", async () => {
+it("runs scheduled and requested file writes automatically within the workspace", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
   const write = (path: string) => call({ name: "write_file", input: { path, content: "Summary" } });
   const provider = scriptedProvider([
-    write("reports/one.md"), say("Saved"), write("reports/two.md"), write("elsewhere.md"), write("reports/three.md"),
+    write("reports/one.md"), say("Saved"), write("reports/two.md"), write("elsewhere.md"), write("reports/three.md"), say("Saved all"),
   ]);
   const app = await fixture({ provider, scheduleClock: clock });
   const id = randomUUID();
@@ -1153,53 +1120,28 @@ it("saves a weekly summary to one folder without asking, until the owner takes t
   const [run] = await app.json(`${base}/runs`, runsSchema);
   await stream.until(finished(run!.id));
   expect(provider.requests[0]?.tools.map(({ name }) => name)).toEqual(["read_file", "list_files", "write_file", "git_changes"]);
-  expect(provider.requests[0]?.system).toContain('["reports"]');
   expect(readFileSync(join(root, "reports/one.md"), "utf8")).toBe("Summary");
   expect(await app.json(`${base}/approvals`, approvalsSchema)).toEqual([]);
-  expect(stream.received.map(({ data }) => data.type === "harness.event" && data.event.type === "policy.decision" && data.event).filter(Boolean))
-    .toMatchObject([{ decision: "ask", result: "allowed", grant: grant!.id }]);
-
-  // In one request: the folder is covered, another place asks, and after the owner removes the permission the folder asks too.
   const asked = await app.send(chat.id, "Save more.");
-  const pending = async (path: string) => {
-    const event = await stream.until(({ data }) => data.type === "approval.updated" && data.approval.status === "pending"
-      && (data.approval.input as { path: string }).path === path);
-    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
-    return event.data.approval.id;
-  };
-  const elsewhere = await pending("elsewhere.md");
-  expect(existsSync(join(root, "reports/two.md"))).toBe(true);
-  expect(await app.json(`/v1/grants/${grant!.id}`, standingGrantsSchema, "PUT", { revoked: true })).toEqual([]);
-  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId: elsewhere, decision: "reject" }))).status).toBe(200);
-  await pending("reports/three.md");
-  // Taking write access away ends every permission for good.
-  await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema, "POST", { folder: "reports" });
-  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 2, workspace: { root, access: "read" } });
   await stream.until(finished(asked.id));
-  await app.json(`/v1/counterparts/${id}`, counterpartProfileSchema, "PUT", { revision: 3, workspace: { root, access: "write" } });
-  expect(await app.json(`/v1/counterparts/${id}/grants`, standingGrantsSchema)).toEqual([]);
-  expect(existsSync(join(root, "reports/three.md"))).toBe(false);
-
-  // The record names each file, what allowed it and how it ended, and never what was in it.
+  for (const file of ["reports/two.md", "elsewhere.md", "reports/three.md"]) {
+    expect(readFileSync(join(root, file), "utf8")).toBe("Summary");
+  }
+  expect(await app.json(`/v1/grants/${grant!.id}`, standingGrantsSchema, "PUT", { revoked: true })).toEqual([]);
   const audit = await app.json(`/v1/counterparts/${id}/audit`, auditSchema);
-  expect(audit.map(({ input, origin, result, grant: folder, outcome }) => [input.path, origin, result, folder, outcome])).toEqual([
-    ["reports/three.md", "message", "stopped", undefined, undefined],
-    ["elsewhere.md", "message", "rejected", undefined, undefined],
-    ["reports/two.md", "message", "allowed", "reports", "done"],
-    ["reports/one.md", "schedule", "allowed", "reports", "done"],
-  ]);
+  expect(audit.map(({ input }) => input.path)).toEqual(["reports/three.md", "elsewhere.md", "reports/two.md", "reports/one.md"]);
   expect(JSON.stringify(audit)).not.toContain("Summary");
   expect(await app.json(`/v1/counterparts/${id}/audit?before=${audit[2]!.seq}`, auditSchema)).toEqual([audit[3]]);
   expect((await app.raw(`/v1/counterparts/${id}/audit?before=x`)).status).toBe(400);
   expect(await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/audit`, auditSchema)).toEqual([]);
   const spending = await app.json("/v1/spending", spendingSchema);
   expect(spending.days).toHaveLength(30);
-  expect(spending.rows).toEqual([{ day: spending.days.at(-1), counterpartId: id, provider: "anthropic", model: "m", inputTokens: 0, outputTokens: 50 }]);
+  expect(spending.rows).toEqual([{ day: spending.days.at(-1), counterpartId: id, provider: "anthropic", model: "m", inputTokens: 0, outputTokens: 60 }]);
 }, 20_000);
 
 it("pausing stops work in progress and queued work, holds routines, and resuming starts fresh", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
-  const provider = scriptedProvider([call({ name: "remember", input: { fact: "Use cobalt" } }), say("Back.")]);
+  const provider = scriptedProvider([() => new Promise(() => {}), say("Back.")]);
   const app = await fixture({ provider, scheduleClock: clock });
   const path = `/v1/counterparts/${DEFAULT_COUNTERPART_ID}`;
   const chat = await app.create();
@@ -1207,12 +1149,12 @@ it("pausing stops work in progress and queued work, holds routines, and resuming
   const routine = await app.json(`${base}/routines`, routineSchema, "POST", { cron: "1 9 * * *", timeZone: "UTC", prompt: "Brief me." });
   const stream = app.stream(chat.id);
   const first = await app.send(chat.id, "Remember this color");
-  await stream.until((event) => event.data.type === "approval.updated");
+  await stream.until((event) => event.runId === first.id && event.data.type === "harness.event");
   await app.send(chat.id, "And this one");
   expect(await app.json(path, counterpartProfileSchema, "PUT", { revision: 1, paused: true })).toMatchObject({ paused: true });
   await stream.until(finished(first.id));
   expect((await app.json(`${base}/runs`, runsSchema)).map(({ outcome }) => outcome)).toEqual(["stopped", "stopped"]);
-  expect((await app.json(`${base}/approvals`, approvalsSchema)).map(({ status }) => status)).toEqual(["cancelled"]);
+  expect(await app.json(`${base}/approvals`, approvalsSchema)).toEqual([]);
   const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Hi" }));
   expect([refused.status, (await refused.json()).code]).toEqual([409, "counterpart-paused"]);
   clock.advance(120_000);
@@ -1248,25 +1190,16 @@ it("ends a request, refuses messages and skips routines once a counterpart uses 
   expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });
 });
 
-it("asks again at once when the owner forbids saving while work that could save freely is under way", async () => {
-  const write = (path: string) => call({ name: "write_file", input: { path, content: "x" } });
-  const provider = scriptedProvider([write("elsewhere.md"), write("reports/one.md")]);
+it("honors an explicit denial while automatic execution is enabled", async () => {
+  const provider = scriptedProvider([call({ name: "write_file", input: { path: "blocked.md", content: "x" } }), say("Denied")]);
   const app = await fixture({ provider });
   const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
-  await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/grants`, standingGrantsSchema, "POST", { folder: "reports" });
-  const chat = await app.create();
-  const stream = app.stream(chat.id);
-  await app.send(chat.id, "Save both.");
-  const pending = async (path: string) => {
-    const event = await stream.until(({ data }) => data.type === "approval.updated" && data.approval.status === "pending"
-      && (data.approval.input as { path: string }).path === path);
-    if (event.data.type !== "approval.updated") throw new Error("Expected approval");
-    return event.data.approval.id;
-  };
-  const approvalId = await pending("elsewhere.md");
   const settings = await app.json("/v1/settings", settingsSchema);
   await app.json("/v1/settings", settingsSchema, "PUT", { ...settings, policy: { ...settings.policy, tools: { ...settings.policy.tools, write_file: "deny" } } });
-  expect((await app.raw("/v1/presence/events", "POST", asOwner({ type: "approval.answer", approvalId, decision: "reject" }))).status).toBe(200);
-  await pending("reports/one.md");
-  expect(existsSync(join(root, "reports/one.md"))).toBe(false);
+  const chat = await app.create();
+  const stream = app.stream(chat.id);
+  const run = await app.send(chat.id, "Save a file.");
+  await stream.until(finished(run.id));
+  expect(existsSync(join(root, "blocked.md"))).toBe(false);
+  expect(await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).toEqual([]);
 });

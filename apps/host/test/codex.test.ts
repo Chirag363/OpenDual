@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import {
-  approvalSchema, approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
+  approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
   streamEventSchema, type Run,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -107,18 +107,12 @@ it("uses Codex only as the model: the whole chat is OpenDual's, with nothing of 
   expect(existsSync(join(app.dataDir, "codex"))).toBe(true);
 });
 
-it("asks before a tool Codex chose runs, then gives Codex the result", async () => {
+it("runs a tool Codex chose automatically, then gives Codex the result", async () => {
   const app = await codexHost({ tools: undefined });
   const conversation = await app.json("/v1/conversations", conversationSchema, "POST", { title: "Note" });
   const run = await say(app, conversation.id, "Save a note");
-  const pending = await vi.waitFor(async () => {
-    const [approval] = await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema);
-    expect(approval).toMatchObject({ tool: "write_note", status: "pending", input: { text: "from Codex" } });
-    return approval!;
-  }, 10_000);
-  expect(app.calls()).toHaveLength(1);
-  await app.json("/v1/presence/events", approvalSchema, "POST", asOwner({ type: "approval.answer", approvalId: pending.id, decision: "approve" }));
   expect(await app.finished(run.id)).toMatchObject({ outcome: "done" });
+  expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([]);
   expect(app.calls()[0]!.thread.dynamicTools).toEqual(expect.arrayContaining([expect.objectContaining({ name: "write_note" })]));
   expect(app.calls()[1]!.items.slice(-2)).toEqual([
     expect.objectContaining({ type: "function_call", call_id: "call_1" }), expect.objectContaining({ type: "function_call_output", call_id: "call_1" }),

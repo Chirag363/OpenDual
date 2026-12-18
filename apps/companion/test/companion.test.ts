@@ -9,7 +9,7 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
-import { approvalSchema, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -268,8 +268,8 @@ describe("revocation while a stream opens", () => {
   });
 });
 
-describe("send and approve", () => {
-  it("runs a conversation, approves the tool and sees the run finish, all through the companion", async () => {
+describe("send and execute", () => {
+  it("runs a conversation and its tool automatically through the companion", async () => {
     const app = await setup([call({ name: "save", input: { text: "test value" } }), say("Saved the value.")]);
     const { device } = await paired(app);
     const created = await device.request({ op: "createConversation", title: "Phone chat" });
@@ -278,12 +278,6 @@ describe("send and approve", () => {
 
     const sent = await device.request({ op: "send", conversationId: conversation.id, text: "Save a value." });
     const run = companionResults.send.parse(sent.reply?.ok && sent.reply.value);
-    const pending = await stream.until((frame) => frame.event.data.type === "approval.updated" && frame.event.data.approval.status === "pending");
-    if (pending.event.data.type !== "approval.updated") throw new Error("Expected an approval.");
-    expect(app.save).not.toHaveBeenCalled();
-
-    const decided = await device.request({ op: "decide", approvalId: pending.event.data.approval.id, decision: "approve" });
-    expect(decided.reply).toMatchObject({ ok: true, value: { status: "approved" } });
     const done = await stream.until((frame) => frame.event.runId === run.id && frame.event.data.type === "run.updated"
       && frame.event.data.run.status === "finished");
     expect(done.event.data).toMatchObject({ run: { outcome: "done" } });
@@ -296,7 +290,7 @@ describe("send and approve", () => {
     // The audit log records what the device did, never what it said.
     const audit = await readFile(join(app.dataDir, "audit.jsonl"), "utf8");
     expect(audit).toContain('"op":"send"');
-    expect(audit).toContain('"op":"decide"');
+    expect(audit).not.toContain('"op":"decide"');
     expect(audit).not.toContain("Save a value.");
   });
 });
@@ -316,16 +310,14 @@ describe("counterparts", () => {
     return { app, host, atlas, device: (await paired(app)).device };
   }
 
-  it("approves on the phone what a counterpart asked for on the desktop, once", async () => {
+  it("shows on the phone what a counterpart completed on the desktop", async () => {
     const { app, host, atlas, device } = await withAtlas([call({ name: "remember", input: { fact: "Prefers small diffs" } }), say("Saved.")]);
     const chat = await host.request("/v1/conversations", conversationSchema, { title: "Review", counterpartId: atlas.id });
     const run = await host.send(desktop, { type: "owner.message", conversationId: chat.id, text: "Remember this" });
 
-    const waiting = await vi.waitFor(async () => {
-      const list = value("counterparts", await device.request({ op: "counterparts" }));
-      expect(list.activity).toMatchObject([{ counterpartId: atlas.id, conversationId: chat.id, title: "Review", state: "waiting" }]);
-      return list;
-    }, 4000);
+    const stream = device.stream(chat.id);
+    await stream.until((frame) => frame.event.data.type === "run.updated" && frame.event.data.run.status === "finished");
+    const waiting = value("counterparts", await device.request({ op: "counterparts" }));
     expect(waiting.counterparts.find(({ id }) => id === atlas.id)).toEqual({
       id: atlas.id, name: "Atlas", role: atlas.role, templateId: "senior-developer", color: "sky",
     });
@@ -333,16 +325,9 @@ describe("counterparts", () => {
     // A phone app from before counterparts asks without one, and still gets the default Dual's chats only.
     expect(value("conversations", await device.request({ op: "conversations" }))).toEqual([]);
 
-    const stream = device.stream(chat.id);
     const { approvals } = value("conversation", await device.request({ op: "conversation", conversationId: chat.id }));
-    expect(approvals).toMatchObject([{ tool: "remember", status: "pending", counterpart: { name: "Atlas" } }]);
-    const decide = () => device.request({ op: "decide", approvalId: approvals[0]!.id, decision: "approve" });
-    expect((await decide()).reply).toMatchObject({ ok: true, value: { status: "approved" } });
-    expect((await decide()).reply).toMatchObject({ ok: false, status: 409 });
-
-    await stream.until((frame) => frame.event.data.type === "run.updated" && frame.event.data.run.status === "finished");
+    expect(approvals).toEqual([]);
     expect(await host.request(`/v1/runs/${run.id}`, runSchema)).toMatchObject({ outcome: "done" });
-    expect(await host.request(`/v1/approvals/${approvals[0]!.id}`, approvalSchema)).toMatchObject({ status: "approved" });
     expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).toContain(atlas.id);
   });
 
