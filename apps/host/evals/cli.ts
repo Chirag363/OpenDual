@@ -1,10 +1,12 @@
 // pnpm eval:host --from-host <run-id> <scenario.json> --about "<the behaviour it checks>" [--data <host-data folder>]
 //   Turns a real run into a redacted scenario. The host's data is opened read-only.
-// OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only a,b] [--repeat 3] [--compare <older report.json>] [--data <folder>]
+// OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only a,b] [--repeat 3] [--label <name>] [--data <folder>]
 //   Plays every scenario against the model OPENDUAL_PROVIDER and OPENDUAL_MODEL name (Codex uses the desktop app's
 //   ChatGPT sign-in). OPENDUAL_JUDGE_PROVIDER, OPENDUAL_JUDGE_MODEL and OPENDUAL_JUDGE_BASE_URL pick the judge, best
-//   another vendor than the model under test; without them only the checks run. Costs tokens: never in CI.
-import { readFile, writeFile } from "node:fs/promises";
+//   another vendor than the model under test; without them only the checks run. Every attempt is kept in the data
+//   folder's evals.sqlite, shown in Settings → Evals. Costs tokens: never in CI.
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
@@ -12,8 +14,8 @@ import { DatabaseSync } from "node:sqlite";
 import { codexModels } from "@opendual/core/providers/codex";
 import type { MessageParam, Provider } from "@opendual/core/types";
 import { settingsSchema, type Settings } from "@opendual/protocol";
-import { z } from "zod";
 import { codexEngine, findCodex } from "../src/codex.ts";
+import { evalRecorder } from "../src/eval-results.ts";
 import { defaultSettings, providerFor } from "../src/host.ts";
 import { judge, type Verdict } from "./judge.ts";
 import { fixtureFromRun, leaks, redactor } from "./redact.ts";
@@ -57,15 +59,6 @@ async function fromHost(runId: string, destination: string, about: string, dataD
 }
 
 const RUBRIC = "reply-v1";
-const reportSchema = z.object({
-  model: z.string(), judge: z.string().nullable(), rubric: z.string(), at: z.string(),
-  cases: z.record(z.string(), z.object({
-    runs: z.int(), passed: z.int(), meanScore: z.number().nullable(), tokens: z.number(), failures: z.array(z.string()), reasons: z.array(z.string()),
-    /** The last reply of each run that failed, to see why. */
-    replies: z.array(z.string()).default([]),
-  })),
-});
-type Report = z.infer<typeof reportSchema>;
 
 /** A model to talk to directly, for the judge. Codex runs from the given folder's sign-in. */
 function directProvider(settings: Settings, codexHome: string): { provider: Provider; close(): void } {
@@ -78,77 +71,48 @@ function directProvider(settings: Settings, codexHome: string): { provider: Prov
 /** One run passes when every check holds and the judge, if any, finds at most one lapse. */
 const passes = (failures: string[], verdict?: Verdict) => failures.length === 0 && (verdict?.score ?? 1) >= 0.5;
 
-async function live(options: { only?: string[]; repeat: number; compare?: string; dataDir: string }): Promise<void> {
+async function live(options: { only?: string[]; repeat: number; label?: string; dataDir: string }): Promise<void> {
   if (process.env.OPENDUAL_EVAL_LIVE !== "1" || process.env.CI) throw new Error("Live evals call a real model and cost tokens: set OPENDUAL_EVAL_LIVE=1, outside CI.");
   const settings = defaultSettings();
   const codexHome = join(options.dataDir, "codex");
   const judgeSettings = process.env.OPENDUAL_JUDGE_PROVIDER || process.env.OPENDUAL_JUDGE_MODEL ? defaultSettings({
     OPENDUAL_PROVIDER: process.env.OPENDUAL_JUDGE_PROVIDER, OPENDUAL_MODEL: process.env.OPENDUAL_JUDGE_MODEL, OPENDUAL_BASE_URL: process.env.OPENDUAL_JUDGE_BASE_URL,
   }) : undefined;
-  const judging = judgeSettings && directProvider(judgeSettings, codexHome);
   const scenarios = (await loadScenarios()).filter(({ id }) => !options.only || options.only.includes(id));
   if (!scenarios.length) throw new Error("No scenario matches --only.");
-  const report: Report = {
-    model: `${settings.provider}:${settings.model}`, judge: judgeSettings ? `${judgeSettings.provider}:${judgeSettings.model}` : null,
-    rubric: RUBRIC, at: new Date().toISOString(), cases: {},
-  };
+  const judging = judgeSettings && directProvider(judgeSettings, codexHome);
+  const recorder = evalRecorder(join(options.dataDir, "evals.sqlite"), {
+    id: randomUUID(), at: Date.now(), model: `${settings.provider}:${settings.model}`,
+    judge: judgeSettings ? `${judgeSettings.provider}:${judgeSettings.model}` : null, rubric: RUBRIC, label: options.label ?? null,
+  });
+  let passed = 0;
   try {
     for (const scenario of scenarios) {
-      const failures = new Set<string>();
-      const reasons = new Set<string>();
-      const scores: number[] = [];
-      const replies: string[] = [];
-      let passed = 0;
-      let tokens = 0;
       for (let attempt = 1; attempt <= options.repeat; attempt++) {
         process.stdout.write(`${scenario.id} ${attempt}/${options.repeat} `);
+        let result;
         try {
           const evidence = await runScenario(scenario, { live: { settings, codexHome }, runMs: 180_000 });
-          tokens += evidence.tokens.input + evidence.tokens.output;
-          const found = score(scenario, evidence);
-          if (evidence.approvals) found.push(`asked for ${evidence.approvals} approvals`);
+          const failures = score(scenario, evidence);
+          if (evidence.approvals) failures.push(`asked for ${evidence.approvals} approvals`);
           const verdict = judging && scenario.judge ? await judge(judging.provider, scenario.judge.rubric, evidence) : undefined;
-          if (verdict) scores.push(verdict.score);
-          for (const reason of verdict?.reasons ?? []) reasons.add(reason);
-          for (const failure of found) failures.add(failure);
-          if (passes(found, verdict)) passed++;
-          else replies.push(evidence.turns.at(-1)?.reply ?? "");
-          console.log(passes(found, verdict) ? "pass" : "fail");
+          result = {
+            passed: passes(failures, verdict), score: verdict?.score ?? null, tokens: evidence.tokens.input + evidence.tokens.output,
+            failures, reasons: verdict?.reasons ?? [], reply: evidence.turns.at(-1)?.reply ?? "",
+          };
         } catch (error) {
-          failures.add(error instanceof Error ? error.message : String(error));
-          console.log("error");
+          result = { passed: false, score: null, tokens: 0, failures: [error instanceof Error ? error.message : String(error)], reasons: [], reply: "" };
         }
+        recorder.record({ scenario: scenario.id, attempt, ...result });
+        if (result.passed) passed++;
+        console.log(result.passed ? "pass" : "fail");
       }
-      report.cases[scenario.id] = {
-        runs: options.repeat, passed, meanScore: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
-        tokens: Math.round(tokens / options.repeat), failures: [...failures], reasons: [...reasons], replies,
-      };
     }
   } finally {
+    recorder.close();
     judging?.close();
   }
-  const older = options.compare ? reportSchema.parse(JSON.parse(await readFile(options.compare, "utf8"))) : undefined;
-  await writeFile("eval-host-report.json", `${JSON.stringify(report, null, 2)}\n`);
-  await writeFile("eval-host-report.md", markdown(report, older));
-  const total = Object.values(report.cases);
-  console.log(`${total.reduce((sum, item) => sum + item.passed, 0)} of ${total.reduce((sum, item) => sum + item.runs, 0)} runs passed. Report: eval-host-report.md`);
-}
-
-function markdown(report: Report, older?: Report): string {
-  const rate = (item: Report["cases"][string]) => item.passed / item.runs;
-  const delta = (now: number, before?: number) => before === undefined ? "" : ` (${now >= before ? "+" : ""}${Math.round((now - before) * 100)})`;
-  const rows = Object.entries(report.cases).map(([id, item]) => {
-    const before = older?.cases[id];
-    const score = item.meanScore === null ? "–" : `${item.meanScore.toFixed(2)}${delta(item.meanScore, before?.meanScore ?? undefined)}`;
-    const notes = [...item.failures, ...item.reasons].map((note) => note.replace(/[|\r\n]/g, " ")).join("; ");
-    return `| ${id} | ${item.passed}/${item.runs}${delta(rate(item), before && rate(before))} | ${score} | ${item.tokens} | ${notes} |`;
-  });
-  return [
-    "# OpenDual behaviour evals", "",
-    `Model ${report.model}, judge ${report.judge ?? "none"} with ${report.rubric}, ${report.at}.${older ? ` Compared with ${older.model} on ${older.at}; changes in points.` : ""}`, "",
-    "| Case | Passed | Judge | Tokens per run | Notes |", "| --- | --- | --- | --- | --- |", ...rows, "",
-    ...Object.entries(report.cases).flatMap(([id, item]) => item.replies.map((reply) => `## ${id}, a failed reply\n\n${reply.replace(/^/gm, "> ")}\n`)),
-  ].join("\n");
+  console.log(`${passed} of ${scenarios.length * options.repeat} runs passed. See Settings → Evals in OpenDual.`);
 }
 
 try {
@@ -156,20 +120,20 @@ try {
     allowPositionals: true,
     options: {
       "from-host": { type: "string" }, about: { type: "string" }, data: { type: "string" },
-      live: { type: "boolean" }, only: { type: "string" }, repeat: { type: "string" }, compare: { type: "string" },
+      live: { type: "boolean" }, only: { type: "string" }, repeat: { type: "string" }, label: { type: "string" },
     },
   });
   if (values.live) {
     const repeat = Number(values.repeat ?? 3);
     if (!Number.isInteger(repeat) || repeat < 1 || repeat > 10) throw new Error("--repeat takes 1 to 10.");
-    await live({ only: values.only?.split(","), repeat, compare: values.compare, dataDir: values.data ?? desktopData() });
+    await live({ only: values.only?.split(","), repeat, label: values.label, dataDir: values.data ?? desktopData() });
     process.exit();
   }
   const runId = values["from-host"];
   if (!runId || positionals.length !== 1 || !values.about) {
     throw new Error([
       "Usage: pnpm eval:host --from-host <run-id> <scenario.json> --about \"<the behaviour it checks>\" [--data <folder>]",
-      "       OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only <id>,<id>] [--repeat 3] [--compare <report.json>] [--data <folder>]",
+      "       OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only <id>,<id>] [--repeat 3] [--label <name>] [--data <folder>]",
     ].join("\n"));
   }
   await fromHost(runId, positionals[0]!, values.about, values.data ?? desktopData());

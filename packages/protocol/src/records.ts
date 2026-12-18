@@ -29,3 +29,13 @@ export const spendingSchema = z.object({
   })),
 });
 export type Spending = z.infer<typeof spendingSchema>;
+
+/** Live behaviour eval runs, newest first: each case's attempts with what the checks and the judge found. */
+export const evalRunsSchema = z.array(z.object({
+  id: z.string(), at: z.int(), model: z.string(), judge: z.string().nullable(), rubric: z.string(), label: z.string().nullable(),
+  results: z.array(z.object({
+    scenario: z.string(), attempt: z.int(), passed: z.boolean(), score: z.number().nullable(), tokens: z.int(),
+    failures: z.array(z.string()), reasons: z.array(z.string()), reply: z.string(),
+  })),
+}));
+export type EvalRuns = z.infer<typeof evalRunsSchema>;

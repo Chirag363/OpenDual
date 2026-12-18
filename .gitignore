@@ -43,5 +43,3 @@ plan.md
 /.github/prompts/
 /.aws/
 .omc/
-eval-host-report.md
-eval-host-report.json
