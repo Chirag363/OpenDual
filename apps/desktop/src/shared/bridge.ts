@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -105,6 +105,8 @@ export interface DesktopApi {
   /** What a counterpart's model is told on a chat turn, section by section. */
   prompt(id: string): Promise<PromptPreview>;
   spending(): Promise<Spending>;
+  /** Live behaviour eval runs on this computer, newest first. */
+  evals(): Promise<EvalRuns>;
   /** The model for one chat, or null for the counterpart's. */
   setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
   /** The notes about the owner shared with every counterpart. */
@@ -182,6 +184,7 @@ export const channels = {
   audit: "opendual:audit",
   prompt: "opendual:prompt",
   spending: "opendual:spending",
+  evals: "opendual:evals",
   setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",
   saveOwnerProfile: "opendual:save-owner-profile",

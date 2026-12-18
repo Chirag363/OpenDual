@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { readEvalRuns } from "./eval-results.ts";
 import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -545,6 +546,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return respond(response, 200, sections.map((section) => ({ ...section, chars: section.text.length })));
     }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
+    if (collection === "evals" && id === undefined && method === "GET") return respond(response, 200, readEvalRuns(join(options.dataDir, "evals.sqlite")));
     if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));
       const now = options.scheduleClock.now();

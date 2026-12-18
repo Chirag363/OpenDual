@@ -763,3 +763,12 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .spend-table thead th { color: var(--text-3); font-size: 12px; }
 .spend-table small { display: block; color: var(--text-3); font-size: 12px; }
 .spend-table td { font-variant-numeric: tabular-nums; }
+.eval-table th small { display: block; }
+.eval-cell { border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; font: inherit; padding: 4px 8px; cursor: pointer; text-align: start; }
+.eval-cell small { display: block; color: var(--text-3); font-size: 11px; }
+.eval-cell[data-tone="pass"] { border-color: color-mix(in srgb, var(--live) 60%, transparent); }
+.eval-cell[data-tone="some"], .eval-cell[data-tone="fail"] { border-color: var(--warn-line); color: var(--warn); }
+.eval-cell[data-tone="fail"] { background: var(--warn-surface); }
+.eval-cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.eval-attempt { margin: 16px 0 4px; font-size: 13px; font-weight: 500; }
+.eval-notes { margin: 0 0 8px; padding-inline-start: 18px; font-size: 12px; color: var(--text-2); }

@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  appRoutinesSchema, auditSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, auditSchema, evalRunsSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -1124,6 +1124,7 @@ it("previews exactly the prompt each Dual's model receives", async () => {
   expect(dev.map(({ id: section }) => section)).toEqual(["identity", "about"]); // the profile is not shared with it
   expect(text(dev)).toBe(provider.requests[1]?.system);
   expect((await app.raw(`/v1/counterparts/${randomUUID()}/prompt`)).status).toBe(404);
+  expect(await app.json("/v1/evals", evalRunsSchema)).toEqual([]);
 });
 
 it("asks a new owner for setup, tells the model who they are, and treats older saved settings as set up", async () => {

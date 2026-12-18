@@ -1,6 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, standingGrantsSchema,
+  auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
@@ -158,6 +158,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async spending() {
       return (await supervisor.client()).request("/v1/spending", spendingSchema);
+    },
+    async evals() {
+      return (await supervisor.client()).request("/v1/evals", evalRunsSchema);
     },
     async setChatModel(id: unknown, model: unknown) {
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,
