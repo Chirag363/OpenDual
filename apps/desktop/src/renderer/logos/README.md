@@ -27,3 +27,18 @@ Keep each file as its owner made it: no recolouring or stretching. The file name
 | `todoist.svg` (Todoist) | https://developer.todoist.com/api/v1/ | https://www.todoist.com/brand-assets/todoist-logo.zip |
 | `together.svg` (Together AI) | https://www.together.ai/brand | https://cdn.prod.website-files.com/69654e88dce9154b5f1206dd/69a6dad66e8b98c718262888_together-ai-logo-suite.zip |
 | `trello.svg` (Trello) | https://atlassian.design/components/logo/usage | https://atlassian.design/assets/d353a739bc7a/logos/trello_app.zip |
+
+Provider logos below are distributed by [Lobe Icons](https://github.com/lobehub/lobe-icons); trademarks belong to their respective owners.
+
+| File | Source |
+|---|---|
+| `anthropic.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/anthropic.svg |
+| `claude.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/claude.svg |
+| `codex.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/openai.svg |
+| `openai.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/openai.svg |
+| `groq.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/groq.svg |
+| `deepseek.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/deepseek-color.svg |
+| `xai.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/xai.svg |
+| `fireworks.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/fireworks.svg |
+| `cerebras.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/cerebras.svg |
+| `ollama.svg` | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/ollama.svg |

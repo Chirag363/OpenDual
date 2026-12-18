@@ -18,7 +18,7 @@ import { terminalText } from "../src/terminal.ts";
 // Keep one whole path real: a second process signs in from a data directory whose access was really restricted.
 vi.unmock("../../host/src/windows-acl.ts");
 
-it("authenticates the terminal chat, approves a tool, and displays a final-only reply", async () => {
+it("authenticates the terminal chat, runs a tool, and displays a final-only reply", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-cli-"));
   const save = vi.fn(() => "Saved.");
   const tool = defineTool({
@@ -38,15 +38,14 @@ it("authenticates the terminal chat, approves a tool, and displays a final-only 
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => {
       output += chunk.toString();
-      if (child.stdin.writable && output.includes("[y/N]")) child.stdin.end("y\n");
     });
     child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString(); });
     const closed = once(child, "close", { signal: AbortSignal.timeout(4000) });
-    child.stdin.write("Save a value.\n");
+    child.stdin.end("Save a value.\n");
     try {
       const [exitCode] = await closed;
       expect(exitCode, output).toBe(0);
-      expect(output).toContain("allow save");
+      expect(output).not.toContain("[y/N]");
       expect(output).toContain("Terminal request completed.");
       expect(save).toHaveBeenCalledTimes(1);
     } finally {

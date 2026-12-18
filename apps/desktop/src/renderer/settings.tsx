@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FolderOpen, Monitor, Moon, Palette, Plug, Search, ShieldCheck, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
-import type { ActionClass, Decision, ModelOption, Settings } from "@opendual/protocol";
+import { Activity, Blocks, Cpu, FolderOpen, Monitor, Moon, Palette, Plug, Search, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
+import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
 import { MemorySection } from "./memory.tsx";
@@ -11,14 +11,13 @@ import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
-import { builtInTools } from "../shared/tool-list.ts";
 import { PhoneSection } from "./phone.tsx";
 import { SpendingSection } from "./spending.tsx";
 import { StatusSection } from "./status.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "approvals" | "apps" | "mcp" | "phone" | "spending" | "status" | "appearance";
+export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "spending" | "status" | "appearance";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -35,7 +34,6 @@ const groups: { label: string; sections: Section[] }[] = [
   { label: "You", sections: [
     { id: "you", label: "About you", icon: UserRound, keywords: "name time zone notes rules owner profile shared" },
     { id: "memory", label: "Memory", icon: Brain, keywords: "facts share forget remember" },
-    { id: "approvals", label: "Approval rules", icon: ShieldCheck, keywords: "policy allow ask deny permissions" },
   ] },
   { label: "This app", sections: [
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
@@ -64,7 +62,7 @@ function FolderSection({ api }: { api: DesktopApi }) {
   }, [api]);
   return <fieldset>
     <legend>Project folder</legend>
-    <p className="settings-note">The one folder OpenDual can work in. It reads files there when a task needs them, and asks before it saves or runs anything.</p>
+    <p className="settings-note">The one folder OpenDual can work in. Counterparts can read and write files according to their abilities.</p>
     <FolderPicker api={api} folder={folder} changed={setFolder} />
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     <p className="settings-note">After a change, counterparts that worked in the old folder have no file access until you turn it on again in their Abilities tab.
@@ -97,7 +95,7 @@ function AppearanceSection() {
       <legend>Quiet hours</legend>
       <label className="phone-toggle"><input type="checkbox" checked={hours.enabled}
         onChange={(event) => change({ ...hours, enabled: event.target.checked })} />Hide unread dots for finished work</label>
-      <p className="settings-note">Uses this computer’s clock. Approvals stay visible and routines still run.</p>
+      <p className="settings-note">Uses this computer’s clock. Routines still run.</p>
       {hours.enabled && <div className="settings-grid">
         {(["start", "end"] as const).map((key) => <label key={key}>{key === "start" ? "From" : "Until"}
           <input type="time" value={hours[key]} onChange={(event) => { if (event.target.value) change({ ...hours, [key]: event.target.value }); }} />
@@ -109,9 +107,6 @@ function AppearanceSection() {
   </>);
 }
 
-const classes: Record<ActionClass, string> = { read: "Reading", write: "Writing", external: "Acting outside this computer", commitment: "Making commitments" };
-const classNames = Object.keys(classes) as ActionClass[];
-const decisions: Decision[] = ["allow", "ask", "deny"];
 const efforts: Settings["effort"][] = ["low", "medium", "high", "xhigh", "max"];
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -135,7 +130,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   const [query, setQuery] = useState("");
   /** The notes shared with every counterpart, once the You section has loaded them, and as last saved. */
   const [notes, setNotes] = useState<{ text: string; saved: string }>();
-  const saves = tab === "model" || tab === "approvals" || tab === "you";
+  const saves = tab === "model" || tab === "you";
   const found = matching(query);
 
   useEffect(() => {
@@ -297,7 +292,6 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     }
   }
 
-  const tools = [...new Set([...Object.keys(builtInTools), ...Object.keys(settings?.policy.tools ?? {})])];
   const local = settings && groupOf(presetOf(settings)) === "local";
   /** The chosen provider's key, next to the provider. A local server seldom needs one. */
   const keyBox = credential && provider !== "codex" && <div className="key-box">
@@ -346,7 +340,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
             <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
-              A run started by an email asks before anything beyond reading.</p>
+              Runs can use enabled tools automatically.</p>
             <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)}
               onChange={(event) => void saveWatches({ email: event.target.checked })} />Start a run when new email arrives in Gmail</label>
             <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.calendar)}
@@ -385,6 +379,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
+              <div className="model-setup">
               <ProviderPicker value={custom ? "custom" : presetOf(settings).id} press={(id) => { if (id === "codex" && !busy) chatGpt.choose(); }} pick={(id) => {
                 const preset = presets.find((item) => item.id === id)!;
                 const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
@@ -395,6 +390,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
                 else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
               }} />
+              <div className="model-details">
+              <h4>{custom ? "Another server" : presetOf(settings).name}</h4>
               <div className="settings-grid">
                 {(custom || presetOf(settings).id === "custom") && <label>Server URL
                   <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
@@ -456,6 +453,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
                 {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
               </div>}
+              </div>
+              </div>
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Memory search</legend>
@@ -473,34 +472,6 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 and so are your searches, including meeting titles and participants.
                 A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
             </fieldset>}
-            {tab === "approvals" && <><fieldset disabled={busy}>
-              <legend>When OpenDual may act</legend>
-              <p className="settings-note">Allow runs without asking, Ask waits for your approval, Deny never runs.</p>
-              {classNames.map((action) => <label key={action} className="policy-row">{classes[action]}
-                <select value={settings.policy.classes[action]} onChange={(event) => setSettings({
-                  ...settings, policy: { ...settings.policy, classes: { ...settings.policy.classes, [action]: event.target.value as Decision } },
-                })}>{decisions.map((value) => <option key={value} value={value}>{words(value)}</option>)}</select>
-              </label>)}
-            </fieldset>
-            <fieldset disabled={busy}>
-              <legend>Per tool</legend>
-              <p className="settings-note">Everything OpenDual can do on this computer. A choice here wins over the rules above.</p>
-              {tools.map((tool) => { const known = Object.hasOwn(builtInTools, tool) ? builtInTools[tool] : undefined; return <label key={tool} className="policy-row">
-                <span className="policy-tool">{known?.label ?? words(tool)}{known && <small>{known.detail}</small>}</span>
-                <select value={Object.hasOwn(settings.policy.tools ?? {}, tool) ? settings.policy.tools?.[tool] : ""}
-                  onChange={(event) => {
-                    const value = event.target.value as Decision | "";
-                    const overrides = { ...settings.policy.tools };
-                    if (value) Object.defineProperty(overrides, tool, { value, enumerable: true, configurable: true, writable: true });
-                    else delete overrides[tool];
-                    setSettings({ ...settings, policy: { ...settings.policy, tools: overrides } });
-                  }}>
-                  <option value="">{known?.alwaysAsks ? "Always asks" : "Follow the rules"}</option>
-                  {decisions.filter((value) => !known?.alwaysAsks || value === "deny" || value === settings.policy.tools?.[tool])
-                    .map((value) => <option key={value} value={value}>{words(value)}</option>)}
-                </select>
-              </label>; })}
-            </fieldset></>}
           </form>
         ) : !feedback && <p className="key-state">Loading settings…</p>)}
         {/* Without settings there is no form, but a key can still be fixed. */}

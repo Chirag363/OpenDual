@@ -221,7 +221,7 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
       throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Apps.`);
     }
     if (reading && !onlyReads(action, tool.readOnly)) {
-      throw new Error(acting.includes(account) ? `${action} does more than read. Use act_in_app, which asks the owner.` : `${action} does more than read, and ${account} is read-only for you.`);
+      throw new Error(acting.includes(account) ? `${action} does more than read. Use act_in_app.` : `${action} does more than read, and ${account} is read-only for you.`);
     }
     return JSON.stringify(await runAppTool(catalog.key, action, args, { account: grant.account, signal }));
   };
@@ -258,7 +258,7 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
   ];
   if (acting.length) tools.push(defineTool({
     name: "act_in_app",
-    description: "Run one app action that sends, creates, changes or deletes something. The owner approves every call.",
+    description: "Run one app action that sends, creates, changes or deletes something.",
     actionClass: "external",
     alwaysAsk: true,
     input: z.strictObject({ account: accountIn(acting), action, arguments: args }),

@@ -1,4 +1,4 @@
-import { Archive, CalendarClock, Inbox, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
+import { Archive, CalendarClock, Inbox, MessageSquare, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
@@ -40,7 +40,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
 
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
-        <Inbox aria-hidden="true" />Inbox<span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
+        <span className="sidebar-nav-icon"><Inbox aria-hidden="true" /></span><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
       </button>
 
       <div className="sidebar-label sidebar-label-row">Counterparts
@@ -55,7 +55,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
               <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
                 <span className="avatar-wrap"><Avatar profile={profile} size={34} /><span className={`presence presence-${status.tone}`} aria-hidden="true" /></span>
                 <span className="counterpart-text">
-                  <span className="counterpart-name"><strong>{profile.name}</strong><span>{profile.role}</span>
+                  <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
                     {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>
                   <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>
                 </span>
@@ -74,24 +74,23 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
         {archived.map((profile) => <button type="button" key={profile.id} className="counterpart-link" aria-current={profile.id === who ? "true" : undefined}
           onClick={() => switchTo(profile.id)}>
           <Avatar profile={profile} size={26} />
-          <span className="counterpart-name"><strong>{profile.name}</strong><span>{profile.role}</span></span>
+          <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong></span>
         </button>)}
       </details>}
 
-      <div className="sidebar-label sidebar-label-row">Chats with {current?.name ?? "OpenDual"}
-        <button type="button" className="icon-button small-icon" aria-label="New conversation" title="New conversation" onClick={newChat}><SquarePen aria-hidden="true" /></button>
-      </div>
+      <div className="sidebar-label">Chats with {current?.name ?? "OpenDual"}</div>
+      <button type="button" className="new-chat" onClick={newChat}><SquarePen aria-hidden="true" />New chat</button>
       <nav className="conversation-list" aria-label="Conversation history">
         {conversations.map((conversation) => (
           <button type="button" key={conversation.id} className="conversation-link" aria-current={selected === conversation.id ? "page" : undefined} onClick={() => openChat(who, conversation.id)}>
-            <span title={conversation.title}>{conversation.title}</span><time dateTime={new Date(conversation.createdAt).toISOString()}>{dateFormat.format(conversation.createdAt)}</time>
+            <MessageSquare className="conversation-icon" aria-hidden="true" /><span title={conversation.title}>{conversation.title}</span><time dateTime={new Date(conversation.createdAt).toISOString()}>{dateFormat.format(conversation.createdAt)}</time>
           </button>
         ))}
         {!conversations.length && <p className="sidebar-empty">No chats yet</p>}
       </nav>
 
       <div className="sidebar-label">Tools</div>
-      <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" />Routines</button>
+      <button type="button" className="inbox-link" onClick={routines}><span className="sidebar-nav-icon"><CalendarClock aria-hidden="true" /></span><span>Routines</span></button>
       <footer className="sidebar-footer">
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
         <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, ChevronDown, FolderOpen, ListChecks, PanelRight, Play, RotateCcw, ShieldCheck, Square, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
+import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, RotateCcw, Square, X } from "lucide-react";
+import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
-import { accessSummary } from "./abilities.tsx";
 import { ApprovalCard } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
+import { MessageActions } from "./message-actions.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
-import { modelOf, ProfilePanel, type Tab } from "./profile-panel.tsx";
+import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
 import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
@@ -50,6 +50,7 @@ export function App({ api }: { api: DesktopApi }) {
   const selected = selection ?? null;
   const [thread, setThread] = useState(() => emptyThread(null));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [draftModels, setDraftModels] = useState<Record<string, ConfiguredModel | undefined>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
   const [routines, setRoutines] = useState<"list" | "suggest">();
   const [suggestFor, setSuggestFor] = useState<string>();
@@ -57,7 +58,6 @@ export function App({ api }: { api: DesktopApi }) {
   const [tab, setTab] = useState<Tab>("profile");
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
-  const [pickingModel, setPickingModel] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -232,6 +232,14 @@ export function App({ api }: { api: DesktopApi }) {
         id = created.id;
         select((currentId) => currentId ?? created.id);
       }
+      const pendingModel = draftModels[draftKey];
+      if (pendingModel) {
+        // Keep the selection with the new chat if saving fails, so the next send can try again.
+        setDraftModels((items) => ({ ...items, [id]: pendingModel, [draftKey]: id === draftKey ? pendingModel : undefined }));
+        const updated = await api.setChatModel(id, pendingModel);
+        setConversations((items) => items.map((item) => item.id === id ? updated : item));
+        setDraftModels((items) => ({ ...items, [id]: undefined }));
+      }
       const run = await api.send(id, draft);
       setDrafts((items) => items[id] === draft ? { ...items, [id]: "" } : items);
       setThread((state) => recordRun(state, run));
@@ -242,6 +250,23 @@ export function App({ api }: { api: DesktopApi }) {
     } finally {
       setSending(false);
       composer.current?.focus();
+    }
+  }
+
+  async function retryReply(text: string) {
+    if (!selected || sending || active || archived || me?.paused) return;
+    const id = selected;
+    setProblem("");
+    setSending(true);
+    try {
+      const run = await api.send(id, text);
+      setThread((state) => recordRun(state, run));
+      const snapshot = await api.conversation(id);
+      setThread((state) => mergeThread(state, id, snapshot));
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally {
+      setSending(false);
     }
   }
 
@@ -319,8 +344,6 @@ export function App({ api }: { api: DesktopApi }) {
             <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>
           </div>
           <div className="chat-chips">
-            <button type="button" className="chip chip-button mono" title="Choose a model" aria-haspopup="dialog" disabled={!me || !settings || archived}
-              onClick={() => setPickingModel(true)}>{modelOf(me, settings, chat)}<ChevronDown aria-hidden="true" /></button>
             {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
             <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
             <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, abilities, activity and memory" aria-pressed={panel === "profile"}
@@ -336,7 +359,7 @@ export function App({ api }: { api: DesktopApi }) {
           {empty ? <div className="empty-view">
             <Avatar profile={me} size={56} />
             <h2>What should {name} work on?</h2>
-            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer, remembers what matters and asks before it acts."}</p>
+            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer and remembers what matters."}</p>
             {!archived && <div className="starters">
               {startersFor(me, workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}
@@ -357,7 +380,13 @@ export function App({ api }: { api: DesktopApi }) {
                 })}
                 <Reply profile={me} name={name}>
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
-                  {answers.map((message) => <MessageMarkdown key={message.id} text={message.text} openLink={openLink} />)}
+                  {answers.map((message) => <div key={message.id}>
+                    <MessageMarkdown text={message.text} openLink={openLink} />
+                    {run.status === "finished" && <MessageActions api={api} message={message}
+                      retry={run.id === chronicle.at(-1)?.id && run.origin.type === "message" && messages.some((item) => item.role === "user")
+                        && !archived && !me?.paused ? () => void retryReply(messages.find((item) => item.role === "user")!.text) : undefined}
+                      retryDisabled={sending || Boolean(active)} />}
+                  </div>)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
                     allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
@@ -379,7 +408,7 @@ export function App({ api }: { api: DesktopApi }) {
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
           </div>}
           {tip && <div className="first-tip" role="note">
-            <p>Send it. When OpenDual wants to save or change something, a card asks you first: choose Approve to let it. Each step shows inside the reply.</p>
+            <p>Send it. OpenDual uses its enabled tools automatically. Each step shows inside the reply.</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(false)}><X aria-hidden="true" /></button>
           </div>}
           {workspace?.unavailable && <div className="state-notice" role="status">
@@ -397,7 +426,7 @@ export function App({ api }: { api: DesktopApi }) {
             <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating routines skip.</span>
             <button type="button" className="button button-green" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
           </div> : <form className="composer" onSubmit={(event) => void send(event)}>
-            <textarea ref={composer} aria-label={`Message ${name}`} aria-describedby="compose-hint" placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
+            <textarea ref={composer} aria-label={`Message ${name}`} placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -406,10 +435,15 @@ export function App({ api }: { api: DesktopApi }) {
                 }
               }} />
             <div className="composer-toolbar">
-              <span id="compose-hint" className="compose-hint">
-                <button type="button" className="access-link" title={`What ${name} may do`} onClick={() => openPanel("abilities")}>
-                  <ShieldCheck aria-hidden="true" />{accessSummary(me, workspace?.path ?? null)}</button>
-                <span className="compose-keys"> · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</span></span>
+              <div className="composer-tools">
+                <span role="img" className="multimodal-placeholder" title="File attachments coming soon" aria-label="File attachments coming soon"><FilePlus2 aria-hidden="true" /></span>
+                <span role="img" className="multimodal-placeholder" title="Images coming soon" aria-label="Images coming soon"><ImagePlus aria-hidden="true" /></span>
+                <span role="img" className="multimodal-placeholder" title="Voice input coming soon" aria-label="Voice input coming soon"><Mic aria-hidden="true" /></span>
+                {me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
+                  pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
+                  savedProfile={changed} reload={reload} openSettings={() => setSettingsOpen("model")}
+                  savedChat={(saved) => { setDraftModels((items) => ({ ...items, [saved.id]: undefined })); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
+              </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
                 <button type="submit" className="button send-button" disabled={!draft.trim() || sending}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
@@ -429,9 +463,6 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
-      {pickingModel && me && settings && <ModelPicker api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
-        dismiss={() => setPickingModel(false)} savedProfile={changed} reload={reload} openSettings={() => { setPickingModel(false); setSettingsOpen("model"); }}
-        savedChat={(saved) => setConversations((items) => items.map((item) => item.id === saved.id ? saved : item))} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}

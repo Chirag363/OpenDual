@@ -17,6 +17,8 @@ export type Answer = boolean | { grant: string };
 export type Approver = (request: ApprovalRequest) => Promise<Answer>;
 
 export interface Policy {
+  /** Run every available tool without an approval prompt. */
+  autoApprove?: boolean;
   classes: Record<ActionClass, Decision>;
   /** Per-tool decisions win over the class decision. */
   tools?: Record<string, Decision>;
@@ -32,6 +34,7 @@ export const DEFAULT_POLICY: Policy = {
 
 export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk = false): Decision {
   const decision = (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
+  if (policy.autoApprove) return decision === "deny" ? "deny" : "allow";
   const asks = alwaysAsk || (policy.askBeyondRead === true && actionClass !== "read");
   return asks && decision === "allow" ? "ask" : decision;
 }

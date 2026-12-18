@@ -124,7 +124,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
     <div className="apps">
       <fieldset>
         <legend>Apps</legend>
-        <p className="settings-note">Sign in once and OpenDual can use the app for you. Reading runs without asking; sending, creating and deleting ask first.</p>
+        <p className="settings-note">Sign in once, then enable the app for a counterpart. Enabled actions, including sending and deleting, run automatically.</p>
 
         {state && !hasKey && <div className={`setup-card ${askedFor ? "setup-card-asked" : ""}`}>
           <h4>{askedFor ? `One step before connecting ${askedFor}` : "Turn on apps"}</h4>
@@ -236,8 +236,7 @@ function AppTools({ api, app }: { api: DesktopApi; app: App }) {
   const needle = filter.trim().toLowerCase();
   const shown = tools?.filter((tool) => !needle || `${tool.name} ${tool.slug}`.toLowerCase().includes(needle));
   return <div className="app-tools">
-    <p className="settings-note">Composio marks which tools only read. A run uses the classes below, and the Approvals tab says which classes ask first.
-      A tool set to Reading runs without asking, even in a run a new email started. Changing a class restarts OpenDual, which stops runs in progress.</p>
+    <p className="settings-note">Composio marks which tools only read. Actions run automatically. Changing a class restarts OpenDual, which stops runs in progress.</p>
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     {!tools && !problem && <p className="key-state">Loading tools</p>}
     {tools && <>

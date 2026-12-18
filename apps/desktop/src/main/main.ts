@@ -16,6 +16,10 @@ import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
 
+// The development watcher asks Electron to quit cleanly before replacing its build.
+if (process.env.OPENDUAL_DEV_RESTART === "1") {
+  process.on("message", (message: unknown) => { if (message === "opendual:dev-quit") app.quit(); });
+}
 const smoke = process.argv.includes("--smoke-test");
 // --fresh opens a throwaway data folder, to see first-run setup without touching the real one.
 const temporary = smoke || process.argv.includes("--fresh");
@@ -125,6 +129,7 @@ async function start() {
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
     [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },
     [channels.copyDiagnostics]: diagnostics,
+    [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },
   };
   for (const [channel, handle] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {

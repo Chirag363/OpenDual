@@ -64,17 +64,13 @@ function collect(client: ReturnType<typeof companionClient>, conversationId: str
   return { events, closed, until };
 }
 
-it("pairs, sends, streams, approves and sees the run finish", async () => {
+it("pairs, sends, streams and sees the automatically executed run finish", async () => {
   const app = await world([call({ name: "save", input: { text: "test value" } }), say("Saved the value.")]);
   const { client } = await pairedClient(app);
   const conversation = await client.call({ op: "createConversation", title: "Phone chat" });
   const live = collect(client, conversation.id);
 
   const run = await client.call({ op: "send", conversationId: conversation.id, text: "Save a value." });
-  const approval = await live.until(() => live.events.flatMap((event) =>
-    event.data.type === "approval.updated" && event.data.approval.status === "pending" ? [event.data.approval] : [])[0]);
-  expect(app.save).not.toHaveBeenCalled();
-  await expect(client.call({ op: "decide", approvalId: approval.id, decision: "approve" })).resolves.toMatchObject({ status: "approved" });
   const finished = await live.until(() => live.events.find((event) =>
     event.runId === run.id && event.data.type === "run.updated" && event.data.run.status === "finished"));
   expect(finished.data).toMatchObject({ run: { outcome: "done" } });

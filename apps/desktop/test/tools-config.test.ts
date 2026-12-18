@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTools } from "@opendual/tools";
-import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
+import { scriptedProvider } from "@opendual/core/providers/scripted";
 import { startHost } from "@opendual/host";
 import { readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
@@ -229,7 +229,7 @@ it("moves to another folder, stands in for a missing one, and changes nothing wh
   const project = join(base, "project");
   mkdirSync(directory, { recursive: true });
   mkdirSync(project);
-  const provider = scriptedProvider([call({ name: "write_note", input: { text: "x" } }), say("Saved.")]);
+  const provider = scriptedProvider([() => new Promise(() => {})]);
   const start = () => startHost({ dataDir: directory, port: 0, provider });
   let host = await start();
   const client = async () => hostClient(Number(new URL(host.url).port), readToken(directory));
@@ -246,7 +246,7 @@ it("moves to another folder, stands in for a missing one, and changes nothing wh
 
     const chat = await service.create("Waiting");
     const run = await service.send(chat.id, "Save a note");
-    await expect.poll(async () => (await service.inbox()).active[0]?.state).toBe("waiting");
+    await expect.poll(async () => (await service.inbox()).active[0]?.state).toBe("working");
     await expect(service.setFolder(base)).rejects.toThrow("still working");
     await service.stop(run.id);
   } finally {

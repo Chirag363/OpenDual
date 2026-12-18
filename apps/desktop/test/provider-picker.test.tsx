@@ -17,7 +17,9 @@ it("shows every provider at once, with the saved one chosen and Claude's plan cl
 it("uses a logo where there is one, and the first letter where there is not", () => {
   expect(logoOf("googlecalendar")).toBeTruthy();
   expect(renderToStaticMarkup(<Logo id="gmail" name="Gmail" />)).toContain("<img");
-  expect(renderToStaticMarkup(<Logo id="groq" name="Groq" />)).toMatch(/>G<\/span>/);
+  expect(renderToStaticMarkup(<Logo id="groq" name="Groq" />)).toContain("<img");
+  expect(renderToStaticMarkup(<Logo id="unknown" name="Unknown" />)).toMatch(/>U<\/span>/);
+  for (const { id } of presets.filter(({ id }) => id !== "custom")) expect(logoOf(id), id).toBeTruthy();
 });
 
 it("ships logos that are only drawings: nothing that runs or loads from elsewhere", () => {

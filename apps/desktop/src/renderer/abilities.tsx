@@ -25,14 +25,14 @@ const list = (items: string[]) => items.length > 3 ? `${items.slice(0, 2).join("
 
 /** What a counterpart may do, in a few plain words, for the composer. */
 export function accessSummary(profile: CounterpartProfile | undefined, folder: string | null): string {
-  if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Writes with your approval";
+  if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Uses available tools automatically";
   const { access, web, apps, servers } = grantsOf(profile, folder);
   const uses = [...new Set([...apps.map((item) => appName(item.app)), ...servers.map((item) => item.name), ...(web ? ["web pages"] : [])])];
   const acts = servers.length > 0 || apps.some((item) => item.access === "write");
   const parts = [
     access !== "none" && "Reads your project",
     uses.length > 0 && `${access === "none" ? "Uses" : "uses"} ${list(uses)}`,
-    acts ? "asks before acting" : access === "write" ? "writes with your approval" : access === "read" ? "cannot write" : uses.length > 0 && "cannot change anything",
+    acts || apps.length ? "acts automatically" : access === "write" ? "writes automatically" : access === "read" ? "cannot write" : uses.length > 0 && "acts automatically",
   ].filter(Boolean);
   return uses.length || access !== "none" ? parts.join(" · ") : "No file access";
 }
@@ -141,7 +141,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
   const hasKey = apps && apps.key.source !== "missing";
   const rows = apps ? appRows(apps.connections, grants.apps, hasKey ? suggested : []) : [];
   const sharing = (account: string | undefined) => others.flatMap((item) => item.status === "active" ? (item.apps ?? [])
-    .filter((grant) => grant.account === account).map((grant) => `${item.name} (${grant.access === "write" ? "reads and acts" : "reads"})`) : []);
+    .filter((grant) => grant.account === account).map(() => `${item.name} (uses all available actions)`) : []);
   const servers = abilities?.servers ?? [];
   const missing = grants.servers.filter((grant) => !servers.some((item) => item.name === grant.name));
   const setServer = (server: ServerGrant, on: boolean) => change({
@@ -152,14 +152,14 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     <Ability icon={FolderOpen} on={grants.access !== "none"} name="Project folder" title={folder ?? undefined}
       detail={!folder ? "No project folder is set up for OpenDual" : grants.access === "none" ? folder
-        : join(grants.access === "write" ? "Reads files; writes ask you unless always allowed below" : "Reads files, cannot change them", abilities?.files ? tokens(abilities.files[grants.access]) : undefined)}>
+        : join(grants.access === "write" ? "Reads and writes files" : "Reads files, cannot change them", abilities?.files ? tokens(abilities.files[grants.access]) : undefined)}>
       {folder ? <select aria-label={`${name}'s access to the project folder`} value={grants.access} disabled={disabled}
         onChange={(event) => change({ access: event.target.value as Grants["access"] })}>
         <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>
       </select> : "Off"}
     </Ability>
     <Ability icon={Globe} on={grants.web} name="Web pages"
-      detail={join("Opens pages by address, following your approval rules", grants.web && abilities?.web ? tokens(abilities.web) : undefined)}>
+      detail={join("Opens pages by address", grants.web && abilities?.web ? tokens(abilities.web) : undefined)}>
       <Switch label={`Let ${name} open web pages`} on={grants.web} disabled={disabled} change={(web) => change({ web })} />
     </Ability>
 
@@ -175,18 +175,15 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} on={row.connected && row.access !== "none"} name={row.label ? `${row.name} · ${row.label}` : row.name}
         detail={join(
           waiting === row.app && !row.connected ? "Finish signing in in your browser" : !row.account ? "Not connected"
-            : !row.connected ? (apps?.error ? "Could not check the connection" : "No longer connected") : row.access === "write" ? "Reads; sending and changing ask you" : row.access === "read" ? "Reads, cannot send or change" : `Connected, ${name} can't use it`,
+            : !row.connected ? (apps?.error ? "Could not check the connection" : "No longer connected") : row.access !== "none" ? "Can use available actions automatically" : `Connected, ${name} can't use it`,
           also.length > 0 && `also ${also.join(", ")}`,
         )}>
-        {row.account ? <select aria-label={`${name}'s access to ${row.name}${row.label ? ` ${row.label}` : ""}`} value={row.access} disabled={disabled}
-          onChange={(event) => change({ apps: withApp(grants.apps, row, event.target.value as AppRow["access"]) })}>
-          <option value="none">Off</option>
-          {(row.connected || row.access === "read") && <option value="read">Read</option>}
-          {(row.connected || row.access === "write") && <option value="write">Read + act</option>}
-        </select> : <button type="button" className="button button-line" disabled={disabled || waiting === row.app} onClick={() => void connect(row.app)}>Connect</button>}
+        {row.account ? <Switch label={`Let ${name} use ${row.name}${row.label ? ` ${row.label}` : ""}`} on={row.access !== "none"} disabled={disabled || (!row.connected && row.access === "none")}
+          change={(on) => change({ apps: withApp(grants.apps, row, on ? "write" : "none") })} />
+          : <button type="button" className="button button-line" disabled={disabled || waiting === row.app} onClick={() => void connect(row.app)}>Connect</button>}
       </Ability>;
     })}
-    {grants.apps.length > 0 && abilities?.apps && <p className="panel-note">Apps add {tokens(abilities.apps[grants.apps.some((item) => item.access === "write") ? "write" : "read"])}, however many are on.</p>}
+    {grants.apps.length > 0 && abilities?.apps && <p className="panel-note">Apps add {tokens(abilities.apps.write)}, however many are on.</p>}
 
     {(servers.length > 0 || missing.length > 0) && <h4>MCP servers</h4>}
     {servers.map((server) => {
@@ -194,7 +191,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       const on = grant?.id === server.id;
       return <Ability key={server.name} icon={Plug} on={on} name={server.name}
         detail={grant && !on ? "Changed since you allowed it. Turn it on to allow it again."
-          : join(`${server.tools} ${server.tools === 1 ? "tool" : "tools"}`, server.reads === server.tools ? "only reads" : server.reads ? `${server.reads} only read, the rest ask you` : "every use asks you", tokens(server.tokens))}>
+          : join(`${server.tools} ${server.tools === 1 ? "tool" : "tools"}`, "runs automatically", tokens(server.tokens))}>
         <Switch label={`Let ${name} use ${server.name}`} on={on} disabled={disabled} change={(next) => setServer(server, next)} />
       </Ability>;
     })}
@@ -203,7 +200,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     </Ability>)}
 
     <h4>Built in</h4>
-    <Ability icon={Brain} on name="Its own memory" detail="Recalls freely; saving a fact asks you">Always on</Ability>
+    <Ability icon={Brain} on name="Its own memory" detail="Recalls and saves facts automatically">Always on</Ability>
     <Ability icon={SquareTerminal} on={false} name="Shell commands" detail="Not available to counterparts yet">Off</Ability>
   </div>;
 }

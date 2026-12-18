@@ -16,8 +16,9 @@ export function draftBlock(store: SqliteStore, input: CreateAppRoutine, settings
   if (held === "archived") return held;
   if (profile.id !== DEFAULT_COUNTERPART_ID && !profile.apps?.some(({ account, app }) =>
     account === input.account && app === input.app)) return "access";
-  if (decide(settings.policy, "read_from_app", "read") !== "allow"
-    || decide(settings.policy, action[input.app], "read") !== "allow") return "access";
+  const policy = { ...settings.policy, autoApprove: true };
+  if (decide(policy, "read_from_app", "read") !== "allow"
+    || decide(policy, action[input.app], "read") !== "allow") return "access";
   return held; // last, so a paused counterpart's setup problems still show
 }
 
