@@ -2,7 +2,7 @@
 // for Git to run and other places to read, so Git never sees them: it works from a temporary copy of the repository's
 // bookkeeping with settings of our own, and from the repository's stored objects.
 import { execFile } from "node:child_process";
-import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { defineTool, type Tool } from "@opendual/core/tools";
@@ -112,6 +112,10 @@ async function standIn(root: string, dir: string, signal: AbortSignal): Promise<
   for (const part of ["HEAD", "packed-refs", "index", ...shared, "shallow", "info/exclude", "info/attributes"]) {
     if ((await info(join(source, part)))?.isFile()) await copyFile(join(source, part), join(dir, part));
   }
+  // Copying an index gives it a new timestamp. Git uses that timestamp to detect racy
+  // same-size edits, so make the temporary index conservatively older than its entries.
+  // Use a nonzero time: Git treats a zero index timestamp as unavailable.
+  if ((await info(join(dir, "index")))?.isFile()) await utimes(join(dir, "index"), 1, 1);
   // --file reads that one file, and no file it includes.
   const { code, out } = await git(root, dir, ["config", "--file", join(source, "config"), "--null", "--list"], {}, signal);
   if (code) return "Git could not read this repository's settings.";
