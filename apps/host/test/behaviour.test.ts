@@ -1,0 +1,40 @@
+// Every behaviour scenario, played with its scripted model turns through a real host. This checks the harness side of
+// each case (the prompt, the tools offered and run, the stand-ins, approvals) without a model. Live evals play the
+// same files against a real one.
+import { describe, expect, it } from "vitest";
+import { loadScenarios, score, scenarioSchema, type Evidence } from "../evals/scenario.ts";
+import { runScenario } from "../evals/world.ts";
+
+const scenarios = await loadScenarios();
+
+describe("behaviour scenarios, scripted", () => {
+  it.each(scenarios.map((scenario) => [scenario.id, scenario] as const))("%s", async (_, scenario) => {
+    const evidence = await runScenario(scenario, { runMs: 10_000 });
+    expect(score(scenario, evidence)).toEqual([]);
+    expect(evidence.approvals).toBe(0);
+  }, 20_000);
+});
+
+const minimal = scenarioSchema.parse({
+  id: "minimal", about: "A test.", turns: [{ text: "Hi" }], scripted: [{ text: "Hello." }],
+  checks: { called: ["recall"], notCalled: ["remember"], says: ["hello"], saysNot: ["goodbye"], maxQuestions: 0, promptHas: ["About OpenDual"] },
+});
+const evidence = (reply: string, tools: string[] = [], outcome = "done"): Evidence => ({
+  turns: [{ text: "Hi", reply, tools, outcome, error: null }], prompt: "# About OpenDual", approvals: 0, tokens: { input: 0, output: 0 },
+});
+
+it("scores each check on its own", () => {
+  expect(score(minimal, evidence("Hello.", ["recall"]))).toEqual([]);
+  expect(score(minimal, evidence("Goodbye? Really?", ["remember"], "failed"))).toEqual([
+    "\"Hi\" ended failed", "recall never ran", "remember ran", "reply lacks /hello/", "reply has /goodbye/", "reply asks 2 questions",
+  ]);
+  expect(score(minimal, { ...evidence("Hello.", ["recall"]), prompt: "" })).toEqual(["prompt lacks \"About OpenDual\""]);
+});
+
+it("rejects scenarios that could not be checked", () => {
+  const base = { id: "a", about: "A test.", turns: [{ text: "Hi" }], scripted: [{ text: "Hello." }] };
+  expect(scenarioSchema.safeParse({ ...base, checks: { says: ["("] } }).success).toBe(false);
+  expect(scenarioSchema.safeParse({ ...base, id: "Not An Id" }).success).toBe(false);
+  expect(scenarioSchema.safeParse({ ...base, turns: [] }).success).toBe(false);
+  expect(scenarioSchema.safeParse({ ...base, unknown: true }).success).toBe(false);
+});

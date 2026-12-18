@@ -30,7 +30,8 @@
     "packages/*/test",
     "packages/*/evals",
     "apps/*/src",
-    "apps/*/test"
+    "apps/*/test",
+    "apps/*/evals"
   ],
   "exclude": [
     "apps/mobile"

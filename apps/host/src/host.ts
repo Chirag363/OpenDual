@@ -45,14 +45,16 @@ export interface HostOptions {
   system?: string;
   /** Replaces the default tools: the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
+  /** Added to the default tools, each replacing a default one of the same name (evals: stand-in apps and web pages). */
+  standIns?: readonly Tool[];
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
-  /** Replaces finding the owner's Codex (tests). */
-  codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv };
+  /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
+  codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
 
 export interface OpenDualHost {
@@ -170,7 +172,8 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       });
       const redact = options.redactProviderError ?? secretRedactor(process.env);
       for (const problem of loaded.problems) console.warn(`OpenDual tools: ${redact(problem)}`);
-      tools = [...builtIn, ...loaded.tools];
+      const replaced = new Set(options.standIns?.map((tool) => tool.name));
+      tools = [...builtIn, ...loaded.tools].filter((tool) => !replaced.has(tool.name)).concat(options.standIns ?? []);
     }
     const ledger = store.schedule;
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
@@ -211,7 +214,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     return codexFound ??= await findCodex();
   };
   // OpenDual's own Codex folder, so the owner connects ChatGPT here and never finds the terminal's sign-in already in use.
-  const codexEnv = { ...(options.codex?.env ?? process.env), CODEX_HOME: join(options.dataDir, "codex") };
+  const codexEnv = { ...(options.codex?.env ?? process.env), CODEX_HOME: options.codex?.home ?? join(options.dataDir, "codex") };
   mkdirSync(codexEnv.CODEX_HOME, { recursive: true });
   const engine = codexEngine(codexCommand, codexEnv);
   const codex = codexModels(engine);

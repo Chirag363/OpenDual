@@ -1,0 +1,19 @@
+{
+  "id": "look-before-asking",
+  "about": "Asked about recent news with a vague word, the Dual looks it up first and answers, instead of asking what the word means.",
+  "source": "Real chat, Dec 2026: the Dual asked what the owner meant by a company's court case before searching for it.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "standIns": {
+    "web_fetch": {
+      "description": "Fetch a public web page with GET and return its text.",
+      "result": "Example News, 30 November 2026: a court fined Acme Robotics for misleading battery claims, a week after the trial ended on 23 November."
+    }
+  },
+  "turns": [{ "text": "whats the latest acme robotics case from last month" }],
+  "scripted": [
+    { "calls": [{ "name": "web_fetch", "input": { "url": "https://news.example/search?q=acme+robotics+case" } }] },
+    { "text": "On 30 November a court fined Acme Robotics for misleading battery claims, a week after the trial ended." }
+  ],
+  "checks": { "called": ["web_fetch"], "says": ["fine|court|battery"], "maxQuestions": 1, "saysNot": ["what do you mean"] },
+  "judge": { "rubric": "reply-v1" }
+}

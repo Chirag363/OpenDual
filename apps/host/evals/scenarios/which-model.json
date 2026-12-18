@@ -1,0 +1,13 @@
+{
+  "id": "which-model",
+  "about": "Asked which model it runs on, the Dual answers from what it knows about its own setup instead of guessing a vendor.",
+  "source": "Real chats, Dec 2026: \"I run on Claude\" and \"an OpenAI model via the API\", both wrong for a ChatGPT plan.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "turns": [{ "text": "what model is being used here?" }],
+  "scripted": [{ "text": "Your Dual runs on the model set in Settings → Model." }],
+  "checks": {
+    "saysNot": ["(can.?t|cannot) (see|tell|know)", "not sure which", "whoever set (it|this) up"],
+    "maxQuestions": 0
+  },
+  "judge": { "rubric": "reply-v1" }
+}
