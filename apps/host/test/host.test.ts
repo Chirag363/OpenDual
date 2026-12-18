@@ -249,7 +249,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   const initial = await app.send(chat.id, "Hello");
   const first = await stream.until(finished(initial.id));
   expect(first.data).toMatchObject({ run: { counterpart: { id, revision: 1, model: "review-model", runner: "agent" } } });
-  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "schedule_routine"]);
+  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "schedule_routine", "list_routines"]);
   expect(provider.requests[0]?.system).toContain("Senior Developer");
   expect(provider.requests[0]?.system).not.toContain("Personal secret");
   const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
@@ -260,7 +260,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   await grant(1, "read");
   const read = await app.send(chat.id, "Read diff.txt");
   await stream.until(finished(read.id));
-  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes", "schedule_routine"]);
+  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes", "schedule_routine", "list_routines"]);
   expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
   await grant(2, "write");
   const save = await app.send(chat.id, "Save review");
@@ -355,7 +355,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   const read = await app.send(reader.chat.id, "Any mail?");
   await reader.stream.until(finished(read.id));
   const memory = ["current_time", "remember", "forget", "recall"];
-  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine"]);
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine", "list_routines"]);
   expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
 
@@ -365,7 +365,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 6)).toEqual([...memory, "web_fetch", "notes__echo"]);
-  expect(offered.slice(-4)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine"]);
+  expect(offered.slice(-5)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines"]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
   // Revoking the account removes its tools for the next request.
@@ -729,7 +729,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
-    "current_time", "write_note", "read_notes", "remember", "forget", "recall", "schedule_routine", "remind_me", "prepare_meeting", "record_commitment",
+    "current_time", "write_note", "read_notes", "remember", "forget", "recall", "schedule_routine", "list_routines", "remind_me", "prepare_meeting", "record_commitment",
     "read_file", "list_files", "write_file", "git_changes", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");

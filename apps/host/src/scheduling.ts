@@ -301,6 +301,29 @@ export function schedulingTools(store: SqliteStore, clock: SchedulerClock) {
       },
     }),
     defineTool({
+      name: "list_routines", actionClass: "read",
+      description: "List what is scheduled for the owner in every conversation with you: automations, reminders, follow-ups and meeting prep, "
+        + "with when each runs next, whether it is on, and how its last run ended. Check this before saying what is or is not scheduled.",
+      input: z.strictObject({}),
+      run: (_input, { signal, runId }) => {
+        signal.throwIfAborted();
+        const run = runId && store.getRun(runId);
+        if (!run) throw new Error("Only a host conversation can list routines.");
+        // Each Dual sees the routines of its own conversations, as each has its own memory.
+        const dual = (id: string | undefined) => id ?? DEFAULT_COUNTERPART_ID;
+        const mine = dual(store.getConversation(run.conversationId)?.counterpartId);
+        const found = store.schedule.overview(clock.now()).filter(({ conversation }) => dual(conversation.counterpartId) === mine);
+        if (!found.length) return "Nothing is scheduled.";
+        return JSON.stringify(found.map(({ routine, conversation, last }) => ({
+          kind: routine.kind === "cron" ? "automation" : routine.kind,
+          ...(routine.kind === "cron" && { name: routine.name, cron: routine.cron, timeZone: routine.timeZone, on: routine.enabled !== false, last }),
+          nextRun: new Date(routine.dueAt).toISOString(),
+          conversation: conversation.id === run.conversationId ? "this one" : conversation.title,
+          task: routine.prompt.slice(0, 500),
+        })));
+      },
+    }),
+    defineTool({
       // Always asks: the text comes back later as a scheduled run, so the owner sees every reminder before it exists.
       name: "remind_me", actionClass: "write", alwaysAsk: true,
       description: "Schedule a one-off reminder in this conversation. Use an ISO date and time with the owner's time zone offset.",
