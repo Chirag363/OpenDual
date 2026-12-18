@@ -224,6 +224,7 @@ export function startScheduler(
         const origin = {
           type: "schedule", kind: routine.kind, routineId: routine.id,
           ...(routine.kind === "cron" && routine.draftOnly && { draftOnly: true as const }),
+          ...(routine.kind === "cron" && routine.actions && { actions: true as const }),
           ...(routine.kind === "cron" && routine.saves && { saves: true as const }),
           ...(routine.kind === "follow_up" && { commitmentId: routine.commitmentId }),
           ...(routine.kind === "meeting" && { meeting: routine.meeting }),
@@ -247,6 +248,20 @@ export function startScheduler(
 
 export function schedulingTools(store: SqliteStore, clock: SchedulerClock) {
   return [
+    defineTool({
+      name: "schedule_routine", actionClass: "write",
+      description: "Schedule a recurring task requested by the owner in this conversation. Use a five-field cron expression and an IANA time zone; ask for missing details. The task runs using the counterpart's available tools while OpenDual is running. Describe the actual task in prompt, including the destination and instructions. Never claim it ran when only scheduled.",
+      input: z.strictObject({ cron: z.string().trim().min(1).max(120), timeZone: z.string().trim().min(1).max(100), prompt: z.string().trim().min(1).max(16_000) }),
+      run: ({ cron, timeZone, prompt }, { signal, runId }) => {
+        signal.throwIfAborted();
+        const run = runId && store.getRun(runId);
+        if (!run || run.origin.type !== "message") throw new Error("Only an owner's chat request can create a routine.");
+        if (store.schedule.count(run.conversationId) >= MAX_ROUTINES) throw new Error(`This conversation can have at most ${MAX_ROUTINES} routines.`);
+        const routine = store.schedule.createRoutine(run.conversationId, { cron, timeZone, prompt, actions: true }, clock.now());
+        if (!routine) throw new Error("The schedule or time zone is invalid.");
+        return `Routine scheduled. The next run is ${new Date(routine.dueAt).toISOString()} (${timeZone}). OpenDual must be running to execute it; missed times are combined when it returns.`;
+      },
+    }),
     defineTool({
       // Always asks: the text comes back later as a scheduled run, so the owner sees every reminder before it exists.
       name: "remind_me", actionClass: "write", alwaysAsk: true,

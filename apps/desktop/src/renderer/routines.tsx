@@ -49,7 +49,7 @@ export function RoutineRow({ item, name, archived, busy, toggle, open }: {
   const { routine, last, conversation } = item;
   const enabled = routine.enabled !== false;
   const status = archived ? "Archived" : !enabled ? "Paused" : `Next · ${date.format(routine.dueAt)} ${time.format(routine.dueAt)}`;
-  const drafts = routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID;
+  const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
   return <article className="routine-row">
     <div>
       <button type="button" className="link-button" onClick={open}>{name} · {conversation.title}</button>
@@ -114,7 +114,8 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
       if (event) {
         if (!source || (source.app !== "gmail" && source.app !== "googlecalendar")) throw new Error("Select a connected account.");
         await api.createAppRoutine({ app: source.app, account: source.id, conversationId: chat, prompt: draft.prompt.trim() });
-      } else await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz, ...(saves && canSave && { saves: true as const }) });
+      } else await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz,
+        ...(saves && canSave ? { saves: true as const } : { draftOnly: true as const }) });
       saved(id);
     } catch (reason) {
       setError(errorText(reason, "Could not save the routine."));
@@ -176,7 +177,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
         : <>
           <label className="phone-toggle"><input type="checkbox" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} />Let it read and save project files</label>
           {!canSave && <p className="settings-note">Give {person?.name} read + write access to the project folder in Abilities first.</p>}
-          <p className="routine-note">{saves && canSave ? "Name the folder to save in above. Saving asks you, except in folders you always allow in Abilities."
+          <p className="routine-note">{saves && canSave ? "Name the folder to save in above. The routine can read and save project files automatically."
             : "Drafts use this chat without opening apps or files."} If this computer is off, missed times become one {saves && canSave ? "request" : "draft"} when it comes back online.</p>
         </>}
       {error && <p role="alert" className="inline-error">{error}</p>}
