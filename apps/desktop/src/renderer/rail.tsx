@@ -40,7 +40,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
 
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
-        <span className="sidebar-nav-icon"><Inbox aria-hidden="true" /></span><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
+        <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
       </button>
 
       <div className="sidebar-label sidebar-label-row">Counterparts
@@ -90,7 +90,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </nav>
 
       <div className="sidebar-label">Tools</div>
-      <button type="button" className="inbox-link" onClick={routines}><span className="sidebar-nav-icon"><CalendarClock aria-hidden="true" /></span><span>Automations</span></button>
+      <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
       <footer className="sidebar-footer">
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
         <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
