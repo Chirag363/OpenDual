@@ -25,7 +25,7 @@ import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Ca
 import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
-import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
+import { ASSISTANT_SYSTEM, assistantTools, withAbout } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
@@ -234,10 +234,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
     ownerContext: (system) => {
       const current = settings();
-      const withName = withOwner(system, current.owner);
+      const withName = withOwner(withAbout(system), current.owner);
       return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
     },
-    system: () => withOwnerProfile(withOwner(options.system ?? ASSISTANT_SYSTEM, settings().owner), options.dataDir),
+    system: () => withOwnerProfile(withOwner(withAbout(options.system ?? ASSISTANT_SYSTEM), settings().owner), options.dataDir),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {

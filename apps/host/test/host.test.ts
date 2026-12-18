@@ -17,6 +17,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { z, type ZodType } from "zod";
+import { withAbout } from "../src/assistant.ts";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 import { HISTORY_CHARS } from "../src/memory.ts";
@@ -208,7 +209,7 @@ it("saves the owner's notes and shares them, not the default Dual's prompt, with
   expect((await app.json("/v1/settings", settingsSchema, "PUT", { ...settled, ownerNotesShared: undefined })).ownerNotesShared).toBe(true);
   const run = await app.send(chat.id, "Hello again");
   await app.stream(chat.id).until(finished(run.id));
-  expect(provider.requests[1]?.system).toMatch(/^You are Dev[\s\S]*# Owner profile\nPrefers metric units\.$/);
+  expect(provider.requests[1]?.system).toMatch(/^You are Dev[\s\S]*# About OpenDual[\s\S]*# Owner profile\nPrefers metric units\.$/);
   expect(provider.requests[1]?.system).not.toContain("Personal secret");
 });
 
@@ -748,8 +749,8 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   const run = await first.send(conversation.id, "Remember my coffee preference.");
   await stream.until(finished(run.id));
   expect(firstProvider.requests.map(({ system }) => system)).toEqual([
-    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
-    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
+    `${withAbout("Base prompt")}\n\n# Owner profile\nPrefer concise status updates.`,
+    `${withAbout("Base prompt")}\n\n# Owner profile\nPrefer concise status updates.`,
   ]);
   await first.host.close();
 
@@ -759,7 +760,7 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   const next = await second.create();
   const recall = await second.send(next.id, "What kind of milk do I take?");
   await second.stream(next.id).until(finished(recall.id));
-  expect(secondProvider.requests[0]?.system).toBe("Base prompt\n\n# Owner profile\nPrefer detailed status updates.");
+  expect(secondProvider.requests[0]?.system).toBe(`${withAbout("Base prompt")}\n\n# Owner profile\nPrefer detailed status updates.`);
   expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
     content: [{ type: "tool_result", content: JSON.stringify({ searched: "keywords", facts: [fact], summaries: [] }) }],
   });
@@ -1111,7 +1112,7 @@ it("asks a new owner for setup, tells the model who they are, and treats older s
   const conversation = await app.create();
   const run = await app.send(conversation.id, "Hello");
   await app.stream(conversation.id).until(finished(run.id));
-  expect(provider.requests[0]?.system).toBe("Base prompt\n\nThe owner is Ana. Their time zone is Europe/Ljubljana.");
+  expect(provider.requests[0]?.system).toBe(`${withAbout("Base prompt")}\n\nThe owner is Ana. Their time zone is Europe/Ljubljana.`);
 
   const { setupDone: _, ...older } = fresh;
   await app.json("/v1/settings", settingsSchema, "PUT", older);
