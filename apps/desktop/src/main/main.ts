@@ -95,6 +95,7 @@ async function start() {
     [channels.appRoutines]: service.appRoutines, [channels.createAppRoutine]: service.createAppRoutine,
     [channels.enableAppRoutine]: service.enableAppRoutine,
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
+    [channels.updateRoutine]: service.updateRoutine, [channels.runRoutine]: service.runRoutine, [channels.deleteRoutine]: service.deleteRoutine,
     [channels.conversation]: service.conversation, [channels.send]: service.send,
     [channels.stop]: service.stop, [channels.decide]: service.decide,
     [channels.workspace]: service.workspace,

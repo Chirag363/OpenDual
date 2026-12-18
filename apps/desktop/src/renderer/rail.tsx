@@ -90,7 +90,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </nav>
 
       <div className="sidebar-label">Tools</div>
-      <button type="button" className="inbox-link" onClick={routines}><span className="sidebar-nav-icon"><CalendarClock aria-hidden="true" /></span><span>Routines</span></button>
+      <button type="button" className="inbox-link" onClick={routines}><span className="sidebar-nav-icon"><CalendarClock aria-hidden="true" /></span><span>Automations</span></button>
       <footer className="sidebar-footer">
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
         <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />

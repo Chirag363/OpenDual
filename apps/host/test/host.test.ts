@@ -940,7 +940,42 @@ it("fires cron on schedule and persists the occurrence behind a busy conversatio
   await stream.until(finished(runs[1]!.id));
   expect(provider.requests[1]?.messages.at(-1)?.content).toBe("Summarize my agenda.");
   expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-04T09:01:00Z") }]);
-  expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(204);
+  expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(200);
+});
+
+it("edits, runs now and deletes an automation, and lists one-off scheduled work in the overview", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([
+    call({ name: "remind_me", input: { at: "2026-12-03T10:00:00Z", text: "Stretch" } }), say("Reminder set."),
+    say("Digest is ready."),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const conversation = await app.create();
+  const base = `/v1/conversations/${conversation.id}`;
+  const stream = app.stream(conversation.id);
+  const reminder = await app.send(conversation.id, "Remind me to stretch at 10.");
+  await stream.until(finished(reminder.id));
+  // A pending reminder is visible in the automations overview before it fires.
+  const pending = await app.json("/v1/routines", routineOverviewSchema);
+  expect(pending.map(({ routine }) => routine.kind)).toEqual(["reminder"]);
+  expect(pending[0]?.upcoming).toEqual([]);
+
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST",
+    { name: "Morning briefing", cron: "1 9 * * *", timeZone: "UTC", prompt: "Brief me." });
+  const edited = await app.json(`/v1/routines/${routine.id}`, routineSchema, "PUT",
+    { name: "Weekly digest", cron: "0 17 * * 5", timeZone: "UTC", prompt: "Digest the week." });
+  expect(edited).toMatchObject({ name: "Weekly digest", prompt: "Digest the week.", dueAt: Date.parse("2026-12-04T17:00:00Z") });
+  expect((await app.raw(`/v1/routines/${routine.id}`, "PUT", { cron: "invalid" })).status).toBe(400);
+  expect(await app.json(`/v1/routines/${routine.id}`, routineSchema, "PUT", { enabled: false })).toMatchObject({ enabled: false });
+  // Run now fires a paused automation once and leaves it enabled.
+  expect(await app.json(`/v1/routines/${routine.id}/run`, routineSchema, "POST", {})).toMatchObject({ enabled: true, dueAt: clock.now() });
+  clock.advance(0);
+  const runs = await app.json(`${base}/runs`, runsSchema);
+  await stream.until(finished(runs[1]!.id));
+  expect(provider.requests[2]?.messages.at(-1)?.content).toBe("Digest the week.");
+  const removed = await app.json(`/v1/routines/${routine.id}`, routineSchema, "DELETE");
+  expect(removed).toMatchObject({ id: routine.id });
+  expect((await app.json("/v1/routines", routineOverviewSchema)).map(({ routine: item }) => item.kind)).toEqual(["reminder"]);
 });
 
 it("routes a Gmail event only to a granted chat and runs its draft without tools", async () => {
@@ -1253,7 +1288,7 @@ it("ends a request, refuses messages and skips routines once a counterpart uses 
   const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Again" }));
   expect([refused.status, (await refused.json()).code]).toEqual([409, "daily-limit"]);
   clock.advance(120_000);
-  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.routine.skipReason).toBe("daily-limit");
+  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.routine).toMatchObject({ skipReason: "daily-limit" });
   await app.json(path, counterpartProfileSchema, "PUT", { revision: 2, dailyTokens: null });
   const back = await app.send(chat.id, "Again");
   expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });

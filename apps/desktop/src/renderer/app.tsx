@@ -416,14 +416,14 @@ export function App({ api }: { api: DesktopApi }) {
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("folder")}>Check folder</button>
           </div>}
           {suggestFor === who && me && !archived && <div className="state-notice">
-            <button className="link-button" onClick={() => { setSuggestFor(undefined); setRoutines("suggest"); }}>Set up a suggested routine for {me.name}</button>
+            <button className="link-button" onClick={() => { setSuggestFor(undefined); setRoutines("suggest"); }}>Set up a suggested automation for {me.name}</button>
             <button className="quiet-button" onClick={() => setSuggestFor(undefined)}>Dismiss</button>
           </div>}
           {archived && me ? <div className="archived-bar" role="status">
-            <span><strong>{name} is archived.</strong> Its chats are read-only, and its routines are paused.</span>
+            <span><strong>{name} is archived.</strong> Its chats are read-only, and its automations are paused.</span>
             <button type="button" className="button button-green" onClick={() => void bringBack(me, { status: "active" })}><RotateCcw aria-hidden="true" />Restore</button>
           </div> : me?.paused ? <div className="archived-bar" role="status">
-            <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating routines skip.</span>
+            <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating automations skip.</span>
             <button type="button" className="button button-green" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
           </div> : <form className="composer" onSubmit={(event) => void send(event)}>
             <textarea ref={composer} aria-label={`Message ${name}`} placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}

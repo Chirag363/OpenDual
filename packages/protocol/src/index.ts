@@ -37,6 +37,8 @@ export const createConversationSchema = z.strictObject({
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
 export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
 export const createRoutineSchema = z.strictObject({
+  /** What the owner calls this automation in the Automations list. */
+  name: z.string().trim().min(1).max(200).optional(),
   draftOnly: z.literal(true).optional(),
   actions: z.literal(true).optional(),
   /** May use the project folder: saves without asking only where the owner always allows it. */
@@ -60,7 +62,7 @@ export const meetingSchema = z.strictObject({
 });
 export type Meeting = z.infer<typeof meetingSchema>;
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), name: z.string().optional(), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
@@ -68,6 +70,15 @@ export const routineSchema = z.discriminatedUnion("kind", [
 /** A commitment whose action ran successfully. Its details are written by the assistant. */
 export const commitmentSchema = commitmentDetailsSchema.extend({ id: idSchema, conversationId: idSchema, recordedAt: timestamp });
 export const routineEnabledSchema = z.strictObject({ enabled: z.boolean() });
+/** What an owner may change about a saved cron automation. At least one field is required. */
+export const updateRoutineSchema = z.strictObject({
+  name: z.string().trim().min(1).max(200).optional(),
+  prompt: sendMessageSchema.shape.text.optional(),
+  cron: z.string().trim().min(1).max(120).optional(),
+  timeZone: z.string().trim().min(1).max(100).optional(),
+  enabled: z.boolean().optional(),
+}).refine((value) => Object.values(value).some((field) => field !== undefined), "Nothing to update.");
+export type UpdateRoutine = z.infer<typeof updateRoutineSchema>;
 export const routinesSchema = z.array(routineSchema);
 export const commitmentsSchema = z.array(commitmentSchema);
 export type OwnerRoutine = z.infer<typeof routineSchema>;
@@ -86,7 +97,9 @@ export const messageSchema = z.object({
 });
 const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
 export const routineOverviewSchema = z.array(z.object({
-  routine: routineSchema.options[0], conversation: conversationSchema,
+  /** Every automation and one-off scheduled run, not just recurring ones. */
+  routine: routineSchema,
+  conversation: conversationSchema,
   last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
   upcoming: z.array(timestamp),
 }));

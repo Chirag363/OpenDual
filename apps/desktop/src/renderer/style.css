@@ -727,6 +727,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .routine-bar [aria-pressed="true"] { background: var(--raised); color: var(--accent-ink); }
 .routine-bar .button { margin-left: auto; }
 .routine-row, .routine-day { display: grid; align-items: center; gap: 18px; border-top: 1px solid var(--line); padding: 16px 0; grid-template-columns: minmax(0, 1fr) auto; }
+
+.routine-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
 .routine-row p { font-size: 14px; line-height: 1.5; margin: 5px 0; }
 .routine-row div, .routine-day button { overflow-wrap: anywhere; }
 .routine-row small, .routine-note { display: block; color: var(--text-2); font-size: 13px; line-height: 1.6; }

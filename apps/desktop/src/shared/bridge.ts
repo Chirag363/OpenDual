@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -76,6 +76,9 @@ export interface DesktopApi {
   enableAppRoutine(id: string, enabled: boolean): Promise<AppRoutine[]>;
   schedule(id: string, input: CreateRoutine): Promise<OwnerRoutine>;
   enableRoutine(id: string, enabled: boolean): Promise<OwnerRoutine>;
+  updateRoutine(id: string, input: UpdateRoutine): Promise<OwnerRoutine>;
+  runRoutine(id: string): Promise<OwnerRoutine>;
+  deleteRoutine(id: string): Promise<OwnerRoutine>;
   create(title: string, counterpartId?: string): Promise<Conversation>;
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
@@ -164,6 +167,9 @@ export const channels = {
   enableAppRoutine: "opendual:enable-app-routine",
   schedule: "opendual:schedule",
   enableRoutine: "opendual:enable-routine",
+  updateRoutine: "opendual:update-routine",
+  runRoutine: "opendual:run-routine",
+  deleteRoutine: "opendual:delete-routine",
   createCounterpart: "opendual:create-counterpart",
   updateCounterpart: "opendual:update-counterpart",
   abilities: "opendual:abilities",

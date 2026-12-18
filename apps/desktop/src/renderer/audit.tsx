@@ -26,7 +26,7 @@ export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
   if (entry.outcome === "done") return { text, warn: false };
   return { text: `${text} · ${entry.outcome === "failed" ? "It failed" : "It may not have finished"}`, warn: true };
 }
-const started: Record<string, string> = { schedule: "Routine", connector: "App event", hand_off: "Live conversation" };
+const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation" };
 
 interface List { entries: AuditEntry[]; more: boolean }
 /** A newer first page over the list on screen: keeps the older pages below it, unless so much happened that they no longer meet. */

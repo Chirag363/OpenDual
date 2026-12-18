@@ -16,7 +16,7 @@ import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { runAppTool } from "@opendual/tools/apps";
 import {
-  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
@@ -635,13 +635,23 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return respond(response, 200, store.schedule.overview(options.scheduleClock.now()));
     }
     if (collection === "routines" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
-      const { enabled } = await readJson(request, routineEnabledSchema);
-      return respond(response, 200, found(store.schedule.setEnabled(id, enabled, options.scheduleClock.now())));
+      const input = await readJson(request, updateRoutineSchema);
+      const existing = found(store.schedule.get(id));
+      const editsSchedule = input.name !== undefined || input.prompt !== undefined || input.cron !== undefined || input.timeZone !== undefined;
+      if (editsSchedule && existing.kind !== "cron") throw new RequestError(409, "Only a recurring automation can be edited.");
+      if (editsSchedule && store.schedule.update(id, input, options.scheduleClock.now()) === undefined) {
+        throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
+      }
+      if (input.enabled !== undefined) found(store.schedule.setEnabled(id, input.enabled, options.scheduleClock.now()));
+      return respond(response, 200, found(store.schedule.get(id)));
+    }
+    if (collection === "routines" && id && action === "run" && method === "POST" && idSchema.safeParse(id).success) {
+      return respond(response, 200, found(store.schedule.runNow(id, options.scheduleClock.now())));
     }
     if (collection === "routines" && id && !action && method === "DELETE" && idSchema.safeParse(id).success) {
+      const removed = found(store.schedule.get(id));
       if (!store.schedule.cancel(id)) throw new RequestError(404, "Not found.");
-      response.writeHead(204).end();
-      return;
+      return respond(response, 200, removed);
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));

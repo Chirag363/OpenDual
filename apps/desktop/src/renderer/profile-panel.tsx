@@ -136,7 +136,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <label className="switch-row">Pause {profile.name}<input type="checkbox" role="switch" className="switch" checked={profile.paused ?? false} disabled={granting}
             onChange={(event) => void save({ paused: event.target.checked }, "Could not change this.")} /></label>
-          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts, and repeating routines skip until you resume." : "Pausing stops what it is doing now, cancels waiting messages and holds its routines."}
+          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts, and repeating automations skip until you resume." : "Pausing stops what it is doing now, cancels waiting messages and holds its automations."}
             {!scoped && " New email is not checked while paused, and email older than two days is not picked up later."}</p>
           <DailyLimit key={profile.dailyTokens ?? "none"} value={profile.dailyTokens ?? null} disabled={granting} stops={working && scoped}
             save={(dailyTokens) => void save({ dailyTokens }, "Could not save the limit.")} />
@@ -192,6 +192,6 @@ function DailyLimit({ value, disabled, stops, save }: { value: number | null; di
       <label>Most tokens in 24 hours<input type="number" min={1000} max={1_000_000_000} step={1} placeholder="No limit" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <button className="button button-line" disabled={disabled || next === value}>Save limit</button>
     </div>
-    <p className="panel-note">At the limit it stops and says so, and routines wait or skip. Reminders still arrive.{stops && " Saving stops what it is working on now."}</p>
+    <p className="panel-note">At the limit it stops and says so, and automations wait or skip. Reminders still arrive.{stops && " Saving stops what it is working on now."}</p>
   </form>;
 }

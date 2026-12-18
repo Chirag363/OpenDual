@@ -69,7 +69,7 @@ it("says what archiving stops before it happens", () => {
   const html = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[...activity]} dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(html).toContain("1 chat in progress stop now.");
   expect(html).toContain("1 chat waiting for your approval is cancelled.");
-  expect(html).toContain("routines and reminders pause");
+  expect(html).toContain("automations and reminders pause");
   const idle = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[]} dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(idle).toContain("no work stops");
 });
