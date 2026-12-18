@@ -53,7 +53,7 @@ function grantedTools(profile: CounterpartProfile, { workspace, web, servers = [
     const server = servers.find((item) => item.name === name && item.id === id);
     for (const tool of server?.tools ?? []) tools.push({ ...tool, alwaysAsk: tool.alwaysAsk || tool.actionClass !== "read" });
   }
-  if (apps && profile.apps?.length) tools.push(...grantedAppTools(apps, profile.apps.map((grant) => ({ ...grant, access: "write" }))));
+  if (apps && profile.apps?.length) tools.push(...grantedAppTools(apps, profile.apps));
   return tools;
 }
 

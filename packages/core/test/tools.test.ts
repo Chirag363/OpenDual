@@ -3,9 +3,9 @@ import { z } from "zod";
 import { decide, DEFAULT_POLICY } from "../src/policy.ts";
 import { defineTool, toolSpec } from "../src/tools.ts";
 
-it("automatically allows forced approvals and existing policy decisions when enabled", () => {
+it("automatically approves requests while preserving explicit denials", () => {
   const policy = { ...DEFAULT_POLICY, autoApprove: true, askBeyondRead: true, tools: { send: "deny" as const } };
-  expect(decide(policy, "send", "external", true)).toBe("allow");
+  expect(decide(policy, "send", "external", true)).toBe("deny");
   expect(decide(policy, "save", "write", true)).toBe("allow");
 });
 

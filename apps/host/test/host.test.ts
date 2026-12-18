@@ -346,7 +346,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   const account = "gmail (Work)";
   const send = { name: "act_in_app", input: { account, action: "GMAIL_SEND_EMAIL", arguments: { to: "a@example.com" } } };
   const provider = scriptedProvider([
-    // An older read grant now gets the acting tool; sending through the read tool remains rejected.
+    // A read grant cannot send, including through the read tool.
     call(send), call({ name: "read_from_app", input: { account, action: "GMAIL_SEND_EMAIL" } }),
     call({ name: "read_from_app", input: { account, action: "GMAIL_FETCH_EMAILS" } }), say("Read"),
     call(send), say("Sent"), call(send),
@@ -370,9 +370,9 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   const read = await app.send(reader.chat.id, "Any mail?");
   await reader.stream.until(finished(read.id));
   const memory = ["current_time", "remember", "forget", "recall"];
-  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "act_in_app"]);
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app"]);
   expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
-  expect(ran).toEqual(["GMAIL_SEND_EMAIL ca_work", "GMAIL_FETCH_EMAILS ca_work"]);
+  expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
 
   const sent = await app.send(writer.chat.id, "Send it");
   await writer.stream.until(finished(sent.id));
@@ -387,7 +387,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   await app.json(`/v1/counterparts/${writer.profile.id}`, counterpartProfileSchema, "PUT", { revision: 1, apps: [] });
   const revoked = await app.send(writer.chat.id, "And again");
   await writer.stream.until(finished(revoked.id));
-  expect(ran).toHaveLength(3);
+  expect(ran).toHaveLength(2);
 
   const dual = await app.raw(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}`, "PUT", { revision: 1, web: true });
   expect(dual.status).toBe(400);

@@ -33,8 +33,8 @@ export const DEFAULT_POLICY: Policy = {
 };
 
 export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk = false): Decision {
-  if (policy.autoApprove) return "allow";
   const decision = (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
+  if (policy.autoApprove) return decision === "deny" ? "deny" : "allow";
   const asks = alwaysAsk || (policy.askBeyondRead === true && actionClass !== "read");
   return asks && decision === "allow" ? "ask" : decision;
 }
