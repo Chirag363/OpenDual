@@ -892,6 +892,27 @@ it("runs a chat-created routine with the scoped counterpart's current grants", a
   expect(existsSync(join(root, "revoked.txt"))).toBe(false);
 });
 
+it("does not execute a queued action routine after it is disabled", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const provider = scriptedProvider([async () => { await busy; return { text: "Done" }; }]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const chat = await app.create();
+  const base = `/v1/conversations/${chat.id}`;
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST", { cron: "1 9 * * *", timeZone: "UTC", prompt: "Run an action.", actions: true });
+  const stream = app.stream(chat.id);
+  const running = await app.send(chat.id, "Hold this run.");
+  await stream.until((event) => event.data.type === "run.updated" && event.data.run.id === running.id && event.data.run.status === "running");
+  clock.advance(60_000);
+  const runs = await app.json(`${base}/runs`, runsSchema);
+  await app.json(`/v1/routines/${routine.id}`, routineSchema, "PUT", { enabled: false });
+  release();
+  const result = await stream.until(finished(runs[1]!.id));
+  expect(result.data).toMatchObject({ run: { outcome: "host_error" } });
+  expect(provider.requests).toHaveLength(1);
+});
+
 it("fires cron on schedule and persists the occurrence behind a busy conversation", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
   let release!: () => void;

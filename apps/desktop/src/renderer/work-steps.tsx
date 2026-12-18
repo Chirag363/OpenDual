@@ -30,6 +30,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   act_in_app: (_path, input) => `Used an app: ${appAction(input)}`,
   write_note: () => "Saved a note",
   read_notes: () => "Read your notes",
+  schedule_routine: () => "Scheduled a routine",
   remind_me: () => "Set a reminder",
   prepare_meeting: () => "Scheduled meeting prep",
   record_commitment: () => "Recorded a promise",
