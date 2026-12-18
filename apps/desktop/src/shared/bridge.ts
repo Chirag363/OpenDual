@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -102,6 +102,8 @@ export interface DesktopApi {
   revokeGrant(id: string): Promise<StandingGrant[]>;
   /** What a counterpart did beyond reading, newest first; `before` is the last entry's seq. */
   audit(id: string, before?: number): Promise<AuditEntry[]>;
+  /** What a counterpart's model is told on a chat turn, section by section. */
+  prompt(id: string): Promise<PromptPreview>;
   spending(): Promise<Spending>;
   /** The model for one chat, or null for the counterpart's. */
   setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
@@ -178,6 +180,7 @@ export const channels = {
   allowFolder: "opendual:allow-folder",
   revokeGrant: "opendual:revoke-grant",
   audit: "opendual:audit",
+  prompt: "opendual:prompt",
   spending: "opendual:spending",
   setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { abilitiesOf, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -529,6 +529,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const before = url.searchParams.get("before");
       if (before !== null && !/^\d+$/.test(before)) throw new RequestError(400, "Invalid page.");
       return respond(response, 200, store.audit(id, before === null ? Number.MAX_SAFE_INTEGER : validate(cursorSchema, Number(before)), AUDIT_PAGE));
+    }
+    if (collection === "counterparts" && action === "prompt" && method === "GET" && id && idSchema.safeParse(id).success) {
+      const profile = found(store.getCounterpart(id));
+      let sections: PromptSection[];
+      try {
+        sections = promptFor(id === DEFAULT_COUNTERPART_ID ? undefined : counterpartIdentity(profile));
+      } catch (error) {
+        // A broken owner profile stops runs too; say why instead of a bare error.
+        throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");
+      }
+      return respond(response, 200, sections.map((section) => ({ ...section, chars: section.text.length })));
     }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
     if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {

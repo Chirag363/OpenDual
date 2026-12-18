@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  appRoutinesSchema, auditSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, auditSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -1097,6 +1097,33 @@ it("skips cron occurrences while the routine's last run is still unfinished", as
   expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-03T09:04:00Z") }]);
   release();
   await stream.until(finished(first!.id));
+});
+
+it("previews exactly the prompt each Dual's model receives", async () => {
+  const provider = scriptedProvider([say("Hi."), say("Hi from Dev.")]);
+  const app = await fixture({ provider, system: "Base prompt" });
+  writeFileSync(join(app.dataDir, "owner.md"), "Prefers metric units.");
+  const text = (preview: z.infer<typeof promptPreviewSchema>) => preview.map((section) => section.text).join("\n\n");
+
+  const chat = await app.create();
+  const run = await app.send(chat.id, "Hello");
+  await app.stream(chat.id).until(finished(run.id));
+  const preview = await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/prompt`, promptPreviewSchema);
+  expect(preview.map(({ id }) => id)).toEqual(["identity", "about", "profile"]);
+  expect(preview[0]).toMatchObject({ label: "Who it is", text: "Base prompt", chars: 11 });
+  expect(text(preview)).toBe(provider.requests[0]?.system);
+
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },
+  });
+  const devChat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const devRun = await app.send(devChat.id, "Hello");
+  await app.stream(devChat.id).until(finished(devRun.id));
+  const dev = await app.json(`/v1/counterparts/${id}/prompt`, promptPreviewSchema);
+  expect(dev.map(({ id: section }) => section)).toEqual(["identity", "about"]); // the profile is not shared with it
+  expect(text(dev)).toBe(provider.requests[1]?.system);
+  expect((await app.raw(`/v1/counterparts/${randomUUID()}/prompt`)).status).toBe(404);
 });
 
 it("asks a new owner for setup, tells the model who they are, and treats older saved settings as set up", async () => {

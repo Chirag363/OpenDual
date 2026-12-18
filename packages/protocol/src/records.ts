@@ -17,6 +17,10 @@ export const auditEntrySchema = z.object({
 export const auditSchema = z.array(auditEntrySchema);
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
 
+/** A Dual's system prompt for an ordinary chat turn, section by section, as the model receives it. */
+export const promptPreviewSchema = z.array(z.object({ id: z.string(), label: z.string(), text: z.string(), chars: z.int() }));
+export type PromptPreview = z.infer<typeof promptPreviewSchema>;
+
 /** Tokens by day (this computer's time zone), counterpart and model. Cached input counts as input. */
 export const spendingSchema = z.object({
   days: z.array(z.string()),

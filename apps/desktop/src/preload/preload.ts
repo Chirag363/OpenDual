@@ -38,6 +38,7 @@ const api: DesktopApi = {
   allowFolder: (id, input) => ipcRenderer.invoke(channels.allowFolder, id, input),
   revokeGrant: (id) => ipcRenderer.invoke(channels.revokeGrant, id),
   audit: (id, before) => ipcRenderer.invoke(channels.audit, id, before),
+  prompt: (id) => ipcRenderer.invoke(channels.prompt, id),
   spending: () => ipcRenderer.invoke(channels.spending),
   setChatModel: (id, model) => ipcRenderer.invoke(channels.setChatModel, id, model),
   ownerProfile: () => ipcRenderer.invoke(channels.ownerProfile),

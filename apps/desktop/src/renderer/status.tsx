@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type PromptPreview, type Settings } from "@opendual/protocol";
 import type { AppsState, DesktopApi, HostStatus, PhoneState } from "../shared/bridge.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { checkConnection, errorText, presetOf, type Check } from "../shared/model-setup.ts";
@@ -13,6 +13,7 @@ export function StatusSection({ api }: { api: DesktopApi }) {
   const [apps, setApps] = useState<AppsState>();
   const [phone, setPhone] = useState<PhoneState>();
   const [report, setReport] = useState<string>();
+  const [prompt, setPrompt] = useState<PromptPreview>();
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [refresh, again] = useState(0);
@@ -97,6 +98,19 @@ export function StatusSection({ api }: { api: DesktopApi }) {
       <p className="key-state">{!phone ? "Checking…" : !phone.enabled ? "Phone access is off."
         : `${phone.running ? "Listening for your phone" : "Not listening"} · ${phone.devices.filter(({ status }) => status === "paired").length} paired`}</p>
       {phone?.error && <p className="inline-error">{phone.error}</p>}
+    </fieldset>
+    <fieldset>
+      <legend>What your Dual reads</legend>
+      <p className="settings-note">The instructions your Dual gets before every chat, exactly as the model receives them. Useful when an answer seems off.</p>
+      <div className="status-actions">
+        <button type="button" className="button button-line" disabled={Boolean(busy) || host?.running === false}
+          onClick={() => void act("prompt", async () => setPrompt(await api.prompt(DEFAULT_COUNTERPART_ID)))}>
+          {prompt ? "Refresh" : "Show instructions"}</button>
+      </div>
+      {prompt && prompt.map((section) => <details key={section.id}>
+        <summary>{section.label} · {section.chars.toLocaleString()} characters</summary>
+        <pre className="status-report">{section.text}</pre>
+      </details>)}
     </fieldset>
     <fieldset>
       <legend>Report a problem</legend>

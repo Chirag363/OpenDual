@@ -1,6 +1,6 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  auditSchema, createGrantSchema, cursorSchema, spendingSchema, standingGrantsSchema,
+  auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, standingGrantsSchema,
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
@@ -152,6 +152,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async audit(id: unknown, before?: unknown) {
       const page = before === undefined ? "" : `?before=${cursorSchema.parse(before)}`;
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/audit${page}`, auditSchema);
+    },
+    async prompt(id: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/prompt`, promptPreviewSchema);
     },
     async spending() {
       return (await supervisor.client()).request("/v1/spending", spendingSchema);
