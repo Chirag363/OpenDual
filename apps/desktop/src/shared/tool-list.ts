@@ -6,6 +6,7 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   recall: { label: "Search memory", detail: "Looks through saved facts and earlier chats" },
   remember: { label: "Remember a fact", detail: "Saves something about you for later chats" },
   forget: { label: "Forget a fact", detail: "Deletes one saved fact" },
+  schedule_routine: { label: "Schedule a routine", detail: "Runs a recurring task in this chat at the time you choose" },
   remind_me: { label: "Set a reminder", detail: "Messages you in the chat at a time you choose", alwaysAsks: true },
   prepare_meeting: { label: "Prepare for a meeting", detail: "Gathers what it remembers shortly before the start" },
   record_commitment: { label: "Track a promise", detail: "Notes what you promised, to whom and by when", alwaysAsks: true },

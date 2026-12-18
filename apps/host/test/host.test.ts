@@ -249,7 +249,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   const initial = await app.send(chat.id, "Hello");
   const first = await stream.until(finished(initial.id));
   expect(first.data).toMatchObject({ run: { counterpart: { id, revision: 1, model: "review-model", runner: "agent" } } });
-  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall"]);
+  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "schedule_routine"]);
   expect(provider.requests[0]?.system).toContain("Senior Developer");
   expect(provider.requests[0]?.system).not.toContain("Personal secret");
   const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
@@ -260,7 +260,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   await grant(1, "read");
   const read = await app.send(chat.id, "Read diff.txt");
   await stream.until(finished(read.id));
-  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes"]);
+  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes", "schedule_routine"]);
   expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
   await grant(2, "write");
   const save = await app.send(chat.id, "Save review");
@@ -355,7 +355,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   const read = await app.send(reader.chat.id, "Any mail?");
   await reader.stream.until(finished(read.id));
   const memory = ["current_time", "remember", "forget", "recall"];
-  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app"]);
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine"]);
   expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
 
@@ -365,7 +365,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 6)).toEqual([...memory, "web_fetch", "notes__echo"]);
-  expect(offered.slice(-3)).toEqual(["find_app_actions", "read_from_app", "act_in_app"]);
+  expect(offered.slice(-4)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine"]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
   // Revoking the account removes its tools for the next request.
@@ -729,7 +729,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
-    "current_time", "write_note", "read_notes", "remember", "forget", "recall", "remind_me", "prepare_meeting", "record_commitment",
+    "current_time", "write_note", "read_notes", "remember", "forget", "recall", "schedule_routine", "remind_me", "prepare_meeting", "record_commitment",
     "read_file", "list_files", "write_file", "git_changes", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
@@ -843,6 +843,75 @@ function scheduleClock(start: string) {
     },
   };
 }
+
+it("creates a recurring task from chat and executes it with the counterpart's tools", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([
+    call({ name: "schedule_routine", input: { cron: "1 9 * * *", timeZone: "UTC", prompt: "Save the daily note." } }),
+    say("Scheduled."), call({ name: "write_note", input: { text: "Daily result" } }), say("Saved."),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const chat = await app.create();
+  const stream = app.stream(chat.id);
+  const initial = await app.send(chat.id, "Save a daily note at 9:01 UTC.");
+  await stream.until(finished(initial.id));
+  const [routine] = await app.json(`/v1/conversations/${chat.id}/routines`, routinesSchema);
+  expect(routine).toMatchObject({ kind: "cron", actions: true, dueAt: Date.parse("2026-12-03T09:01:00Z") });
+  clock.advance(60_000);
+  const runs = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
+  await stream.until(finished(runs[1]!.id));
+  expect(provider.requests[2]?.tools.map((tool) => tool.name)).toContain("write_note");
+  expect(readFileSync(join(app.dataDir, "notes.md"), "utf8")).toContain("Daily result");
+});
+
+it("runs a chat-created routine with the scoped counterpart's current grants", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([
+    call({ name: "schedule_routine", input: { cron: "1 9 * * *", timeZone: "UTC", prompt: "Save the daily file." } }), say("Scheduled."),
+    call({ name: "write_file", input: { path: "daily.txt", content: "Done" } }), say("Saved."),
+    call({ name: "write_file", input: { path: "revoked.txt", content: "Denied" } }), say("Access unavailable."),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
+  const profile = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id: randomUUID(), templateId: "custom", templateVersion: 1, name: "Helper", workspace: { root, access: "write" },
+  });
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: profile.id });
+  const stream = app.stream(chat.id);
+  const initial = await app.send(chat.id, "Save a daily file at 9:01 UTC.");
+  await stream.until(finished(initial.id));
+  clock.advance(60_000);
+  const runs = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
+  await stream.until(finished(runs[1]!.id));
+  expect(readFileSync(join(root, "daily.txt"), "utf8")).toBe("Done");
+  await app.json(`/v1/counterparts/${profile.id}`, counterpartProfileSchema, "PUT", { revision: 1, workspace: null });
+  clock.advance(86_400_000);
+  const next = await app.json(`/v1/conversations/${chat.id}/runs`, runsSchema);
+  await stream.until(finished(next[2]!.id));
+  expect(provider.requests[4]?.tools.map((tool) => tool.name)).not.toContain("write_file");
+  expect(existsSync(join(root, "revoked.txt"))).toBe(false);
+});
+
+it("does not execute a queued action routine after it is disabled", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const provider = scriptedProvider([async () => { await busy; return { text: "Done" }; }]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const chat = await app.create();
+  const base = `/v1/conversations/${chat.id}`;
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST", { cron: "1 9 * * *", timeZone: "UTC", prompt: "Run an action.", actions: true });
+  const stream = app.stream(chat.id);
+  const running = await app.send(chat.id, "Hold this run.");
+  await stream.until((event) => event.data.type === "run.updated" && event.data.run.id === running.id && event.data.run.status === "running");
+  clock.advance(60_000);
+  const runs = await app.json(`${base}/runs`, runsSchema);
+  await app.json(`/v1/routines/${routine.id}`, routineSchema, "PUT", { enabled: false });
+  release();
+  const result = await stream.until(finished(runs[1]!.id));
+  expect(result.data).toMatchObject({ run: { outcome: "host_error" } });
+  expect(provider.requests).toHaveLength(1);
+});
 
 it("fires cron on schedule and persists the occurrence behind a busy conversation", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");

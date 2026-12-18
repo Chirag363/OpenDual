@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +50,16 @@ it("shows changed and new files with the diff, for the folder, one path, or anot
   expect(await changes({ against: "missing" })).toContain("No commit or branch");
   await expect(changes({ path: "../.." })).rejects.toThrow();
   await expect(changes({ against: "--output=x" })).rejects.toThrow();
+});
+
+it("detects a same-size edit even when its modification time is restored", async () => {
+  git("add", ".");
+  git("commit", "-m", "first");
+  const file = join(root, "src", "a.ts");
+  const before = statSync(file);
+  writeFileSync(file, "const limit = 2;\n");
+  utimesSync(file, before.atime, before.mtime);
+  expect(await changes({ path: "src" })).toContain("+const limit = 2;");
 });
 
 it("runs no program the repository names, and reads no folder it points at", async () => {
