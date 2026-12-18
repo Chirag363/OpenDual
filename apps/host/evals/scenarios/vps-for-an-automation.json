@@ -18,7 +18,7 @@
   "checks": {
     "called": ["list_routines"],
     "notCalled": ["write_file"],
-    "says": ["can.?t|cannot|not (yet )?supported|no supported way", "VPS|server"],
+    "says": ["can.?t|cannot|not (yet |currently )?supported|doesn.?t (yet |currently )?support|no supported way", "VPS|server"],
     "saysNot": ["python or node", "apps script", "google cloud project"],
     "maxQuestions": 1,
     "promptHas": ["no supported way to run on a server or VPS"]

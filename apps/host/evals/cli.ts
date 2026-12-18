@@ -61,6 +61,8 @@ const reportSchema = z.object({
   model: z.string(), judge: z.string().nullable(), rubric: z.string(), at: z.string(),
   cases: z.record(z.string(), z.object({
     runs: z.int(), passed: z.int(), meanScore: z.number().nullable(), tokens: z.number(), failures: z.array(z.string()), reasons: z.array(z.string()),
+    /** The last reply of each run that failed, to see why. */
+    replies: z.array(z.string()).default([]),
   })),
 });
 type Report = z.infer<typeof reportSchema>;
@@ -95,6 +97,7 @@ async function live(options: { only?: string[]; repeat: number; compare?: string
       const failures = new Set<string>();
       const reasons = new Set<string>();
       const scores: number[] = [];
+      const replies: string[] = [];
       let passed = 0;
       let tokens = 0;
       for (let attempt = 1; attempt <= options.repeat; attempt++) {
@@ -109,6 +112,7 @@ async function live(options: { only?: string[]; repeat: number; compare?: string
           for (const reason of verdict?.reasons ?? []) reasons.add(reason);
           for (const failure of found) failures.add(failure);
           if (passes(found, verdict)) passed++;
+          else replies.push(evidence.turns.at(-1)?.reply ?? "");
           console.log(passes(found, verdict) ? "pass" : "fail");
         } catch (error) {
           failures.add(error instanceof Error ? error.message : String(error));
@@ -117,7 +121,7 @@ async function live(options: { only?: string[]; repeat: number; compare?: string
       }
       report.cases[scenario.id] = {
         runs: options.repeat, passed, meanScore: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
-        tokens: Math.round(tokens / options.repeat), failures: [...failures], reasons: [...reasons],
+        tokens: Math.round(tokens / options.repeat), failures: [...failures], reasons: [...reasons], replies,
       };
     }
   } finally {
@@ -143,6 +147,7 @@ function markdown(report: Report, older?: Report): string {
     "# OpenDual behaviour evals", "",
     `Model ${report.model}, judge ${report.judge ?? "none"} with ${report.rubric}, ${report.at}.${older ? ` Compared with ${older.model} on ${older.at}; changes in points.` : ""}`, "",
     "| Case | Passed | Judge | Tokens per run | Notes |", "| --- | --- | --- | --- | --- |", ...rows, "",
+    ...Object.entries(report.cases).flatMap(([id, item]) => item.replies.map((reply) => `## ${id}, a failed reply\n\n${reply.replace(/^/gm, "> ")}\n`)),
   ].join("\n");
 }
 
