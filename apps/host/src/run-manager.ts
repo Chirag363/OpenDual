@@ -14,6 +14,7 @@ import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
+import { checkReply } from "./reply-checks.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 export { INTERRUPTED_NOTE } from "@opendual/core/orchestrator";
@@ -30,6 +31,8 @@ interface RunManagerOptions {
   /** A run's system prompt, as sections, for a Dual and the settings its model runs with. */
   prompt: (scope: { id: string; settings: Settings }) => PromptSection[];
   tools: readonly Tool[];
+  /** Hold back a reply that fails a check and let the model try once more, instead of only logging it. */
+  correctReplies?: boolean;
   publish: (event: StreamEvent) => void;
   /** Embeddings for searching memory by meaning, when the owner chose a server for them. */
   embedder?: () => Embedder | undefined;
@@ -92,6 +95,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
     runners: {
       agent: agentRunner({
         provider: options.provider, memory, tools: options.tools, followUpTools: [followUpTool],
+        replyChecks: { check: checkReply, correct: options.correctReplies ?? false },
         redactProviderError: options.redactProviderError,
       }),
       realtime: realtimeRunner({ provider: options.provider, memory, redactProviderError: options.redactProviderError }),

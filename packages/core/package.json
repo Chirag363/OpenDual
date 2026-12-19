@@ -8,6 +8,7 @@
     "./loop": "./src/loop.ts",
     "./orchestrator": "./src/orchestrator.ts",
     "./policy": "./src/policy.ts",
+    "./reply-checks": "./src/reply-checks.ts",
     "./store": "./src/store.ts",
     "./tools": "./src/tools.ts",
     "./types": "./src/types.ts",

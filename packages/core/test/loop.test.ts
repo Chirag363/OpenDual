@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { runAgent, type RunOptions } from "../src/loop.ts";
 import { ProviderBreaker } from "../src/guards.ts";
+import { DEFAULT_POLICY } from "../src/policy.ts";
+import { replyChecker } from "../src/reply-checks.ts";
 import { defineTool } from "../src/tools.ts";
 import type { MessageParam, RunEvent } from "../src/types.ts";
 import { call, say, scriptedProvider, type ScriptedTurn } from "../src/providers/scripted.ts";
@@ -364,5 +366,51 @@ describe("review fixes", () => {
     expect(result.outcome).toBe("done");
     const sent = provider.requests[1]!.messages;
     expect(sent.at(-1)).toMatchObject({ role: "user" });
+  });
+});
+
+describe("reply checks", () => {
+  const correct = { policy: { ...DEFAULT_POLICY, tools: { save: "allow" as const } }, replyChecks: { check: replyChecker([]), correct: true } };
+  const checked = (events: RunEvent[]) => events.flatMap((event) => event.type === "reply.checked" ? [[event.check, event.corrected]] : []);
+
+  it("holds back a false claim, lets the model do the work, and keeps only the true reply", async () => {
+    const { result, events, provider } = await run([say("✅ Saved."), call({ name: "save", input: { text: "a" } }), say("Saved it.")], correct);
+    expect(result).toMatchObject({ outcome: "done", text: "Saved it.", steps: 3 });
+    expect(checked(events)).toEqual([["claimed", true]]); // and the true claim passes
+    const second = provider.requests[1]!.messages;
+    expect(JSON.stringify(second[1])).toContain("✅ Saved.");
+    expect(second[2]).toMatchObject({ role: "user", content: expect.stringContaining("[Note from the OpenDual host") });
+    // The note stays where it was said while the run goes on, and neither is saved.
+    expect(provider.requests[2]!.messages.slice(0, 3)).toEqual(second);
+    expect(result.added).toHaveLength(3);
+    expect(JSON.stringify(result.added)).not.toMatch(/✅|Note from/);
+  });
+
+  it("corrects once a run, then keeps the reply and logs that it still fails", async () => {
+    const { result, events, provider } = await run([say("I'll check that."), say("Let me look at it.")], correct);
+    expect(result).toMatchObject({ outcome: "done", text: "Let me look at it." });
+    expect(checked(events)).toEqual([["promised", true], ["promised", false]]);
+    expect(provider.requests).toHaveLength(2);
+  });
+
+  it("only logs when correcting is off, and stays quiet about an honest reply", async () => {
+    const watched = await run([say("Saved.")], { replyChecks: { check: replyChecker([]), correct: false } });
+    expect(watched.result).toMatchObject({ outcome: "done", text: "Saved.", steps: 1 });
+    expect(checked(watched.events)).toEqual([["claimed", false]]);
+    const honest = await run([call({ name: "save", input: { text: "a" } }), say("Saved.")], correct);
+    expect(checked(honest.events)).toEqual([]);
+    expect((await run([say("Saved.")], { ...correct, tools: [] })).result.steps).toBe(1);
+  });
+
+  it("keeps the held reply when the extra turn cannot happen, fails or says nothing", async () => {
+    const full = await run([say("Saved.")], { ...correct, limits: { maxSteps: 1 } });
+    expect(full.result).toMatchObject({ outcome: "done", text: "Saved." });
+    expect(checked(full.events)).toEqual([["claimed", false]]);
+    const failed = await run([say("Saved."), { error: "down" }], correct);
+    expect(failed.result).toMatchObject({ outcome: "provider_error", text: "Saved." });
+    expect(failed.result.added).toHaveLength(1);
+    const empty = await run([say("Saved."), say("")], correct);
+    expect(empty.result).toMatchObject({ outcome: "done", text: "Saved." });
+    expect(empty.result.added).toHaveLength(1);
   });
 });

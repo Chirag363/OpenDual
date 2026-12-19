@@ -2,6 +2,7 @@
 // until the model ends its turn or a guard ends the run. History is append-only.
 import { gate, DEFAULT_POLICY, type Approver, type Policy } from "./policy.ts";
 import { ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
+import type { CallRecord, ReplyChecker } from "./reply-checks.ts";
 import { toolSpec, type Tool } from "./tools.ts";
 
 const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
@@ -28,6 +29,11 @@ export interface RunOptions {
   onMessage?: (message: MessageParam) => void;
   onText?: (delta: string) => void;
   redactProviderError?: (message: string) => string;
+  /**
+   * Checks each reply the run would end with. A failure is logged; with `correct`, the first one is also held back, and
+   * the model gets a host note and one more turn. Neither the held reply nor the note is added to the conversation.
+   */
+  replyChecks?: { check: ReplyChecker; correct: boolean };
   signal?: AbortSignal;
   /** Tokens left in the owner's daily limit, read before every model call so chats running side by side share it. */
   tokensLeft?: () => number;
@@ -67,6 +73,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   const guards = new RunGuards(limits, now);
   const runId = options.runId ?? newRunId();
   const added: MessageParam[] = [];
+  const record: CallRecord[] = [];
+  /** The reply a check held back, the note about it, and how many messages the run had added by then. */
+  let held: { reply: MessageParam; note: MessageParam; at: number } | undefined;
 
   type Body = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, "runId" | "at"> : never) : never;
   const emit = (event: Body) => {
@@ -87,6 +96,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   };
 
   const finish = (outcome: Outcome, error?: string): RunResult => {
+    // The extra turn added nothing, so the held reply is still the best answer the owner has.
+    if (held && added.length === held.at) append(held.reply);
     emit({ type: "run.finished", outcome, steps: guards.steps, outputTokens: guards.outputTokens, ...(error ? { error } : {}) });
     return { outcome, added, text: lastText(added), steps: guards.steps, outputTokens: guards.outputTokens, ...(error ? { error } : {}) };
   };
@@ -135,7 +146,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       try {
         message = await untilAborted(() => options.provider.turn({
           system: options.system,
-          messages: [...(history ?? []), ...added],
+          messages: [...(history ?? []), ...(held ? [...added.slice(0, held.at), held.reply, held.note, ...added.slice(held.at)] : added)],
           tools: specs,
           maxTokens: Math.min(limits.maxTokensPerTurn, limits.maxOutputTokens - guards.outputTokens),
           signal,
@@ -171,6 +182,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       const truncated = stop === "max_tokens" || stop === "model_context_window_exceeded";
       // A cut-off tool call cannot be answered. Keep complete blocks on all other turns.
       if (truncated && calls.length) return finish("truncated");
+      const final = !calls.length && !truncated && stop !== "pause_turn";
+      if (final && held && added.length === held.at && !textOf(message.content)) return finish("done");
+      if (final && holdBack(message)) continue;
       append({ role: "assistant", content: message.content });
       if (!streamedText && options.onText) {
         const text = lastText(added);
@@ -188,6 +202,19 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       if (cancelled) return cancelled;
       if (batch.tripped) return trip(batch.tripped);
     }
+  }
+
+  /** Checks a final reply. True when it was held back and the model should try once more. */
+  function holdBack(message: Message): boolean {
+    if (!options.replyChecks || !tools.size) return false;
+    const problem = options.replyChecks.check({ reply: textOf(message.content), offered: [...tools.values()], calls: record });
+    if (!problem) return false;
+    // A run that has no turn left keeps the reply it has.
+    const corrected = options.replyChecks.correct && !held && !signal.aborted && !guards.beforeTurn()
+      && !(options.tokensLeft && options.tokensLeft() <= 0);
+    emit({ type: "reply.checked", check: problem.check, corrected });
+    if (corrected) held = { reply: { role: "assistant", content: message.content }, note: { role: "user", content: problem.note }, at: added.length };
+    return corrected;
   }
 
   async function runTools(calls: ToolUseBlock[], step: number) {
@@ -215,6 +242,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     for (const [index, call] of calls.entries()) {
       const started = now();
       emit({ type: "tool.call", step, callId: call.id, tool: call.name, input: call.input });
+      const entry: CallRecord = { tool: call.name, ok: false, changes: false };
+      record.push(entry);
       // After a stop, nothing else starts. Each call still gets a result, so the history stays valid.
       if (signal.aborted || guards.deadline()) {
         notRun(call, index, "the run was stopped", started);
@@ -255,7 +284,11 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         notRun(call, index, `${gated.result} by the owner's policy. Do not retry it; continue without it or ask the owner`, started);
         continue;
       }
-      pending.push(execute(tool, parsed.data).then(({ content, isError }) => done(call, index, content, isError, started)));
+      entry.changes = actionClass !== "read";
+      pending.push(execute(tool, parsed.data).then(({ content, isError }) => {
+        entry.ok = !isError;
+        done(call, index, content, isError, started);
+      }));
     }
     await Promise.all(pending);
 
@@ -283,11 +316,14 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   }
 }
 
+const textOf = (content: ReadonlyArray<{ type: string }>): string =>
+  content.flatMap((block) => (block.type === "text" && "text" in block ? [String(block.text)] : [])).join("");
+
 function lastText(added: readonly MessageParam[]): string {
   for (let index = added.length - 1; index >= 0; index--) {
     const message = added[index]!;
     if (message.role !== "assistant" || typeof message.content === "string") continue;
-    return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    return textOf(message.content);
   }
   return "";
 }

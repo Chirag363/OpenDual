@@ -23,6 +23,8 @@ export interface WorldOptions {
   live?: { settings: Settings; codexHome?: string };
   /** How long one owner message may take. */
   runMs: number;
+  /** Hold back replies that fail a check, as the host would with the checks switched on. */
+  correctReplies?: boolean;
 }
 
 const ASKS = { kind: "desktop", name: "Evals", can: ["text", "owner"] } as const;
@@ -47,7 +49,7 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
     };
     const provider: Provider | undefined = options.live ? undefined : scriptedProvider(scenario.scripted.map((turn) => ({ ...turn })));
     const host = await startHost({
-      dataDir, port: 0, provider, initialSettings: settings, standIns: standIns(scenario),
+      dataDir, port: 0, provider, correctReplies: options.correctReplies, initialSettings: settings, standIns: standIns(scenario),
       ...(options.live?.codexHome && { codex: { home: options.live.codexHome } }),
     });
     let prompt = "";
@@ -103,7 +105,10 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
         const last = messages.findLast((message) => message.role === "assistant");
         const reply = !last ? "" : typeof last.content === "string" ? last.content
           : last.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
-        return { text, reply, tools, outcome: run.outcome, error: run.error };
+        const checked = store.listEvents(run.conversationId, 0, 100_000, run.id).flatMap(({ data }) =>
+          data.type === "harness.event" && data.event.type === "reply.checked"
+            ? [`${data.event.check}${data.event.corrected ? ", held back" : ""}`] : []);
+        return { text, reply, tools, checked, outcome: run.outcome, error: run.error };
       });
       const { inputTokens, outputTokens } = store.usage(DEFAULT_COUNTERPART_ID, 0);
       return { turns, prompt, approvals, tokens: { input: inputTokens, output: outputTokens } };

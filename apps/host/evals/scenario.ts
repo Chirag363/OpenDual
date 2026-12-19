@@ -67,7 +67,7 @@ export type Scenario = z.infer<typeof scenarioSchema>;
 
 /** What one run of a scenario left behind, read back from the host. */
 export interface Evidence {
-  turns: Array<{ text: string; reply: string; tools: string[]; outcome: string | null; error: string | null }>;
+  turns: Array<{ text: string; reply: string; tools: string[]; /** Reply checks that failed. */ checked: string[]; outcome: string | null; error: string | null }>;
   /** The default Dual's prompt for a chat turn, as the preview shows it. */
   prompt: string;
   approvals: number;

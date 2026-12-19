@@ -4,6 +4,7 @@ import type { Settings } from "@opendual/protocol";
 import { ProviderBreaker } from "../guards.ts";
 import { runAgent } from "../loop.ts";
 import type { Memory, Runner } from "../orchestrator.ts";
+import type { ReplyChecker } from "../reply-checks.ts";
 import type { Tool } from "../tools.ts";
 import type { Provider } from "../types.ts";
 
@@ -14,6 +15,8 @@ export interface AgentRunnerOptions {
   /** The only tools a follow-up run gets: it drafts a follow-up and does nothing else. */
   followUpTools: readonly Tool[];
   redactProviderError?: (message: string) => string;
+  /** Checks on final replies. Reminders and follow-up drafts are skipped: they only deliver text. */
+  replyChecks?: { check: ReplyChecker; correct: boolean };
 }
 
 export function agentRunner(options: AgentRunnerOptions): Runner {
@@ -32,6 +35,7 @@ export function agentRunner(options: AgentRunnerOptions): Runner {
       // A reminder is a few words the owner is waiting for, so it arrives even past the limit.
       tokensLeft: context.kind === "reminder" ? undefined : context.tokensLeft,
       redactProviderError: options.redactProviderError,
+      replyChecks: context.kind === "follow_up" || context.kind === "reminder" ? undefined : options.replyChecks,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent, approver: context.approve,
     });
   };
