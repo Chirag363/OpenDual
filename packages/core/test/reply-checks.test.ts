@@ -44,6 +44,13 @@ it("leaves alone a denial no tool covers", () => {
   expect(found("OpenDual can't run on a VPS yet.")).toBeUndefined();
 });
 
+it("does not tell the model to repeat an action that may have gone through", () => {
+  const note = (calls: CallRecord[]) => check({ reply: "I have sent it.", offered: [mail], calls })?.note;
+  expect(note([])).toContain("do it now");
+  expect(note([{ ...saved, ok: false }])).toContain("may or may not have gone through");
+  expect(note([{ ...saved, ok: false }])).not.toContain("do it now");
+});
+
 it("stays fast on a very long odd reply", () => {
   const started = performance.now();
   for (const part of ["✅ ", "I have just ", "I can't ", "*", "`"]) found(part.repeat(30_000));

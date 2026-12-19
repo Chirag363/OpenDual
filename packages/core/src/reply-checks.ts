@@ -75,6 +75,11 @@ export function replyChecker(abilities: readonly Ability[]): ReplyChecker {
       }
     }
     if (!calls.some(({ ok, changes }) => ok && changes) && said.some((sentence) => CLAIM.test(sentence) && !NOT_NOW.test(sentence))) {
+      // One that timed out may still have gone through, so it must not simply be done again.
+      if (calls.some(({ changes }) => changes)) {
+        return { check: "claimed", note: `${HOST_NOTE}Your reply says something was done, but the action did not report success. It may or may not have gone through. `
+          + `Look before you try it again, and if you cannot tell, say so plainly.${AGAIN}` };
+      }
       return { check: "claimed", note: `${HOST_NOTE}Your reply says something was done, but nothing in this run changed anything. `
         + "If the owner asked for it, do it now with your tools, or say plainly that it is not done. "
         + `If it was done earlier, or you only meant the text of your reply, say that clearly and do not do it again.${AGAIN}` };
