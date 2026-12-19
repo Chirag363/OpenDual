@@ -22,22 +22,16 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     const initial = await service.send(conversation.id, "Say hello.");
     const write = await service.send(conversation.id, "Save a note.");
     let greeted = false;
-    let approved = false;
     let completed = false;
     for await (const event of events) {
       if (event.runId === initial.id && event.data.type === "text.delta" && event.data.delta === "I can help.") greeted = true;
-      if (event.runId === write.id && event.data.type === "approval.updated" && event.data.approval.status === "pending") {
-        const approval = await service.decide(event.data.approval.id, "approve");
-        assert.equal(approval.status, "approved");
-        approved = true;
-      }
       if (event.runId === write.id && event.data.type === "run.updated" && event.data.run.status === "finished") {
         assert.equal(event.data.run.outcome, "done");
         completed = true;
         break;
       }
     }
-    assert.ok(greeted && approved && completed);
+    assert.ok(greeted && completed);
     const state = await service.conversation(conversation.id);
     assert.ok(state.messages.some((message) => message.role === "assistant" && message.text === "Note saved."));
     const settings = await service.settings();
@@ -74,7 +68,7 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     assert.deepEqual(await service.standingGrants(profile.id), []);
     await assert.rejects(service.allowFolder(profile.id, { folder: "reports" }));
     assert.deepEqual(await service.audit(profile.id), []);
-    assert.ok((await service.audit(DEFAULT_COUNTERPART_ID)).some((entry) => entry.result === "approved" && entry.outcome === "done"));
+    assert.ok((await service.audit(DEFAULT_COUNTERPART_ID)).some((entry) => entry.result === "allowed" && entry.outcome === "done"));
     assert.equal((await service.spending()).days.length, 30);
     const model = { kind: "configured", provider: "anthropic", modelId: "smoke-model" } as const;
     assert.deepEqual((await service.setChatModel(chat.id, model)).model, model);
