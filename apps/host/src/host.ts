@@ -30,6 +30,7 @@ import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { chatSearchTools } from "./chat-search.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
 import { chatSummarizer } from "./background-memory.ts";
+import { factLearner } from "./learning.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
@@ -238,6 +239,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     store, settings, provider: backgroundModel,
     redact: options.redactProviderError ?? secretRedactor(process.env),
   }) : undefined;
+  const learner = backgroundModel ? factLearner({
+    store, settings, provider: backgroundModel,
+    redact: options.redactProviderError ?? secretRedactor(process.env),
+  }) : undefined;
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => {
@@ -301,6 +306,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           && subscription.send(event)) {
           subscription.cursor = event.seq;
         }
+      }
+      if (event.data.type === "run.updated" && event.data.run.status === "finished"
+        && event.data.run.outcome === "done" && event.data.run.origin.type === "message") {
+        void learner?.kick(event.data.run.id);
       }
     },
   });
@@ -856,6 +865,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     wsServer.close();
     indexer.close();
     summarizer?.close();
+    learner?.close();
     await manager.close();
     closeCodex();
     throw error;
@@ -868,6 +878,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       clearInterval(watchTimer);
       indexer.close();
       summarizer?.close();
+      learner?.close();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       for (const client of wsServer.clients) client.terminate();
       server.closeAllConnections();

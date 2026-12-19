@@ -175,8 +175,11 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
         {!facts && <p className="panel-note" role="status">Loading…</p>}
         {facts?.length === 0 && <p className="panel-note">Nothing remembered yet.</p>}
         {!!facts?.length && <div className="facts">{facts.map((fact) => <div className="fact" key={fact.id}>
-          <span>{fact.text}</span>
+          <span>{fact.text} {fact.source === "learned" && <span className="action-tag">Learned</span>}</span>
           <span className="panel-note">{fact.owner !== id ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</span>
+          {fact.owner === id && fact.source === "learned" && <button type="button" className="quiet-button"
+            aria-label={`Forget learned fact: ${fact.text}`}
+            onClick={() => void api.changeFact(id, { action: "forget", factId: fact.id }).then(setFacts).catch(() => setProblem("Could not forget this fact."))}>Forget</button>}
         </div>)}</div>}
       </div>}
     </aside>

@@ -120,14 +120,18 @@ it("summarizes idle chats once, skips chats with nothing new or only automated r
 
 it("summarizes a Dual's previous chat when the owner opens a new chat", async () => {
   const dataDir = await tempDir("opendual-host-summary-");
-  const seenModels: string[] = [];
+  const seenModels: Array<{ model: string; kind: "learning" | "summary" }> = [];
   const host = await startHost({
     dataDir, port: 0,
     provider: scriptedProvider([say("Got it, checklist format with links.")]),
-    backgroundProvider: (chosen) => {
-      seenModels.push(chosen.model);
-      return scriptedProvider([say("Owner prefers checklist updates with links.")]);
-    },
+    backgroundProvider: (chosen) => ({
+      id: "bg",
+      turn(request) {
+        const kind = request.system.startsWith("Summarize") ? "summary" : "learning";
+        seenModels.push({ model: chosen.model, kind });
+        return scriptedProvider([say(kind === "summary" ? "Owner prefers checklist updates with links." : "[]")]).turn(request);
+      },
+    }),
     initialSettings: { ...defaultSettings({ OPENDUAL_PROVIDER: "anthropic", OPENDUAL_MODEL: "main-model" }), fastModel: "fast-model" },
   });
   cleanup.push(() => host.close());
@@ -151,7 +155,8 @@ it("summarizes a Dual's previous chat when the owner opens a new chat", async ()
   }).toBe("finished");
 
   await post("/v1/conversations", { title: "Next chat" }, (v) => conversationSchema.parse(v));
-  await expect.poll(() => seenModels).toEqual(["fast-model"]);
+  await expect.poll(() => seenModels.filter((entry) => entry.kind === "summary")).toEqual([{ model: "fast-model", kind: "summary" }]);
+  expect(seenModels.every((entry) => entry.model === "fast-model")).toBe(true);
   await host.close();
 
   const store = new SqliteStore(join(dataDir, "host.sqlite"));
