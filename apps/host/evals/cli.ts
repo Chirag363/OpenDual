@@ -18,7 +18,7 @@ import { codexEngine, findCodex } from "../src/codex.ts";
 import { evalRecorder } from "../src/eval-results.ts";
 import { defaultSettings, providerFor } from "../src/host.ts";
 import { judge, type Verdict } from "./judge.ts";
-import { fixtureFromRun, leaks, redactor } from "./redact.ts";
+import { fixtureFromRun, leaks, redactor, stringsIn } from "./redact.ts";
 import { loadScenarios, scenarioSchema, score } from "./scenario.ts";
 import { runScenario } from "./world.ts";
 
@@ -50,7 +50,7 @@ async function fromHost(runId: string, destination: string, about: string, dataD
   const id = basename(destination, ".json");
   const scenario = scenarioSchema.parse(fixtureFromRun(messages, { id, about, timeZone: settings?.owner?.timeZone ?? "UTC", redact: redactor(known) }));
   const json = `${JSON.stringify(scenario, null, 2)}\n`;
-  const found = leaks(json, known.map(({ value }) => value));
+  const found = leaks(stringsIn(scenario), known.map(({ value }) => value));
   if (found.length) throw new Error(`Not written: the scenario still holds ${found.join(", ")}.`);
   const failures = score(scenario, await runScenario(scenario, { runMs: 30_000 }));
   if (failures.length) throw new Error(`Not written: the run does not replay (${failures.join("; ")}).`);

@@ -1,6 +1,6 @@
 import type { MessageParam } from "@opendual/core/types";
 import { expect, it } from "vitest";
-import { fixtureFromRun, leaks, redactor } from "../evals/redact.ts";
+import { fixtureFromRun, leaks, redactInput, redactor, stringsIn } from "../evals/redact.ts";
 import { scenarioSchema, score } from "../evals/scenario.ts";
 import { runScenario } from "../evals/world.ts";
 
@@ -21,6 +21,12 @@ it("replaces identifiers the same way each time and leaves nothing a scan finds"
   expect(leaks(text, known.map(({ value }) => value))).toEqual([]);
   expect(leaks("Hi Priya, see https://evil.example/x from a@b.co with Bearer abcdefghijkl, run 3f2b8c1e-4a5d-4e6f-9a0b-1c2d3e4f5a6b", ["Priya"]).sort())
     .toEqual(["a key or token", "a known name or folder", "a link", "an email address", "an id"]);
+});
+
+it("redacts inside a tool call's input, whatever JSON would escape", () => {
+  const input = redactInput({ path: "C:\\Users\\priya\\a.md", phone: 919876543210, limit: 20, all: true, to: ["ravi.k@corp.example\nhi"] }, redactor(known));
+  expect(input).toEqual({ path: "[private]\\a.md", phone: 0, limit: 20, all: true, to: ["person1@example.com\nhi"] });
+  expect(leaks(stringsIn({ deep: [{ path: "C:\\Users\\priya\\a.md" }] }), ["C:\\Users\\priya"])).toEqual(["a known name or folder"]);
 });
 
 it("builds a scenario from a stored run that replays with its own model turns", async () => {

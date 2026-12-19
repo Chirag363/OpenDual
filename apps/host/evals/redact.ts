@@ -50,6 +50,21 @@ export function leaks(text: string, known: readonly string[]): string[] {
   return [...found];
 }
 
+/** Redacts every string in a tool call's input, and long numbers, which can be phone numbers or account ids. */
+export function redactInput(input: unknown, redact: (text: string) => string): z.core.util.JSONType {
+  if (typeof input === "string") return redact(input);
+  if (typeof input === "number") return Math.abs(input) >= 1_000_000 ? 0 : input;
+  if (Array.isArray(input)) return input.map((value) => redactInput(value, redact));
+  if (input && typeof input === "object") return Object.fromEntries(Object.entries(input).map(([key, value]) => [redact(key), redactInput(value, redact)]));
+  return typeof input === "boolean" ? input : null;
+}
+
+/** Every string in a value, one a line: a scan of JSON text would miss what JSON escapes, such as a Windows folder. */
+export function stringsIn(value: unknown): string {
+  if (typeof value === "string") return value;
+  return value && typeof value === "object" ? Object.entries(value).flatMap(([key, item]) => [key, stringsIn(item)]).join("\n") : "";
+}
+
 function textOf(content: MessageParam["content"] | unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -74,7 +89,7 @@ export function fixtureFromRun(messages: readonly MessageParam[], options: {
     const calls = blocks.flatMap((block) => block.type === "tool_use" ? [block] : []).map((call) => {
       // ponytail: a stand-in answers every call with the first result, give it a result per input if a case needs it.
       standIns[call.name] ??= { description: `Stands in for ${call.name}.`, result: redact(results.get(call.id) ?? "") };
-      return { name: call.name, input: JSON.parse(redact(JSON.stringify(call.input))) as z.core.util.JSONType };
+      return { name: call.name, input: redactInput(call.input, redact) };
     });
     const text = redact(textOf(message.content));
     return { ...(text && { text }), ...(calls.length && { calls }) };
