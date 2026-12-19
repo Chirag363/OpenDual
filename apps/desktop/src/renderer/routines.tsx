@@ -32,7 +32,7 @@ export function describeCron(cron: string) {
   const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
   if (dayOfMonth !== "*" || month !== "*") return `Custom · ${cron}`;
   const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
-    : /^\d$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : cron;
+    : /^[0-6]$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : cron;
   return `${repeat} · ${clock}`;
 }
 
@@ -40,7 +40,7 @@ export function describeCron(cron: string) {
 export function cronForPicker(cron: string): { clock: string; repeat: string } | undefined {
   const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
   if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return;
-  if (dayOfWeek !== "*" && dayOfWeek !== "1-5" && !/^\d$/.test(dayOfWeek)) return;
+  if (dayOfWeek !== "*" && dayOfWeek !== "1-5" && !/^[0-6]$/.test(dayOfWeek)) return;
   return { clock: `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`, repeat: dayOfWeek };
 }
 

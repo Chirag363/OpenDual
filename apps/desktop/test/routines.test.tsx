@@ -32,6 +32,7 @@ it("phrases schedules people can read, and keeps raw expressions it cannot phras
   expect(describeCron("0 9 * * 5")).toBe("Every Friday · 09:00");
   expect(describeCron("*/30 * * * *")).toBe("*/30 * * * *");
   expect(describeCron("0 8 2 * *")).toBe("Custom · 0 8 2 * *");
+  expect(describeCron("0 8 * * 7")).not.toContain("undefined"); // 7 is also Sunday
 });
 
 it("reads existing schedules back into the picker when it can represent them", () => {
@@ -39,6 +40,7 @@ it("reads existing schedules back into the picker when it can represent them", (
   expect(cronForPicker("0 17 * * 1-5")).toEqual({ clock: "17:00", repeat: "1-5" });
   expect(cronForPicker("*/30 9-17 * * 1-5")).toBeUndefined();
   expect(cronForPicker("0 8 2 * *")).toBeUndefined();
+  expect(cronForPicker("0 8 * * 7")).toBeUndefined();
 });
 
 it("unwraps the stored instructions of one-off scheduled work", () => {
