@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import signal
+import shlex
 import socket
 import subprocess
 import sys
@@ -48,16 +49,19 @@ def snapshot(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--label', required=True, help='Product and pinned version; no secrets')
-    parser.add_argument('--port', required=True, type=int, help='Loopback TCP readiness port')
+    parser.add_argument('--port', type=int, help='Loopback TCP readiness port')
+    parser.add_argument('--ready-command', help='Executable path that exits zero when ready')
     parser.add_argument('--seconds', type=float, default=300, help='Sampling time after readiness')
     parser.add_argument('--interval', type=float, default=1)
     parser.add_argument('--timeout', type=float, default=60)
     parser.add_argument('command', nargs=argparse.REMAINDER, help='Foreground command after --')
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
-    if not sys.platform.startswith('linux') or not command or not 1 <= args.port <= 65535 or min(args.seconds, args.interval, args.timeout) <= 0:
+    if not sys.platform.startswith('linux') or not command or (args.port is None and not args.ready_command) or (args.port is not None and not 1 <= args.port <= 65535) or min(args.seconds, args.interval, args.timeout) <= 0:
         parser.error('Linux, a valid port, positive timings and a foreground command are required')
     try:
+        if args.port is None:
+            raise OSError()
         with socket.create_connection(('127.0.0.1', args.port), timeout=0.2):
             parser.error('readiness port is already in use')
     except OSError:
@@ -69,6 +73,10 @@ def main():
             if child.poll() is not None:
                 raise RuntimeError(f'service exited before readiness: {child.returncode}')
             try:
+                if args.ready_command:
+                    if subprocess.run(shlex.split(args.ready_command), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2).returncode == 0:
+                        break
+                    raise OSError()
                 with socket.create_connection(('127.0.0.1', args.port), timeout=0.2):
                     break
             except OSError:
