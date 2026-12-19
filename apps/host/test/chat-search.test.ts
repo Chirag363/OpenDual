@@ -106,6 +106,7 @@ it("never indexes tool results, host notes, scheduled, app or meeting runs", asy
   ] });
   say(store, typed, { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "secret okapi data" }] });
   say(store, typed, { role: "user", content: "[Note from the OpenDual host, not typed by the owner] A lemur note." });
+  say(store, typed, { role: "user", content: "  [Note from the OpenDual host, not typed by the owner] An ibis note." });
   const scheduled = run(store, conversation, { type: "schedule", kind: "cron" });
   say(store, scheduled, { role: "user", content: "Daily narwhal digest" });
   say(store, scheduled, { role: "assistant", content: "Narwhal digest done." });
@@ -119,7 +120,7 @@ it("never indexes tool results, host notes, scheduled, app or meeting runs", asy
   say(store, spoken, { role: "user", content: "I said aardvark out loud" });
 
   const found = (word: string) => store.chats.search(DEFAULT_COUNTERPART_ID, word).length;
-  for (const word of ["okapi", "giraffe", "web_fetch", "lemur", "narwhal", "platypus", "wombat", "capybara"]) expect(found(word), word).toBe(0);
+  for (const word of ["okapi", "giraffe", "web_fetch", "lemur", "ibis", "narwhal", "platypus", "wombat", "capybara"]) expect(found(word), word).toBe(0);
   for (const word of ["zebra", "checking", "aardvark"]) expect(found(word), word).toBe(1);
   // Opening a match never reaches excluded neighbours either.
   const [hit] = store.chats.search(DEFAULT_COUNTERPART_ID, "zebra");

@@ -17,7 +17,7 @@ export const chatSearchMigration = `
       FROM messages m JOIN runs r ON r.id = m.run_id
       WHERE json_extract(r.body, '$.origin.type') IN ('message', 'speech')
         AND COALESCE(json_extract(r.body, '$.origin.presence'), '') != 'meeting'
-    ) WHERE text IS NOT NULL AND trim(text) != '' AND instr(text, '[Note from the OpenDual host') != 1;
+    ) WHERE text IS NOT NULL AND trim(text) != '' AND instr(ltrim(text), '[Note from the OpenDual host') != 1;
   CREATE VIRTUAL TABLE chat_search USING fts5(text, message_id UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
   INSERT INTO chat_search (text, message_id) SELECT text, message_id FROM searchable_messages;
   CREATE TRIGGER chat_message_added AFTER INSERT ON messages BEGIN
