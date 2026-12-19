@@ -111,6 +111,8 @@ function serverId({ grantId, command, args, cwd, url }: McpServerConfig): string
 export interface LoadedTools {
   tools: Tool[];
   servers: LoadedServer[];
+  /** Servers that are set up but offered nothing: they did not start, or none of their tools can be used. */
+  missing: Pick<LoadedServer, "name" | "id">[];
   /** The owner's connected apps, when a Composio key is set. */
   apps?: AppCatalog;
   /** The owner's workspace folder: the only place file tools may change. */
@@ -188,6 +190,7 @@ export async function loadTools(dataDir: string, options: {
 
   const tools = [...builtIn];
   const servers: LoadedServer[] = [];
+  const missing: LoadedTools["missing"] = [];
   for (const { server, tools: offered } of found) {
     const usable = offered.filter((tool) => {
       if (taken.has(tool.name)) {
@@ -200,11 +203,13 @@ export async function loadTools(dataDir: string, options: {
     tools.push(...usable);
     // The Composio router is not a server the owner added: it reaches every account, so it is never granted.
     const settings = Object.hasOwn(config.servers, server) ? config.servers[server] : undefined;
-    if (settings && usable.length) servers.push({ name: server, id: serverId(settings), tools: usable });
+    if (!usable.length) missing.push({ name: server, id: settings ? serverId(settings) : "" });
+    else if (settings) servers.push({ name: server, id: serverId(settings), tools: usable });
   }
   return {
     tools,
     servers,
+    missing,
     apps,
     workspace,
     unavailable,
