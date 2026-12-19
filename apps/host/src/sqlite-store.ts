@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
 import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
+import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
 import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
@@ -36,6 +37,7 @@ export class SqliteStore implements Store {
   readonly schedule: ScheduleStore;
   readonly watches: WatchStore;
   readonly grants: GrantStore;
+  readonly chats: ChatSearch;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -43,6 +45,7 @@ export class SqliteStore implements Store {
     this.schedule = new ScheduleStore(this.db);
     this.watches = new WatchStore(this.db);
     this.grants = new GrantStore(this.db);
+    this.chats = new ChatSearch(this.db);
     try {
       this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
       this.transaction(() => {

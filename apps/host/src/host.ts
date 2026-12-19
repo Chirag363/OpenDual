@@ -27,6 +27,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
+import { chatSearchTools } from "./chat-search.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
@@ -176,7 +177,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
-      const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
+      const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
         reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,

@@ -9,6 +9,7 @@ import { meetingMigration } from "./meeting-migration.ts";
 import { watchMigration } from "./watch-migration.ts";
 import { counterpartMigration } from "./counterpart-migration.ts";
 import { scopedMemoryMigration } from "./scoped-memory-migration.ts";
+import { chatSearchMigration } from "./chat-search-migration.ts";
 
 export const migrations = [
   `
@@ -65,4 +66,5 @@ export const migrations = [
   grantMigration,
   // Codex is only a model now, so it has no threads or file access of its own to keep.
   "DROP TABLE codex_threads; UPDATE settings SET body = json_remove(body, '$.codexSandbox');",
+  chatSearchMigration,
 ] as const;

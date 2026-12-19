@@ -4,6 +4,7 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   read_notes: { label: "Read notes", detail: "Reads the notes it saved for you" },
   write_note: { label: "Save a note", detail: "Adds a line to your notes" },
   recall: { label: "Search memory", detail: "Looks through saved facts and earlier chats" },
+  search_chats: { label: "Search earlier chats", detail: "Finds what you and this Dual said in its past chats" },
   remember: { label: "Remember a fact", detail: "Saves something about you for later chats" },
   forget: { label: "Forget a fact", detail: "Deletes one saved fact" },
   schedule_routine: { label: "Schedule an automation", detail: "Runs a recurring task in this chat at the time you choose" },

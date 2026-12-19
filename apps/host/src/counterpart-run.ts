@@ -6,6 +6,7 @@ import { grantedAppTools, type AppCatalog } from "@opendual/tools/apps";
 import type { LoadedServer } from "@opendual/tools";
 import { timeTool } from "./assistant.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
+import { chatSearchTools } from "./chat-search.ts";
 import { memoryTools, type Embedder } from "./memory.ts";
 
 /** The settings a counterpart's model runs with, the chat's own model first. */
@@ -104,7 +105,7 @@ export function counterpartScope(
   }
 
   const allowed = (tool: Tool) => decide(settings.policy, tool.name, tool.actionClass) !== "deny";
-  const tools: Tool[] = [timeTool, ...memoryTools(store.memory, embedder, id)].filter(allowed)
+  const tools: Tool[] = [timeTool, ...memoryTools(store.memory, embedder, id), ...chatSearchTools(store.chats, id)].filter(allowed)
     .map((tool) => ({ ...tool, alwaysAsk: tool.actionClass === "write" }));
   const { workspace } = grantable;
   const files = new Set(workspace?.tools.map((tool) => tool.name));
