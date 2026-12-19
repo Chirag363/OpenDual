@@ -31,7 +31,8 @@ it("reports a bad answer as a private, redacted scenario that replays", async ()
     initialSettings: { ...defaultSettings({}), owner: { name: "Priya Raman", timeZone: "Asia/Kolkata" } },
   });
   try {
-    const auth = { Authorization: `Bearer ${readToken(dataDir)}` };
+    const hostToken = readToken(dataDir);
+    const auth = { Authorization: `Bearer ${hostToken}` };
     const request = async <T>(path: string, schema: ZodType<T>, body?: object): Promise<T> => {
       const response = await fetch(host.url + path, {
         method: body ? "POST" : "GET", body: body && JSON.stringify(body),
@@ -44,17 +45,18 @@ it("reports a bad answer as a private, redacted scenario that replays", async ()
     const chat = await request("/v1/conversations", conversationSchema, { title: "Report" });
     const queued = await request("/v1/presence/events", runSchema, { presence, event: {
       type: "owner.message", conversationId: chat.id,
-      text: "Priya Raman asks: who sent the invoice at https://private.example/invoice? Key custom-secret-key-123",
+      text: `Priya Raman asks: who sent the invoice at https://private.example/invoice? Key custom-secret-key-123 Token ${hostToken}`,
     } });
     await expect.poll(async () => (await request(`/v1/runs/${queued.id}`, runSchema)).status).toBe("finished");
     const saved = await request(`/v1/runs/${queued.id}/eval-case`, evalCaseSchema, {});
     expect(saved.id).toMatch(/^reported-[a-f0-9]{12}$/);
     const path = join(dataDir, "evals", "scenarios", `${saved.id}.json`);
     const scenario = scenarioSchema.parse(JSON.parse(await readFile(path, "utf8")));
-    expect(scenario.turns[0]!.text).toBe("Sam asks: who sent the invoice at https://example.com/1? Key [key]");
+    expect(scenario.turns[0]!.text).toBe("Sam asks: who sent the invoice at https://example.com/1? Key [key] Token [key]");
     expect(scenario.standIns.web_fetch?.result).toBe("From person1@example.com: invoice https://example.com/1");
     expect(scenario.scripted.at(-1)?.text).toBe("Sam, the invoice came from person1@example.com: https://example.com/1");
     expect(JSON.stringify(scenario)).not.toMatch(/Priya|Raman|ravi\.k|private\.example|composio-private-key|custom-secret-key/);
+    expect(JSON.stringify(scenario)).not.toContain(hostToken);
     expect((await loadScenarios(join(dataDir, "evals", "scenarios"))).map(({ id }) => id)).toEqual([saved.id]);
     // Replaying a report must not disconnect apps in the host that is still running.
     expect(process.env.COMPOSIO_API_KEY).toBe("composio-private-key");

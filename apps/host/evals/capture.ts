@@ -4,16 +4,23 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { dirname } from "node:path";
 import type { MessageParam } from "@opendual/core/types";
-import { savedOpenAIKeys } from "../src/config.ts";
+import { readToken, savedOpenAIKeys } from "../src/config.ts";
 import { fixtureFromRun, leaks, redactor, stringsIn } from "./redact.ts";
 import { scenarioSchema, score, type Scenario } from "./scenario.ts";
 import { runScenario } from "./world.ts";
 
 /** Names, folders and keys this machine knows about, replaced before the scenario is scanned or written. */
 function knownPrivateValues(dataDir: string, ownerName: string): Array<{ value: string; as: string }> {
+  const paths = [dataDir, homedir()].flatMap((value) => {
+    const slash = value.replaceAll("\\", "/");
+    return slash === value ? [value] : [value, slash];
+  });
+  let hostToken = "";
+  try { hostToken = readToken(dataDir); } catch { /* CLI or throwaway folder without a token file. */ }
   return [
     ...[ownerName, ...ownerName.split(/\s+/)].map((value) => ({ value, as: "Sam" })),
-    ...[dataDir, homedir(), userInfo().username].map((value) => ({ value, as: "[private]" })),
+    ...[...paths, userInfo().username].map((value) => ({ value, as: "[private]" })),
+    ...(hostToken ? [{ value: hostToken, as: "[key]" }] : []),
     ...["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "COMPOSIO_API_KEY"].flatMap((key) =>
       process.env[key] ? [{ value: process.env[key], as: "[key]" }] : []),
     ...Object.values(savedOpenAIKeys(process.env)).map((value) => ({ value, as: "[key]" })),
