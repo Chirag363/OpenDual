@@ -29,6 +29,7 @@ import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, 
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
+import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -54,6 +55,10 @@ export interface HostOptions {
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
+  /** The app's version, for the Dual to tell the owner. A host run from source has none. */
+  version?: string;
+  /** Asks whoever runs phone access how it is. */
+  phone?: () => Promise<PhoneFacts>;
   /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
   codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
@@ -225,17 +230,22 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     codex.close();
     engine.close();
   };
+  const self = selfKnowledge({
+    store, settings, grantable: options.grantable, ownFolder: join(realpathSync(options.dataDir), "workspace"),
+    version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
+  });
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
    */
-  const promptFor = ({ id }: { id: string; settings: Settings }): PromptSection[] => {
+  const promptFor = ({ id, settings: running }: { id: string; settings: Settings }): PromptSection[] => {
     const current = settings();
     const counterpart = found(store.getCounterpart(id));
     const main = id === DEFAULT_COUNTERPART_ID;
     return promptSections({
       identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), owner: current.owner,
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
+      facts: self.facts(counterpart, running),
     });
   };
   const folder = options.grantable?.workspace?.root;
@@ -541,6 +551,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const profile = found(store.getCounterpart(id));
       let sections: PromptSection[];
       try {
+        await self.settle();
         sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()) });
       } catch (error) {
         // A broken owner profile stops runs too; say why instead of a bare error.
@@ -783,6 +794,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
     port = address.port;
+    void self.refresh();
     manager.start();
     indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
