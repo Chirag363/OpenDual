@@ -1,10 +1,13 @@
-// What a Dual knows about its own setup: live facts for its prompt. Everything here may
+// What a Dual knows about its own setup: live facts for its prompt, and the status tool. Everything here may
 // reach the model, so it holds names and states only: never a key, a token, a server address or a full path.
+import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { decide } from "@opendual/core/policy";
+import { defineTool, type Tool } from "@opendual/core/tools";
 import { DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import type { AppConnection } from "@opendual/tools/apps";
-import type { Grantable } from "./counterpart-run.ts";
+import { z } from "zod";
+import { nativeSettings, type Grantable } from "./counterpart-run.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /** Phone access, as the process that runs it reports it. */
@@ -22,6 +25,7 @@ export interface SelfOptions {
   version?: string;
   phone?: () => Promise<PhoneFacts>;
   now: () => number;
+  redact: (message: string) => string;
 }
 
 /** How long a preview waits for outside facts before showing what is known. */
@@ -63,7 +67,7 @@ export function selfKnowledge(options: SelfOptions) {
       });
       return granted.length ? `Apps you may use: ${granted.join("; ")}.` : "Apps: you were not given any. The owner can allow one in your Abilities tab.";
     }
-    if (!connections) return "Apps: set up, not checked yet.";
+    if (!connections) return "Apps: set up, not checked yet. Use opendual_status to see them.";
     if (!connections.length) return "Apps: none connected. The owner connects them in Settings → Apps.";
     return `Connected apps: ${connections.map((item) => `${accountName(item)}${item.status === "ACTIVE" ? "" : `, ${broken}`}`).join("; ")}.`;
   }
@@ -119,9 +123,76 @@ export function selfKnowledge(options: SelfOptions) {
     ].filter((line) => line !== undefined);
   }
 
+  /** The Dual a tool call belongs to, and the settings its model runs with. */
+  function caller(runId: string | undefined) {
+    const run = runId && store.getRun(runId);
+    const chat = run && store.getConversation(run.conversationId);
+    const profile = chat && store.getCounterpart(chat.counterpartId ?? DEFAULT_COUNTERPART_ID);
+    if (!profile) throw new Error("Only a host conversation can check OpenDual.");
+    const settings = options.settings();
+    return { profile, settings: profile.id === DEFAULT_COUNTERPART_ID && !chat.model ? settings : nativeSettings(profile, settings, chat) };
+  }
+
+  async function status(runId: string | undefined): Promise<string> {
+    const { profile, settings } = caller(runId);
+    const main = profile.id === DEFAULT_COUNTERPART_ID;
+    const lines = [versionLine, "Host: running.", `${modelLine(settings)} It is working: it is answering now.`];
+
+    // A counterpart with no apps learns nothing about the owner's accounts, not even that a check failed.
+    if (grantable?.apps && (main || profile.apps?.length)) {
+      try {
+        outside.connections = await grantable.apps.connections(true);
+        lines.push(`${appsLine(profile, outside.connections)} Checked just now. To test one further, read something small from it with your app tools.`);
+      } catch (error) {
+        lines.push(`Apps: could not be checked: ${plain(options.redact(error instanceof Error ? error.message : String(error)))}`);
+      }
+    } else {
+      lines.push(appsLine(profile, undefined));
+    }
+
+    const root = grantable?.workspace?.root;
+    const folder = folderLine(profile, settings);
+    const opens = !root || (!main && profile.workspace?.root !== root) || existsSync(root);
+    lines.push(opens ? folder : `${folder} It cannot be opened now: it may have been moved or deleted.`);
+
+    const given = ({ name, id }: { name: string; id: string }) => main || profile.servers?.some((grant) => grant.name === name && grant.id === id);
+    for (const { name, tools } of (grantable?.servers ?? []).filter(given)) lines.push(`MCP server ${name}: loaded, ${plural(tools.length, "tool")}.`);
+    for (const { name, id } of (grantable?.missing ?? []).filter(given)) {
+      // The one without an id is OpenDual's own way to the default Dual's apps.
+      lines.push(`${id ? `MCP server ${name}` : "App tools"}: did not load when OpenDual started. Restarting the host in Settings → Status tries again.`);
+    }
+    lines.push(automationsLine(profile, settings));
+
+    if (main && options.phone) {
+      try {
+        outside.phone = await options.phone();
+        lines.push(phoneLine(outside.phone)!);
+      } catch {
+        lines.push("Phone: could not be checked. See Settings → Phone.");
+      }
+    }
+    return lines.join("\n");
+  }
+
+  const tools: Tool[] = [
+    defineTool({
+      name: "opendual_status", actionClass: "read",
+      description: "Check OpenDual itself right now: version, model, whether each connected app account you may use is still connected, the project folder, "
+        + "tool servers, schedules and phone access. Use it when the owner asks whether something is connected or working. It only looks; it changes nothing.",
+      input: z.strictObject({}),
+      run: (_input, { signal, runId }) => {
+        signal.throwIfAborted();
+        return status(runId);
+      },
+    }),
+  ];
+
   return {
-    facts, refresh,
+    facts, tools, refresh,
     /** Refreshes the facts for a preview, without holding it up for a slow service. */
     settle: () => Promise.race([refresh(), new Promise<void>((resolve) => { setTimeout(resolve, PREVIEW_MS).unref(); })]),
   };
 }
+
+/** The tools every Dual has in a chat, whatever else it was given. */
+export const SELF_TOOLS: readonly string[] = ["opendual_status"];

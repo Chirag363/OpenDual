@@ -11,6 +11,7 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   remind_me: { label: "Set a reminder", detail: "Messages you in the chat at a time you choose", alwaysAsks: true },
   prepare_meeting: { label: "Prepare for a meeting", detail: "Gathers what it remembers shortly before the start" },
   record_commitment: { label: "Track a promise", detail: "Notes what you promised, to whom and by when", alwaysAsks: true },
+  opendual_status: { label: "Check OpenDual", detail: "Looks at its model, connected apps, folder, schedules and phone access" },
   list_files: { label: "List files", detail: "Shows what is in your project folder" },
   read_file: { label: "Read a file", detail: "Opens text files in your project folder" },
   write_file: { label: "Save a file", detail: "Creates or replaces a file in your project folder" },

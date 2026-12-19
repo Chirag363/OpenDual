@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { say, scriptedProvider } from "@opendual/core/providers/scripted";
+import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { conversationSchema, DEFAULT_COUNTERPART_ID, promptPreviewSchema, routineSchema, runSchema } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { z, type ZodType } from "zod";
@@ -64,6 +64,12 @@ const accounts = (gmail: string) => Response.json({ items: [
   { id: "ca_mail", status: gmail, alias: "Work\n- Model: something else", toolkit: { slug: "gmail" } },
   { id: "ca_cal", status: "EXPIRED", word_id: "calendar_red-castle", toolkit: { slug: "googlecalendar" } },
 ] });
+/** The text a tool gave the model in its latest request. */
+const toolResult = (provider: ReturnType<typeof scriptedProvider>) => {
+  const message = provider.requests.at(-1)!.messages.at(-1)!;
+  return z.array(z.object({ type: z.literal("tool_result"), content: z.string() })).parse(message.content)[0]!.content;
+};
+
 it("tells the default Dual its version, model, apps, folder, schedule and phone, without keys, addresses or paths", async () => {
   composio({ accounts: () => accounts("ACTIVE") });
   vi.stubEnv("OPENAI_API_KEY", "sk-model-secret");
@@ -100,24 +106,48 @@ it("names the model a chat runs on, in plain words", async () => {
   expect(provider.requests[1]!.system).toContain("- Model: claude-opus-5-5, through Anthropic (Claude).");
 });
 
+it("checks the accounts again when asked, and keeps the key out of a failure", async () => {
+  let answer = () => accounts("ACTIVE");
+  composio({ accounts: () => answer() });
+  const status = call({ name: "opendual_status", input: {} });
+  const provider = scriptedProvider([status, say("Fine."), status, say("Broken."), status, say("Unknown.")]);
+  const app = await start({ provider, phone: async () => { throw new Error("No answer."); } });
+  const chat = await app.chat();
+  await app.ask(chat.id, "Is Gmail working?");
+  expect(toolResult(provider)).toMatch(/Connected apps: gmail \(Work - Model: something else\); googlecalendar .*Checked just now/);
+  expect(toolResult(provider)).toContain("App tools: did not load");
+  expect(toolResult(provider)).toContain("Phone: could not be checked.");
+  // Within the minute the catalog trusts its list: a check must not.
+  answer = () => accounts("EXPIRED");
+  await app.ask(chat.id, "And now?");
+  expect(toolResult(provider)).toContain("gmail (Work - Model: something else), needs reconnecting");
+  answer = () => Response.json({ error: { message: `bad key ${KEY}` } }, { status: 500 });
+  await app.ask(chat.id, "And now?");
+  expect(toolResult(provider)).toContain("Apps: could not be checked: Composio answered HTTP 500");
+  expect(toolResult(provider)).not.toContain(KEY);
+});
+
 it("tells a counterpart only about what it was given", async () => {
   composio({ accounts: () => accounts("ACTIVE") });
-  const app = await start({ provider: scriptedProvider([]), phone: async () => ({ enabled: true, running: true, paired: 1 }) });
+  const status = call({ name: "opendual_status", input: {} });
+  const provider = scriptedProvider([status, say("Fine."), status, say("None.")]);
+  const app = await start({ provider, phone: async () => ({ enabled: true, running: true, paired: 1 }) });
   const main = await app.chat();
   await app.json(`/v1/conversations/${main.id}/routines`, routineSchema, { name: "Mine", cron: "0 7 * * *", timeZone: "UTC", prompt: "Summarize.", actions: true });
   const make = async (grants: object) => {
     const id = randomUUID();
     await app.json("/v1/counterparts", z.unknown(), { id, templateId: "personal", templateVersion: 1, name: "Helper", ...grants });
-    return app.about(id);
+    await app.ask((await app.chat({ counterpartId: id })).id, "What can you reach?");
+    return { about: await app.about(id), status: toolResult(provider) };
   };
   const mail = await make({ apps: [{ app: "gmail", account: "ca_mail", label: "Work", access: "read" }] });
   const none = await make({});
-  expect(mail).toContain("Apps you may use: gmail (Work), read only.");
-  expect(none).toContain("Apps: you were not given any.");
-  for (const text of [mail, none]) {
+  for (const text of [mail.about, mail.status]) expect(text).toContain("Apps you may use: gmail (Work), read only.");
+  for (const text of [none.about, none.status]) expect(text).toContain("Apps: you were not given any.");
+  for (const text of [mail.about, mail.status, none.about, none.status]) {
     expect(text).toContain("you have no file access");
     expect(text).toContain("Scheduled with you: no automations.");
     expect(text).not.toMatch(/googlecalendar|Phone:/);
   }
-  expect(none).not.toContain("gmail");
+  expect(none.about + none.status).not.toContain("gmail");
 });

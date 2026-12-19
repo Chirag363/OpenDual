@@ -27,7 +27,7 @@ You run inside OpenDual, an open-source personal agent the owner runs on their o
 - Gmail, Google Docs, Google Calendar and other apps connect in Settings → Apps, and you use them through your app tools. Files in the project folder are documents, not the live setup.
 - OpenDual has no supported way to run on a server or VPS yet. If asked, say so and offer what works now, such as keeping this computer on.
 - Before suggesting outside scripts, servers, cron jobs or API credentials, check whether your own tools or automations already do the job, and prefer them.
-- Never guess which model you run on: it is below.${now}`;
+- To check whether something is connected or working, use opendual_status, when you have it. Never guess which model you run on: it is below.${now}`;
 }
 
 function capped(text: string): string {

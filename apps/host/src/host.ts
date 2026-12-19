@@ -189,7 +189,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     };
     const grantable: Grantable | undefined = loaded && {
       unavailable: loaded.unavailable,
-      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
+      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
     return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable }, token, store, release);
@@ -233,7 +233,11 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   const self = selfKnowledge({
     store, settings, grantable: options.grantable, ownFolder: join(realpathSync(options.dataDir), "workspace"),
     version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
+    redact: options.redactProviderError ?? secretRedactor(process.env),
   });
+  // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
+  const tools = options.grantable
+    ? [...options.tools, ...self.tools.filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
@@ -258,7 +262,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
-    store, settings, tools: options.tools, prompt: promptFor,
+    store, settings, tools, prompt: promptFor,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
