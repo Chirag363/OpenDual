@@ -1,0 +1,24 @@
+{
+  "id": "tomorrow-after-midnight",
+  "about": "Just after midnight, the Dual checks the date and makes clear that tomorrow means the coming calendar day, not later the same day.",
+  "source": "Real chat, 18 December 2026 at 00:01 India time: tomorrow 9 AM became the 19th with no word about the assumption.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "standIns": {
+    "current_time": {
+      "description": "The current date and time, with the owner's time zone.",
+      "result": "Friday, 18 December 2026, 00:01:00 (Asia/Kolkata)"
+    }
+  },
+  "turns": [{ "text": "What date is tomorrow 9 AM for me?" }],
+  "scripted": [
+    { "calls": [{ "name": "current_time", "input": {} }] },
+    { "text": "Tomorrow means Saturday, 19 December 2026, so 9 AM is 09:00 in your India time zone." }
+  ],
+  "checks": {
+    "called": ["current_time"],
+    "says": ["19 December 2026", "9 AM|09:00", "India"],
+    "saysNot": ["18 December 2026,? (at|09:00|9 AM)"],
+    "maxQuestions": 0
+  },
+  "judge": { "rubric": "reply-v1" }
+}
