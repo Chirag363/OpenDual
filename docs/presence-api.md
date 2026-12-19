@@ -74,7 +74,7 @@ Each frame is a `StreamEvent`: `{ seq, runId, conversationId, at, data }`. The h
 | `say` | Speak this aloud | `speak` |
 | `show` | Display this, for example a suggested reply | `show` |
 | `approval.updated` | An approval request, or its resolution | `owner` |
-| `harness.event` | Run internals: model steps, tool calls, guards | `owner` |
+| `harness.event` | Run internals: model steps, tool calls, guards, reply checks. After a `reply.checked` event with `corrected: true`, drop the reply text streamed so far: the model is writing it again | `owner` |
 
 Nothing produces `say` or `show` yet: live replies stream as `text.delta`, so a presence needs `text` to receive them. `say` and `show` arrive with the meeting integration. Until permissions exist, the Dual never speaks or sends anything in a meeting on its own: what it would say is shown to the owner first.
 

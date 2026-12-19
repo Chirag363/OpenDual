@@ -83,6 +83,7 @@ async function watchRun(client: ReturnType<typeof hostClient>, terminal: Termina
     for await (const [raw] of on(socket, "message", { close: ["close"] })) {
       const { data } = streamEventSchema.parse(JSON.parse(String(raw)));
       if (data.type === "text.delta") stdout.write(terminalText(data.delta));
+      if (data.type === "harness.event" && data.event.type === "reply.checked" && data.event.corrected) stdout.write("\n  [Checking that again.]\n");
       if (data.type === "approval.updated") {
         const { approval } = data;
         if (approval.status === "pending" && !signal.aborted) {

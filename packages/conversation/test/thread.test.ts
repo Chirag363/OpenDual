@@ -92,3 +92,11 @@ it("shows scheduled and handed-off requests as notes, not as words the owner typ
   const note = "[Note…]\n\n<live_request>\nCompare &lt;quotes>\n</live_request>\n\n<task>\nEmail Sam the &lt;b>cheaper</b> one\n</task>";
   expect(automatedRequest({ type: "hand_off" }, note)).toBe("Background work handed off from a live reply: Email Sam the <b>cheaper</b> one");
 });
+
+it("drops what streamed of a reply that was held back", () => {
+  const draft = receiveEvent(emptyThread("thread"), event(1, { type: "text.delta", delta: "Saved." }));
+  const checked = (corrected: boolean) => event(2, { type: "harness.event", event: { runId: running.id, at: 2, type: "reply.checked", check: "claimed", corrected } });
+  expect(receiveEvent(draft, checked(false)).drafts[running.id]).toBe("Saved.");
+  const again = receiveEvent(receiveEvent(draft, checked(true)), event(3, { type: "text.delta", delta: "It is not saved." }));
+  expect(again.drafts[running.id]).toBe("It is not saved.");
+});

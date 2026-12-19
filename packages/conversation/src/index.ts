@@ -90,6 +90,11 @@ export function receiveEvent(thread: Thread, event: StreamEvent): Thread {
   next.events = [...thread.events, event];
   if (data.type === "run.updated") return recordRun(next, data.run);
   if (data.type === "approval.updated") return recordApproval(next, data.approval);
+  // A held-back reply is being written again, so what streamed of it goes.
+  if (data.type === "harness.event" && data.event.type === "reply.checked" && data.event.corrected) {
+    const { [event.runId]: _held, ...drafts } = next.drafts;
+    return { ...next, drafts };
+  }
   return next;
 }
 

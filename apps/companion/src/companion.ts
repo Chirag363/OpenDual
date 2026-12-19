@@ -342,6 +342,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
             return;
           }
           if (phone.readyState !== WebSocket.OPEN) return;
+          // A phone app from before this event would refuse it and lose the stream. The saved reply still replaces the draft.
+          if (event.data.type === "harness.event" && event.data.event.type === "reply.checked") return;
           const frame = seal(device.key, envelope.d, "frame", { t: now(), id: newId(), re: request.data.id, s: counter++, event });
           const text = JSON.stringify(frame);
           if (phone.bufferedAmount + text.length > 4 * 1024 * 1024) return phone.terminate();
