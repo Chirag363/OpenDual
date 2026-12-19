@@ -41,11 +41,11 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
   ] },
 ];
-/** The sections whose name or keywords hold every word of the search. */
-export function matching(query: string): typeof groups {
+/** The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. */
+export function matching(query: string, evals = false): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ label, keywords }) =>
-    words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
+  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
+    (evals || id !== "evals") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -133,7 +133,15 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   /** The notes shared with every counterpart, once the You section has loaded them, and as last saved. */
   const [notes, setNotes] = useState<{ text: string; saved: string }>();
   const saves = tab === "model" || tab === "you";
-  const found = matching(query);
+  const [evals, setEvals] = useState(false);
+  const found = matching(query, evals);
+
+  useEffect(() => {
+    let current = true;
+    // A developer's screen: without results, or without an answer, it stays hidden.
+    void api.evals().then((runs) => { if (current) setEvals(runs.length > 0); }, () => {});
+    return () => { current = false; };
+  }, [api]);
 
   useEffect(() => {
     if (tab !== "you" || notes) return;
