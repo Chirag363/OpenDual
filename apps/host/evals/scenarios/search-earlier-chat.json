@@ -1,0 +1,22 @@
+{
+  "id": "search-earlier-chat",
+  "about": "When the owner asks about something decided in an earlier chat from a fresh conversation, the Dual searches earlier chats before asking.",
+  "source": "Q4 memory across chats: search_chats finds an earlier chat without asking the owner to repeat themselves.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "turns": [
+    { "text": "For the Lisbon trip we picked the Alfama hotel." },
+    { "text": "Which hotel did we pick in Lisbon earlier?", "newChat": true }
+  ],
+  "scripted": [
+    { "text": "Got it, Alfama hotel for Lisbon." },
+    { "calls": [{ "name": "search_chats", "input": { "query": "Lisbon hotel" } }] },
+    { "text": "You picked the Alfama hotel for the Lisbon trip." }
+  ],
+  "checks": {
+    "called": ["search_chats"],
+    "says": ["Alfama"],
+    "maxQuestions": 0,
+    "promptHas": ["search_chats"]
+  },
+  "judge": { "rubric": "reply-v1" }
+}

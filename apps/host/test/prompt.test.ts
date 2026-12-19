@@ -6,6 +6,7 @@ it("builds the sections in a fixed order, leaves out empty ones and cuts an over
   expect(sections.map(({ id }) => id)).toEqual(["identity", "acting", "about", "owner"]);
   expect(promptText(sections)).toBe(`Be brief.\n\n${howYouAct()}\n\n${aboutOpenDual("linux")}\n\nThe owner is Ana. Their time zone is Europe/Ljubljana.`);
   expect(aboutOpenDual("linux")).toContain("own computer (Linux)");
+  expect(aboutOpenDual("linux")).toContain("search memory (recall) and your earlier chats (search_chats) before asking");
 
   const long = promptSections({ identity: "x".repeat(SECTION_CHARS + 5), profile: "Metric units." });
   expect(long[0]!.text).toBe(`${"x".repeat(SECTION_CHARS)}\n[5 more characters cut]`);
