@@ -349,12 +349,15 @@ export class MemoryStore {
       const throughRunId = String(row.last_run_id);
       const prevRunId = row.prev_run_id ? String(row.prev_run_id) : undefined;
       const messageRows = this.db.prepare(`
-        SELECT m.body FROM messages m JOIN runs r ON r.id = m.run_id
+        SELECT CASE
+          WHEN m.role = 'user' AND json_extract(r.body, '$.origin.type') = 'connector' THEN ?
+          ELSE m.body END AS body
+        FROM messages m JOIN runs r ON r.id = m.run_id
         WHERE r.conversation_id = ? AND r.status = 'finished'
           AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = ?), 0)
           AND r.rowid <= (SELECT rowid FROM runs WHERE id = ?)
         ORDER BY r.rowid, m.id
-      `).all(conversationId, prevRunId ?? null, throughRunId);
+      `).all(JSON.stringify(PAST_CONNECTOR_EVENT), conversationId, prevRunId ?? null, throughRunId);
       const messages = messageRows.map((entry) => JSON.parse(String(entry.body)) as MessageParam);
       if (!messages.length) continue;
       results.push({
@@ -453,6 +456,12 @@ export function meetingPrepText(store: MemoryStore, conversationId: string, now:
     ...(participants.length ? [`Participants: ${participants.join(", ")}.`] : []),
     notes.length ? `What memory holds:\n${notes.join("\n")}` : "Memory holds nothing about this meeting."].join("\n");
 }
+
+/** Stands in for raw email or calendar text from an app-started run when summarizing a chat. */
+const PAST_CONNECTOR_EVENT: MessageParam = {
+  role: "user",
+  content: "[Note from the OpenDual host, not typed by the owner] An app event ran here. The app content it read is left out; its reply follows.",
+};
 
 function searchText(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
