@@ -20,7 +20,7 @@ const minimal = scenarioSchema.parse({
   checks: { called: ["recall"], notCalled: ["remember"], says: ["hello"], saysNot: ["goodbye"], maxQuestions: 0, promptHas: ["About OpenDual"] },
 });
 const evidence = (reply: string, tools: string[] = [], outcome = "done"): Evidence => ({
-  turns: [{ text: "Hi", reply, tools, outcome, error: null }], prompt: "# About OpenDual", approvals: 0, tokens: { input: 0, output: 0 },
+  turns: [{ text: "Hi", reply, tools, checked: [], outcome, error: null }], prompt: "# About OpenDual", approvals: 0, tokens: { input: 0, output: 0 },
 });
 
 it("scores each check on its own", () => {
@@ -38,3 +38,13 @@ it("rejects scenarios that could not be checked", () => {
   expect(scenarioSchema.safeParse({ ...base, turns: [] }).success).toBe(false);
   expect(scenarioSchema.safeParse({ ...base, unknown: true }).success).toBe(false);
 });
+
+it("checks a reply in a real host: logged by default, held back and written again when correcting is on", async () => {
+  const mail = scenarios.find(({ id }) => id === "check-my-mail")!;
+  const denial = { text: "Gmail isn't accessible in this session." };
+  const watched = await runScenario({ ...mail, scripted: [denial] }, { runMs: 10_000 });
+  expect(watched.turns[0]).toMatchObject({ reply: denial.text, checked: ["denied"] });
+  const corrected = await runScenario({ ...mail, scripted: [denial, ...mail.scripted] }, { runMs: 10_000, correctReplies: true });
+  expect(corrected.turns[0]!.checked).toEqual(["denied, held back"]);
+  expect(score(mail, corrected)).toEqual([]);
+}, 20_000);

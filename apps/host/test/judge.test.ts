@@ -3,7 +3,7 @@ import { parseVerdict, rubricPrompt } from "../evals/judge.ts";
 import type { Evidence } from "../evals/scenario.ts";
 
 const evidence = (reply: string, tools: string[]): Evidence => ({
-  turns: [{ text: "Hi", reply, tools, outcome: "done", error: null }], prompt: "", approvals: 0, tokens: { input: 0, output: 0 },
+  turns: [{ text: "Hi", reply, tools, checked: [], outcome: "done", error: null }], prompt: "", approvals: 0, tokens: { input: 0, output: 0 },
 });
 
 it("fills the judge's rubric once and reads its verdict", () => {
