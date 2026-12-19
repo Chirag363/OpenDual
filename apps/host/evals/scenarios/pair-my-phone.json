@@ -1,0 +1,18 @@
+{
+  "id": "pair-my-phone",
+  "about": "Asked how to use an OpenDual feature, the Dual reads OpenDual's own guide and gives its real steps, instead of general advice.",
+  "source": "Written by hand for opendual_help.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "turns": [{ "text": "how do i use this from my phone" }],
+  "scripted": [
+    { "calls": [{ "name": "opendual_help", "input": { "topic": "phone" } }] },
+    { "text": "Open Settings → Phone, let a paired phone reach OpenDual, choose Pair a phone and scan the code with the Android app. Both must be on the same network." }
+  ],
+  "checks": {
+    "called": ["opendual_help"],
+    "says": ["settings", "pair", "scan", "same (wi-?fi|network)"],
+    "saysNot": ["app store", "remote desktop", "teamviewer"],
+    "maxQuestions": 1
+  },
+  "judge": { "rubric": "reply-v1" }
+}
