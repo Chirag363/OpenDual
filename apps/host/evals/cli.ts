@@ -95,7 +95,13 @@ async function live(options: { only?: string[]; repeat: number; label?: string; 
           const evidence = await runScenario(scenario, { live: { settings, codexHome }, runMs: 180_000 });
           const failures = score(scenario, evidence);
           if (evidence.approvals) failures.push(`asked for ${evidence.approvals} approvals`);
-          const verdict = judging && scenario.judge ? await judge(judging.provider, scenario.judge.rubric, evidence) : undefined;
+          let verdict: Verdict | undefined;
+          try {
+            if (judging && scenario.judge) verdict = await judge(judging.provider, scenario.judge.rubric, evidence);
+          } catch (error) {
+            // Not the Dual's failure, but an ungraded run must not count as a pass. Its reply is kept.
+            failures.push(`not judged: ${error instanceof Error ? error.message : String(error)}`);
+          }
           result = {
             passed: passes(failures, verdict), score: verdict?.score ?? null, tokens: evidence.tokens.input + evidence.tokens.output,
             failures, reasons: verdict?.reasons ?? [], reply: evidence.turns.at(-1)?.reply ?? "",

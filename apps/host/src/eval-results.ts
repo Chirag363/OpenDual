@@ -6,6 +6,9 @@ import type { EvalRuns } from "@opendual/protocol";
 
 type EvalRun = EvalRuns[number];
 
+/** The screen can read while a run writes: each waits for the other instead of failing. */
+const BUSY_MS = 5_000;
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS eval_runs (
     id TEXT PRIMARY KEY, at INTEGER NOT NULL, model TEXT NOT NULL, judge TEXT, rubric TEXT NOT NULL, label TEXT
@@ -19,7 +22,7 @@ const SCHEMA = `
 
 /** Opens evals.sqlite for writing one run: the run first, then each attempt as it finishes. */
 export function evalRecorder(path: string, run: Omit<EvalRun, "results">) {
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(path, { timeout: BUSY_MS });
   db.exec(SCHEMA);
   db.prepare("INSERT INTO eval_runs (id, at, model, judge, rubric, label) VALUES (?, ?, ?, ?, ?, ?)")
     .run(run.id, run.at, run.model, run.judge, run.rubric, run.label);
@@ -36,7 +39,7 @@ export function evalRecorder(path: string, run: Omit<EvalRun, "results">) {
 /** The newest runs first; none when no eval has run on this computer. */
 export function readEvalRuns(path: string, limit = 50): EvalRuns {
   if (!existsSync(path)) return [];
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   try {
     const runs = db.prepare("SELECT * FROM eval_runs ORDER BY at DESC LIMIT ?").all(limit);
     const results = db.prepare("SELECT * FROM eval_results WHERE run_id = ? ORDER BY scenario, attempt");
