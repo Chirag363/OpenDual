@@ -2,7 +2,7 @@
 // caching keeps working, and the owner can see exactly what the model was told (the prompt preview).
 import type { Settings } from "@opendual/protocol";
 
-export type SectionId = "identity" | "acting" | "about" | "owner" | "profile" | "known" | "run";
+export type SectionId = "identity" | "acting" | "about" | "owner" | "profile" | "known" | "recentChats" | "run";
 
 export interface PromptSection {
   id: SectionId;
@@ -67,6 +67,8 @@ export interface PromptInput {
   profile?: string;
   /** Pinned, often used, or recent saved facts visible to this Dual. */
   known?: { facts: readonly string[]; omitted?: number };
+  /** Recent summarized chats belonging to this Dual only. */
+  recentChats?: ReadonlyArray<{ title: string; date: string; summary: string }>;
   /** What kind of run this is, when it is not an ordinary chat turn. */
   run?: string;
   platform?: NodeJS.Platform;
@@ -81,8 +83,13 @@ function knownText(known: PromptInput["known"]): string {
   return `# What you know about the owner\n${lines.join("\n")}`;
 }
 
+function recentChatsText(recentChats: PromptInput["recentChats"]): string {
+  if (!recentChats?.length) return "";
+  return `# Recent chats\n${recentChats.map((chat) => `- ${chat.date} — ${chat.title}: ${chat.summary}`).join("\n")}`;
+}
+
 /** The sections of one run's prompt, empty ones left out. */
-export function promptSections({ identity, model, owner, profile, known, run, platform, facts }: PromptInput): PromptSection[] {
+export function promptSections({ identity, model, owner, profile, known, recentChats, run, platform, facts }: PromptInput): PromptSection[] {
   const sections: PromptSection[] = [
     { id: "identity", label: "Who it is", text: identity },
     { id: "acting", label: "How it acts", text: howYouAct(model) },
@@ -90,6 +97,7 @@ export function promptSections({ identity, model, owner, profile, known, run, pl
     { id: "owner", label: "The owner", text: owner ? `The owner is ${owner.name}. Their time zone is ${owner.timeZone}.` : "" },
     { id: "profile", label: "Owner profile", text: profile ? `# Owner profile\n${profile}` : "" },
     { id: "known", label: "What you know about the owner", text: knownText(known) },
+    { id: "recentChats", label: "Recent chats", text: recentChatsText(recentChats) },
     { id: "run", label: "This run", text: run ?? "" },
   ];
   return sections.filter(({ text }) => text.trim()).map((section) => ({ ...section, text: capped(section.text) }));

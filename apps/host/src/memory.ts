@@ -16,6 +16,15 @@ const SUMMARY_TOKENS = 8_192;
 export const MAX_FACTS = 1_000;
 /** Budget for facts kept in every run's "What you know about the owner" section. */
 export const KNOWN_FACTS_CHARS = 4_000;
+/** Budget and count for the "Recent chats" prompt section. */
+export const RECENT_CHATS_CHARS = 1_500;
+const RECENT_CHATS_LIMIT = 8;
+
+export interface RecentChat {
+  title: string;
+  date: string;
+  summary: string;
+}
 
 interface Compaction {
   throughRunId: string;
@@ -276,6 +285,31 @@ export class MemoryStore {
       throughRunId: String(row.through_run_id), summary: String(row.summary),
       oneLine: String(row.one_line), updatedAt: Number(row.updated_at),
     };
+  }
+
+  /** Summarized earlier chats of `scope` only, newest first, within a fixed character budget. */
+  recentChats(scope: string, options: { excludeConversationId?: string; limit?: number; maxChars?: number } = {}): RecentChat[] {
+    const maxChars = options.maxChars ?? RECENT_CHATS_CHARS;
+    const rows = this.db.prepare(`
+      SELECT c.body AS chat, cs.one_line, cs.updated_at
+      FROM chat_summaries cs JOIN conversations c ON c.id = cs.conversation_id
+      WHERE c.counterpart_id = ? AND (? IS NULL OR c.id != ?)
+      ORDER BY cs.updated_at DESC, cs.rowid DESC LIMIT ?
+    `).all(scope, options.excludeConversationId ?? null, options.excludeConversationId ?? null, options.limit ?? RECENT_CHATS_LIMIT);
+    const items: RecentChat[] = [];
+    let size = 0;
+    for (const row of rows) {
+      const title = String((JSON.parse(String(row.chat)) as { title?: unknown }).title ?? "").trim() || "Untitled chat";
+      const date = new Date(Number(row.updated_at)).toISOString().slice(0, 10);
+      const summary = String(row.one_line).trim();
+      if (!summary) continue;
+      const line = `- ${date} — ${title}: ${summary}`;
+      const cost = items.length ? line.length + 1 : line.length;
+      if (size + cost > maxChars) break;
+      items.push({ title, date, summary });
+      size += cost;
+    }
+    return items;
   }
 
   /**

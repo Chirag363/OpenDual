@@ -268,7 +268,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
    */
-  const promptFor = ({ id, settings: running }: { id: string; settings: Settings }): PromptSection[] => {
+  const promptFor = ({ id, settings: running, conversationId }: { id: string; settings: Settings; conversationId?: string }): PromptSection[] => {
     const current = settings();
     const counterpart = found(store.getCounterpart(id));
     const main = id === DEFAULT_COUNTERPART_ID;
@@ -276,6 +276,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), model: running, owner: current.owner,
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
       known: store.memory.knownFacts(id),
+      recentChats: store.memory.recentChats(id, { excludeConversationId: conversationId }),
       facts: self.facts(counterpart, running),
     });
   };
@@ -571,10 +572,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     if (collection === "counterparts" && action === "prompt" && method === "GET" && id && idSchema.safeParse(id).success) {
       const profile = found(store.getCounterpart(id));
+      const chatParam = url.searchParams.get("conversationId");
+      const conversationId = chatParam === null ? undefined : validate(idSchema, chatParam);
       let sections: PromptSection[];
       try {
         await self.settle();
-        sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()) });
+        sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()), conversationId });
       } catch (error) {
         // A broken owner profile stops runs too; say why instead of a bare error.
         throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");

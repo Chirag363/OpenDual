@@ -158,3 +158,33 @@ it("summarizes a Dual's previous chat when the owner opens a new chat", async ()
   cleanup.push(async () => store.close());
   expect(store.memory.chatSummary(first.id)?.oneLine).toBe("Owner prefers checklist updates with links.");
 });
+
+it("lists recent summarized chats for this Dual only, excluding the current chat and staying within budget", async () => {
+  const dir = await tempDir("opendual-recent-chats-");
+  const store = new SqliteStore(join(dir, "host.sqlite"));
+  cleanup.push(async () => store.close());
+  const owner = DEFAULT_COUNTERPART_ID;
+  const other = randomUUID();
+  store.createCounterpart({ ...store.getCounterpart(owner)!, id: other, name: "Other" });
+
+  const c1 = addChatWithRun(store, { title: "Older chat", finishedAt: Date.UTC(2026, 11, 17, 10) });
+  const c2 = addChatWithRun(store, { title: "Newer chat", finishedAt: Date.UTC(2026, 11, 18, 10) });
+  const c3 = addChatWithRun(store, { counterpartId: other, title: "Other Dual chat", finishedAt: Date.UTC(2026, 11, 19, 10) });
+  store.memory.saveChatSummary({ conversationId: c1.chatId, throughRunId: c1.runId, summary: "Old summary", oneLine: "Old summary", updatedAt: Date.UTC(2026, 11, 17, 12) });
+  store.memory.saveChatSummary({ conversationId: c2.chatId, throughRunId: c2.runId, summary: "New summary", oneLine: "New summary", updatedAt: Date.UTC(2026, 11, 18, 12) });
+  store.memory.saveChatSummary({ conversationId: c3.chatId, throughRunId: c3.runId, summary: "Other summary", oneLine: "Other summary", updatedAt: Date.UTC(2026, 11, 19, 12) });
+
+  expect(store.memory.recentChats(owner)).toEqual([
+    { title: "Newer chat", date: "2026-12-18", summary: "New summary" },
+    { title: "Older chat", date: "2026-12-17", summary: "Old summary" },
+  ]);
+  expect(store.memory.recentChats(owner, { excludeConversationId: c2.chatId })).toEqual([
+    { title: "Older chat", date: "2026-12-17", summary: "Old summary" },
+  ]);
+  expect(store.memory.recentChats(other)).toEqual([
+    { title: "Other Dual chat", date: "2026-12-19", summary: "Other summary" },
+  ]);
+  expect(store.memory.recentChats(owner, { maxChars: 40 })).toEqual([
+    { title: "Newer chat", date: "2026-12-18", summary: "New summary" },
+  ]);
+});
