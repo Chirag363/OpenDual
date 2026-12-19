@@ -1,5 +1,5 @@
 // What the Dual's tools give access to, in the owner's words, for the check on "I can't access that" replies.
-import { replyChecker, type Ability } from "@opendual/core/reply-checks";
+import { replyChecker, type Ability, type ReplyChecker } from "@opendual/core/reply-checks";
 import { toolSpec, type Tool } from "@opendual/core/tools";
 
 /** The app tools name the connected accounts in their description or schema; an app's own tools carry its name. */
@@ -17,4 +17,9 @@ const abilities: readonly Ability[] = [
   { words: /\b(?:automations?|routines?|cron(?: job)?s?|schedules?)\b/iu, covers: named("list_routines"), looked },
 ];
 
-export const checkReply = replyChecker(abilities);
+const check = replyChecker(abilities);
+
+/** Opening a web page is classed as external because it leaves this computer, but it changes nothing. */
+export const checkReply: ReplyChecker = (evidence) => check({
+  ...evidence, calls: evidence.calls.map((call) => call.tool === "web_fetch" ? { ...call, changes: false } : call),
+});

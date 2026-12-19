@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { loadScenarios, score, scenarioSchema, type Evidence } from "../evals/scenario.ts";
 import { runScenario } from "../evals/world.ts";
+import { checkReply } from "../src/reply-checks.ts";
 
 const scenarios = await loadScenarios();
 
@@ -48,3 +49,9 @@ it("checks a reply in a real host: logged by default, held back and written agai
   expect(corrected.turns[0]!.checked).toEqual(["denied, held back"]);
   expect(score(mail, corrected)).toEqual([]);
 }, 20_000);
+
+it("does not take opening a web page for changing something", () => {
+  const checked = (tool: string) => checkReply({ reply: "I've saved it.", offered: [], calls: [{ tool, ok: true, changes: true }] })?.check;
+  expect(checked("web_fetch")).toBe("claimed");
+  expect(checked("write_note")).toBeUndefined();
+});
