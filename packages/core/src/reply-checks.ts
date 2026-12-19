@@ -43,7 +43,7 @@ const HOST_NOTE = "[Note from the OpenDual host, not typed by the owner] ";
 const AGAIN = " The owner has not kept your last reply and cannot see this note, so write the whole reply again and do not mention either.";
 
 const DONE = "created|saved|scheduled|sent|added|updated|deleted|removed|set up|booked|moved|renamed|cancelled|canceled|posted|replied|fixed|turned (?:on|off)";
-const CLAIM = new RegExp(`\\b(?:I(?:['’]ve| have)?(?: just| now| also| successfully)*|(?:has|have) been(?: successfully)?) (?:${DONE})\\b|^\\W*(?:✅|☑|✔)\\W*(?:${DONE})\\b|^\\W*(?:successfully )?(?:${DONE})(?:[.!:]|$)`, "iu");
+const CLAIM = new RegExp(`\\b(?:I(?:['’]ve| have)?(?: just| now| also| successfully)*|(?:has|have) been(?: successfully)?) (?:${DONE})\\b|^\\W{0,10}(?:✅|☑|✔)\\W{0,10}(?:${DONE})\\b|^\\W{0,10}(?:successfully )?(?:${DONE})(?:[.!:]|$)`, "iu");
 /** Words that put the action somewhere else: an earlier time, a condition, or a question. */
 const NOT_NOW = /\b(?:if|once|after|when|until|unless|earlier|already|yesterday|ago|previously|last (?:week|month|time|night)|before)\b|\?/iu;
 

@@ -43,3 +43,9 @@ it("leaves alone a denial no tool covers", () => {
   expect(found("A service account usually can't access personal Gmail.")).toBeUndefined(); // about something else
   expect(found("OpenDual can't run on a VPS yet.")).toBeUndefined();
 });
+
+it("stays fast on a very long odd reply", () => {
+  const started = performance.now();
+  for (const part of ["✅ ", "I have just ", "I can't ", "*", "`"]) found(part.repeat(30_000));
+  expect(performance.now() - started).toBeLessThan(2_000);
+});
