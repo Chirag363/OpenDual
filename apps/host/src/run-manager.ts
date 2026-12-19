@@ -46,7 +46,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   };
   const clock = { now: Date.now };
   const memory: Memory = {
-    system: (settings) => promptText(options.prompt({ id: DEFAULT_COUNTERPART_ID, settings })),
+    system: (settings, conversationId) => promptText(options.prompt({ id: DEFAULT_COUNTERPART_ID, settings, conversationId })),
     history: (runId, provider, request) => compactedHistory(store, runId, provider, request),
     transcript: (runId) => store.modelHistory(runId),
     prepareMeeting: (conversationId, meeting, signal) => prepareMeeting(store.memory, options.embedder?.(), conversationId, meeting, signal, clock.now()),
@@ -88,7 +88,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       }
       const shared = options.tools.filter(({ name }) => name === "schedule_routine" || name === "list_routines" || SELF_TOOLS.includes(name));
       const tools = scope.tools && run.origin.type === "message" ? [...scope.tools, ...shared] : scope.tools;
-      return { ...scope, tools, system: promptText(options.prompt({ ...scope, conversationId: run.conversationId })) };
+      return { ...scope, tools, ...(scope.system && { system: promptText(options.prompt({ ...scope, conversationId: run.conversationId })) }) };
     },
     standingGrant: options.standingGrant,
     store, clock, newId: randomUUID, memory, settings: settingsForRun, publish: options.publish,

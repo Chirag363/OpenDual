@@ -760,7 +760,7 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   const next = await second.create();
   const recall = await second.send(next.id, "What kind of milk do I take?");
   await second.stream(next.id).until(finished(recall.id));
-  expect(secondProvider.requests[0]?.system).toMatch(/^Base prompt\n\n# How you act\n[\s\S]*\n\n# About OpenDual\n[\s\S]*\n\n# Owner profile\nPrefer detailed status updates\.$/);
+  expect(secondProvider.requests[0]?.system).toMatch(/^Base prompt\n\n# How you act\n[\s\S]*\n\n# About OpenDual\n[\s\S]*\n\n# Owner profile\nPrefer detailed status updates\.\n\n# What you know about the owner\n- The owner takes coffee with oat milk\.$/);
   expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
     content: [{ type: "tool_result", content: JSON.stringify({ searched: "keywords", facts: [fact], summaries: [] }) }],
   });

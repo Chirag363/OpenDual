@@ -60,19 +60,14 @@ export class MemoryStore {
     if (existing) return false;
     if (count >= MAX_FACTS) throw new Error(`Memory holds ${MAX_FACTS} facts already. Forget some before remembering more.`);
     const now = options.now ?? Date.now();
-    this.db.exec("SAVEPOINT remember_fact");
-    try {
-      // If the owner explicitly asks to remember something again, lift its forgotten mark.
-      if (source === "owner") this.db.prepare("DELETE FROM forgotten_facts WHERE owner = ? AND search_text = ?").run(owner, forgotten);
-      this.db.prepare(`
-        INSERT OR IGNORE INTO memory_facts (owner, search_text, fact, source, source_run_id, source_conversation_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(owner, key, fact, source, options.sourceRunId ?? null, options.sourceConversationId ?? null, now);
-      this.db.exec("RELEASE remember_fact");
-    } catch (error) {
-      this.db.exec("ROLLBACK TO remember_fact; RELEASE remember_fact");
-      throw error;
+    // Only lift a forgotten mark when the owner explicitly asks to remember it again and it was previously forgotten.
+    if (source === "owner" && this.isForgotten(owner, fact)) {
+      this.db.prepare("DELETE FROM forgotten_facts WHERE owner = ? AND search_text = ?").run(owner, forgotten);
     }
+    this.db.prepare(`
+      INSERT OR IGNORE INTO memory_facts (owner, search_text, fact, source, source_run_id, source_conversation_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(owner, key, fact, source, options.sourceRunId ?? null, options.sourceConversationId ?? null, now);
     this.changed?.();
     return true;
   }
