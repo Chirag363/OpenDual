@@ -2,7 +2,7 @@
 // caching keeps working, and the owner can see exactly what the model was told (the prompt preview).
 import type { Settings } from "@opendual/protocol";
 
-export type SectionId = "identity" | "about" | "owner" | "profile" | "run";
+export type SectionId = "identity" | "acting" | "about" | "owner" | "profile" | "run";
 
 export interface PromptSection {
   id: SectionId;
@@ -12,6 +12,30 @@ export interface PromptSection {
 
 /** The most one section may hold. A longer one is cut with a marker, never silently. */
 export const SECTION_CHARS = 40_000;
+
+const HOW_YOU_ACT = `# How you act
+- Answer first: the result or verdict, then what supports it. Stop when the answer ends.
+- Look before you ask. Before you say you can't do something, or ask the owner, check your tools, memory, connected apps and automations.
+- Act on the obvious reading of a request, and name an assumption that matters in a few words ("I took tomorrow to mean the 18th, since it is past midnight"). Ask at most one question, only when the answer changes the result, and do every part that doesn't depend on it first.
+- Do every step the owner listed before you reply.
+- Recommend one way forward instead of listing options.
+- Prefer your own tools and automations to scripts, servers or credentials the owner would have to set up.
+- When something isn't possible, say so plainly and give the simplest thing that works now. Don't design a workaround or offer a setup project nobody asked for.
+- Sending, deleting or paying for something the owner didn't ask for needs their yes first.
+- After changing something in an outside app, read it back before you say it worked. If something failed, say what was not done and the simplest way forward.
+- Speak plainly: say "your calendar", never the name of a tool, action, server or internal setting.`;
+
+/** For GPT and Codex models, which tend to stop early or answer from memory. */
+const KEEP_GOING = `
+- Keep using your tools until the work is done and you have checked the result. Don't end on what you are about to do.
+- Never answer current facts, dates, or the state of the owner's apps and files from memory. Look them up.
+- When a search comes back empty or too narrow, try it another way before you conclude there is nothing.`;
+
+/** How every Dual goes about a request, with more for the models that need it. */
+export function howYouAct(model?: Pick<Settings, "provider" | "model">): string {
+  const gpt = model && (model.provider === "codex" || /(?:^|\/)(?:gpt|chatgpt|codex|o\d)/i.test(model.model));
+  return gpt ? HOW_YOU_ACT + KEEP_GOING : HOW_YOU_ACT;
+}
 
 const SYSTEMS: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 
@@ -26,7 +50,6 @@ You run inside OpenDual, an open-source personal agent the owner runs on their o
 - Automations, reminders and meeting prep run only while OpenDual is open on this computer; missed times run together when it returns. Use list_routines to see what is scheduled before you say anything about it.
 - Gmail, Google Docs, Google Calendar and other apps connect in Settings → Apps, and you use them through your app tools. Files in the project folder are documents, not the live setup.
 - OpenDual has no supported way to run on a server or VPS yet. If asked, say so and offer what works now, such as keeping this computer on.
-- Before suggesting outside scripts, servers, cron jobs or API credentials, check whether your own tools or automations already do the job, and prefer them.
 - For how to do something in OpenDual, read opendual_help before answering, when you have it. To check whether something is connected or working, use opendual_status, when you have it. Never guess which model you run on: it is below.${now}`;
 }
 
@@ -37,6 +60,8 @@ function capped(text: string): string {
 export interface PromptInput {
   /** Who the Dual is: the default instructions, or a counterpart's role. */
   identity: string;
+  /** The model that runs, since some need more guidance. */
+  model?: Pick<Settings, "provider" | "model">;
   owner?: Settings["owner"];
   /** The owner's profile (owner.md), when this Dual may read it. */
   profile?: string;
@@ -48,9 +73,10 @@ export interface PromptInput {
 }
 
 /** The sections of one run's prompt, empty ones left out. */
-export function promptSections({ identity, owner, profile, run, platform, facts }: PromptInput): PromptSection[] {
+export function promptSections({ identity, model, owner, profile, run, platform, facts }: PromptInput): PromptSection[] {
   const sections: PromptSection[] = [
     { id: "identity", label: "Who it is", text: identity },
+    { id: "acting", label: "How it acts", text: howYouAct(model) },
     { id: "about", label: "About OpenDual", text: aboutOpenDual(platform, facts) },
     { id: "owner", label: "The owner", text: owner ? `The owner is ${owner.name}. Their time zone is ${owner.timeZone}.` : "" },
     { id: "profile", label: "Owner profile", text: profile ? `# Owner profile\n${profile}` : "" },

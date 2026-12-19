@@ -750,7 +750,7 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   await stream.until(finished(run.id));
   expect(firstProvider.requests).toHaveLength(2);
   for (const { system } of firstProvider.requests) {
-    expect(system).toMatch(/^Base prompt\n\n# About OpenDual\n[\s\S]*\n\n# Owner profile\nPrefer concise status updates\.$/);
+    expect(system).toMatch(/^Base prompt\n\n# How you act\n[\s\S]*\n\n# About OpenDual\n[\s\S]*\n\n# Owner profile\nPrefer concise status updates\.$/);
   }
   await first.host.close();
 
@@ -760,7 +760,7 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   const next = await second.create();
   const recall = await second.send(next.id, "What kind of milk do I take?");
   await second.stream(next.id).until(finished(recall.id));
-  expect(secondProvider.requests[0]?.system).toMatch(/^Base prompt\n\n# About OpenDual\n[\s\S]*\n\n# Owner profile\nPrefer detailed status updates\.$/);
+  expect(secondProvider.requests[0]?.system).toMatch(/^Base prompt\n\n# How you act\n[\s\S]*\n\n# About OpenDual\n[\s\S]*\n\n# Owner profile\nPrefer detailed status updates\.$/);
   expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
     content: [{ type: "tool_result", content: JSON.stringify({ searched: "keywords", facts: [fact], summaries: [] }) }],
   });
@@ -1109,7 +1109,7 @@ it("previews exactly the prompt each Dual's model receives", async () => {
   const run = await app.send(chat.id, "Hello");
   await app.stream(chat.id).until(finished(run.id));
   const preview = await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/prompt`, promptPreviewSchema);
-  expect(preview.map(({ id }) => id)).toEqual(["identity", "about", "profile"]);
+  expect(preview.map(({ id }) => id)).toEqual(["identity", "acting", "about", "profile"]);
   expect(preview[0]).toMatchObject({ label: "Who it is", text: "Base prompt", chars: 11 });
   expect(text(preview)).toBe(provider.requests[0]?.system);
 
@@ -1121,7 +1121,7 @@ it("previews exactly the prompt each Dual's model receives", async () => {
   const devRun = await app.send(devChat.id, "Hello");
   await app.stream(devChat.id).until(finished(devRun.id));
   const dev = await app.json(`/v1/counterparts/${id}/prompt`, promptPreviewSchema);
-  expect(dev.map(({ id: section }) => section)).toEqual(["identity", "about"]); // the profile is not shared with it
+  expect(dev.map(({ id: section }) => section)).toEqual(["identity", "acting", "about"]); // the profile is not shared with it
   expect(text(dev)).toBe(provider.requests[1]?.system);
   expect((await app.raw(`/v1/counterparts/${randomUUID()}/prompt`)).status).toBe(404);
   expect(await app.json("/v1/evals", evalRunsSchema)).toEqual([]);
@@ -1140,7 +1140,7 @@ it("asks a new owner for setup, tells the model who they are, and treats older s
   const conversation = await app.create();
   const run = await app.send(conversation.id, "Hello");
   await app.stream(conversation.id).until(finished(run.id));
-  expect(provider.requests[0]?.system).toMatch(/^Base prompt\n\n# About OpenDual\n[\s\S]*\n\nThe owner is Ana\. Their time zone is Europe\/Ljubljana\.$/);
+  expect(provider.requests[0]?.system).toMatch(/^Base prompt\n\n# How you act\n[\s\S]*\n\n# About OpenDual\n[\s\S]*\n\nThe owner is Ana\. Their time zone is Europe\/Ljubljana\.$/);
 
   const { setupDone: _, ...older } = fresh;
   await app.json("/v1/settings", settingsSchema, "PUT", older);

@@ -247,7 +247,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const counterpart = found(store.getCounterpart(id));
     const main = id === DEFAULT_COUNTERPART_ID;
     return promptSections({
-      identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), owner: current.owner,
+      identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), model: running, owner: current.owner,
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
       facts: self.facts(counterpart, running),
     });
