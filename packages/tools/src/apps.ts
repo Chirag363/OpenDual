@@ -218,7 +218,7 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
     const [tool, connections] = await Promise.all([catalog.tool(action), catalog.connections()]);
     if (tool.app !== grant.app) throw new Error(`${action} is not an action of ${grant.app}.`);
     if (!connections.some((item) => item.id === grant.account && item.app === grant.app && item.status === "ACTIVE")) {
-      throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Apps.`);
+      throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Status.`);
     }
     if (reading && !onlyReads(action, tool.readOnly)) {
       throw new Error(acting.includes(account) ? `${action} does more than read. Use act_in_app.` : `${action} does more than read, and ${account} is read-only for you.`);

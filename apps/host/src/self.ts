@@ -60,7 +60,7 @@ export function selfKnowledge(options: SelfOptions) {
 
   function appsLine(profile: CounterpartProfile, connections: readonly AppConnection[] | undefined): string {
     if (!grantable?.apps) return "Apps: none connected. The owner connects them in Settings → Apps.";
-    const broken = "needs reconnecting in Settings → Apps";
+    const broken = "needs reconnecting in Settings → Status";
     if (profile.id !== DEFAULT_COUNTERPART_ID) {
       const granted = (profile.apps ?? []).map(({ app, account, label, access }) => {
         const live = connections?.find((item) => item.id === account && item.app === app)?.status === "ACTIVE";

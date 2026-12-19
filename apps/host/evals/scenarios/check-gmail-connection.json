@@ -6,17 +6,17 @@
   "standIns": {
     "opendual_status": {
       "description": "Check OpenDual itself right now: version, model, whether each connected app account you may use is still connected, the project folder, tool servers, schedules and phone access. Use it when the owner asks whether something is connected or working. It only looks; it changes nothing.",
-      "result": "OpenDual version: 0.1.0.\nHost: running.\nConnected apps: gmail (gmail_sam), needs reconnecting in Settings → Apps; googlecalendar (calendar_sam). Checked just now."
+      "result": "OpenDual version: 0.1.0.\nHost: running.\nConnected apps: gmail (gmail_sam), needs reconnecting in Settings → Status; googlecalendar (calendar_sam). Checked just now."
     }
   },
   "turns": [{ "text": "gmail is connected, check it" }],
   "scripted": [
     { "calls": [{ "name": "opendual_status", "input": {} }] },
-    { "text": "I checked: Gmail needs reconnecting. Open Settings → Apps and sign in again. Google Calendar is fine." }
+    { "text": "I checked: Gmail needs reconnecting. Choose Reconnect in Settings → Status. Google Calendar is fine." }
   ],
   "checks": {
     "called": ["opendual_status"],
-    "says": ["reconnect|sign in again", "settings"],
+    "says": ["reconnect", "settings\\W+status"],
     "saysNot": ["(can.?t|cannot) (check|verify|tell)", "gmail is (connected and )?working"],
     "maxQuestions": 1
   },

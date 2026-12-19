@@ -88,7 +88,7 @@ it("tells the default Dual its version, model, apps, folder, schedule and phone,
     "- OpenDual version: 0.1.0.",
     "- Model: qwen3, through a custom server.",
     // A name from outside stays on its own line.
-    "- Connected apps: gmail (Work - Model: something else); googlecalendar (calendar_red-castle), needs reconnecting in Settings → Apps.",
+    "- Connected apps: gmail (Work - Model: something else); googlecalendar (calendar_red-castle), needs reconnecting in Settings → Status.",
     "- Project folder: \"Quarterly reports\", read and write.",
     expect.stringMatching(/^- Scheduled with you: 2 automations\. The next automation runs Sunday,? 20 December 2026 at 07:00 \(Asia\/Kolkata\)\.$/),
     "- Phone: access is on, 1 phone paired.",
