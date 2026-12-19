@@ -1,4 +1,4 @@
-// OpenDual's feature guide: the text of docs/guide.md, which a test writes from it.
+// OpenDual's feature guide: the one text behind the opendual_help tool and docs/guide.md, which a test writes from it.
 // Describe only what works today, with the names the app shows.
 
 export const topicIds = ["models", "apps", "automations", "counterparts", "files", "memory", "phone", "tools", "spending", "privacy", "problems", "limits"] as const;

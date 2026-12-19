@@ -44,7 +44,7 @@
 
 ### Download for Windows
 
-Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The [guide](docs/guide.md) covers each feature. The first beta installer is not published yet. Until it is, run OpenDual from source.
+Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The [guide](docs/guide.md) covers each feature; your Dual reads the same text when you ask it how to do something. The first beta installer is not published yet. Until it is, run OpenDual from source.
 
 ### From source
 

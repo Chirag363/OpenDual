@@ -1,4 +1,4 @@
-// What a Dual knows about its own setup: live facts for its prompt, and the status tool. Everything here may
+// What a Dual knows about its own setup: live facts for its prompt, and the status and help tools. Everything here may
 // reach the model, so it holds names and states only: never a key, a token, a server address or a full path.
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
@@ -8,6 +8,7 @@ import { DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Setting
 import type { AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
 import { nativeSettings, type Grantable } from "./counterpart-run.ts";
+import { guide, topicIds } from "./guide.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /** Phone access, as the process that runs it reports it. */
@@ -185,6 +186,16 @@ export function selfKnowledge(options: SelfOptions) {
         return status(runId);
       },
     }),
+    defineTool({
+      name: "opendual_help", actionClass: "read",
+      description: "OpenDual's own guide: how to use a feature and where it is in the app. Read it before answering how to do something in OpenDual. "
+        + `Topics: ${guide.map(({ id, title }) => `${id} (${title})`).join(", ")}.`,
+      input: z.strictObject({ topic: z.enum(topicIds).describe("The topic closest to the question") }),
+      run: ({ topic }) => {
+        const { title, text } = guide.find(({ id }) => id === topic)!;
+        return `# ${title}\n${text}`;
+      },
+    }),
   ];
 
   return {
@@ -195,4 +206,4 @@ export function selfKnowledge(options: SelfOptions) {
 }
 
 /** The tools every Dual has in a chat, whatever else it was given. */
-export const SELF_TOOLS: readonly string[] = ["opendual_status"];
+export const SELF_TOOLS: readonly string[] = ["opendual_status", "opendual_help"];

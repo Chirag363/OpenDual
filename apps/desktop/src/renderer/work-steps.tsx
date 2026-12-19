@@ -36,6 +36,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   record_commitment: () => "Recorded a promise",
   run_shell: () => "Ran a command",
   opendual_status: () => "Checked OpenDual",
+  opendual_help: () => "Read OpenDual's guide",
 };
 
 /** One tool call in plain words: "Wrote reports/week.md". */

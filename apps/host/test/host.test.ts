@@ -366,7 +366,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 6)).toEqual([...memory, "web_fetch", "notes__echo"]);
-  expect(offered.slice(-6)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines", ...SELF_TOOLS]);
+  expect(offered.slice(-7)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines", ...SELF_TOOLS]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
   // Revoking the account removes its tools for the next request.
