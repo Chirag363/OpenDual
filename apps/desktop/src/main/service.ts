@@ -1,7 +1,7 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
-  auditSchema, createGrantSchema, cursorSchema, spendingSchema, standingGrantsSchema,
-  createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, routineOverviewSchema,
+  auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
+  createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
@@ -81,6 +81,16 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema,
         routineEnabledSchema.parse({ enabled }), "PUT");
     },
+    async updateRoutine(id: unknown, input: unknown) {
+      return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema,
+        updateRoutineSchema.parse(input), "PUT");
+    },
+    async runRoutine(id: unknown) {
+      return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}/run`, routineSchema, {}, "POST");
+    },
+    async deleteRoutine(id: unknown) {
+      return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema, undefined, "DELETE");
+    },
     async inbox() {
       return (await supervisor.client()).request("/v1/inbox", inboxSchema);
     },
@@ -143,8 +153,14 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       const page = before === undefined ? "" : `?before=${cursorSchema.parse(before)}`;
       return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/audit${page}`, auditSchema);
     },
+    async prompt(id: unknown) {
+      return (await supervisor.client()).request(`/v1/counterparts/${idSchema.parse(id)}/prompt`, promptPreviewSchema);
+    },
     async spending() {
       return (await supervisor.client()).request("/v1/spending", spendingSchema);
+    },
+    async evals() {
+      return (await supervisor.client()).request("/v1/evals", evalRunsSchema);
     },
     async setChatModel(id: unknown, model: unknown) {
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,

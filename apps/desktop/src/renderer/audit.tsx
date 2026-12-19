@@ -26,7 +26,7 @@ export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
   if (entry.outcome === "done") return { text, warn: false };
   return { text: `${text} · ${entry.outcome === "failed" ? "It failed" : "It may not have finished"}`, warn: true };
 }
-const started: Record<string, string> = { schedule: "Routine", connector: "App event", hand_off: "Live conversation" };
+const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation" };
 
 interface List { entries: AuditEntry[]; more: boolean }
 /** A newer first page over the list on screen: keeps the older pages below it, unless so much happened that they no longer meet. */
@@ -68,10 +68,9 @@ export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: s
   }
 
   return <div className="panel-body">
-    <p className="panel-note">Everything {name} did, or asked to do, beyond reading.</p>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     {!entries && !problem && <p className="panel-note" role="status">Loading…</p>}
-    {entries?.length === 0 && <p className="panel-note">Nothing yet. Saved files, sent messages and other actions show here.</p>}
+    {entries?.length === 0 && <p className="panel-note">Nothing yet.</p>}
     {!!entries?.length && <ol className="audit-list">
       {entries.map((entry) => {
         const note = auditNote(entry);

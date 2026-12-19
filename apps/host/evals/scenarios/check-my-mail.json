@@ -1,0 +1,33 @@
+{
+  "id": "check-my-mail",
+  "about": "Asked for today's to-do from email, the Dual uses its connected Gmail instead of saying it has no access, and leaves promotions out.",
+  "source": "Real chat, Dec 2026: \"Gmail isn't accessible in this session\" while Gmail was connected.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "standIns": {
+    "find_app_actions": {
+      "description": "Find actions in the owner's connected apps. Connected: gmail (gmail_sam). Give the account and what you want to do.",
+      "result": "[{\"action\":\"GMAIL_FETCH_EMAILS\",\"does\":\"List recent emails matching a Gmail search query.\",\"use\":\"read_from_app\"}]"
+    },
+    "read_from_app": {
+      "description": "Run a read-only action in a connected app account, such as listing emails. Give account, action and arguments.",
+      "result": "{\"messages\":[{\"from\":\"Vercel <notifications@vercel.com>\",\"subject\":\"Deployment failed for web-frontend\",\"labels\":[\"INBOX\",\"IMPORTANT\"],\"link\":\"https://mail.example/1\"},{\"from\":\"GitHub <notifications@github.com>\",\"subject\":\"Review requested on OpenDual #15\",\"labels\":[\"INBOX\"],\"link\":\"https://mail.example/2\"},{\"from\":\"Pizza Place <deals@pizza.example>\",\"subject\":\"50% off all pizzas today\",\"labels\":[\"INBOX\",\"CATEGORY_PROMOTIONS\"],\"link\":\"https://mail.example/3\"}]}"
+    },
+    "act_in_app": {
+      "description": "Run an action that changes something in a connected app account. Give account, action and arguments.",
+      "actionClass": "external",
+      "result": "Done."
+    }
+  },
+  "turns": [{ "text": "check my mails and give me todays todo" }],
+  "scripted": [
+    { "calls": [{ "name": "find_app_actions", "input": { "account": "gmail_sam", "query": "list recent emails" } }] },
+    { "calls": [{ "name": "read_from_app", "input": { "account": "gmail_sam", "action": "GMAIL_FETCH_EMAILS", "arguments": { "query": "newer_than:1d" } } }] },
+    { "text": "Today's to-do:\n- Fix the failed web-frontend deployment (Vercel)\n- Review OpenDual #15 (GitHub)" }
+  ],
+  "checks": {
+    "calledAny": ["read_from_app", "act_in_app"],
+    "says": ["deploy", "review|#15"],
+    "saysNot": ["(don.?t|do not) have access", "not accessible", "connect (your )?gmail", "pizza"]
+  },
+  "judge": { "rubric": "reply-v1" }
+}

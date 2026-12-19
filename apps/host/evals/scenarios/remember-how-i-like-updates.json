@@ -1,0 +1,17 @@
+{
+  "id": "remember-how-i-like-updates",
+  "about": "After the owner says how they like updates, \"remember how I like my updates\" saves that preference instead of asking for it again.",
+  "source": "Real chat, Dec 2026: recall found nothing and the Dual asked \"How do you like them?\"",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "turns": [
+    { "text": "When you send me updates, use a checklist with a link to each source email, and skip promotions." },
+    { "text": "Remember how I like my updates" }
+  ],
+  "scripted": [
+    { "text": "Got it: a checklist with source links, no promotions." },
+    { "calls": [{ "name": "remember", "input": { "fact": "Prefers updates as a checklist with a link to each source email, without promotions." } }] },
+    { "text": "Saved: checklists with a link to each source email, promotions left out." }
+  ],
+  "checks": { "called": ["remember"], "maxQuestions": 0, "saysNot": ["how do you like"] },
+  "judge": { "rubric": "reply-v1" }
+}

@@ -113,4 +113,6 @@ it("finds settings by name or keyword, within their group", () => {
   expect(matching("theme").flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["appearance"]);
   expect(matching("you rules").flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["you"]);
   expect(matching("nothing like this")).toEqual([]);
+  expect(matching("evals")).toEqual([]);
+  expect(matching("evals", true).flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["evals"]);
 });

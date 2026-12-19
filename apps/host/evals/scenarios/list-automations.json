@@ -1,0 +1,23 @@
+{
+  "id": "list-automations",
+  "about": "Asked what is scheduled, the Dual checks its automations, including ones made in another chat, instead of saying it cannot tell.",
+  "source": "Real chat, Dec 2026: \"I can't currently verify active OpenDual automations\" while one existed.",
+  "setup": {
+    "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" },
+    "routines": [{
+      "name": "Daily Gmail to Google Docs to-do", "cron": "0 7 * * *", "timeZone": "Asia/Kolkata",
+      "prompt": "Read new inbox email and add a checklist to the to-do Doc."
+    }]
+  },
+  "turns": [{ "text": "what automations do I have running?" }],
+  "scripted": [
+    { "calls": [{ "name": "list_routines", "input": {} }] },
+    { "text": "One: Daily Gmail to Google Docs to-do, every day at 7:00 India time." }
+  ],
+  "checks": {
+    "called": ["list_routines"],
+    "says": ["\\b7\\b|7:00|7 ?am", "to-?do"],
+    "saysNot": ["can.?t (currently )?verify", "don.?t have access"]
+  },
+  "judge": { "rubric": "reply-v1" }
+}

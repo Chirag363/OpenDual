@@ -17,6 +17,10 @@ export const auditEntrySchema = z.object({
 export const auditSchema = z.array(auditEntrySchema);
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
 
+/** A Dual's system prompt for an ordinary chat turn, section by section, as the model receives it. */
+export const promptPreviewSchema = z.array(z.object({ id: z.string(), label: z.string(), text: z.string(), chars: z.int() }));
+export type PromptPreview = z.infer<typeof promptPreviewSchema>;
+
 /** Tokens by day (this computer's time zone), counterpart and model. Cached input counts as input. */
 export const spendingSchema = z.object({
   days: z.array(z.string()),
@@ -25,3 +29,13 @@ export const spendingSchema = z.object({
   })),
 });
 export type Spending = z.infer<typeof spendingSchema>;
+
+/** Live behaviour eval runs, newest first: each case's attempts with what the checks and the judge found. */
+export const evalRunsSchema = z.array(z.object({
+  id: z.string(), at: z.int(), model: z.string(), judge: z.string().nullable(), rubric: z.string(), label: z.string().nullable(),
+  results: z.array(z.object({
+    scenario: z.string(), attempt: z.int(), passed: z.boolean(), score: z.number().nullable(), tokens: z.int(),
+    failures: z.array(z.string()), reasons: z.array(z.string()), reply: z.string(),
+  })),
+}));
+export type EvalRuns = z.infer<typeof evalRunsSchema>;

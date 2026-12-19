@@ -105,7 +105,7 @@ export function ArchiveCounterpart({ api, profile, activity, dismiss, saved, rel
     <ul className="archive-preview">
       <li>{working ? `${plural(working, "chat")} in progress stop now.` : "Nothing is in progress, so no work stops."}</li>
       {waiting > 0 && <li>{plural(waiting, "chat")} waiting for your approval {waiting === 1 ? "is" : "are"} cancelled.</li>}
-      <li>Its routines and reminders pause until you restore it.</li>
+      <li>Its automations and reminders pause until you restore it.</li>
       <li>Its chats, memory and folder access are kept. You can read the chats and restore {profile.name} at any time.</li>
     </ul>
   </Frame>;

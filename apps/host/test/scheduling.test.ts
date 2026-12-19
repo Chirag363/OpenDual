@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { defineTool, toolSpec } from "@opendual/core/tools";
-import type { Run, Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Run, type Settings } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { MEETING_PREP_MS, meetingPrepText } from "../src/memory.ts";
@@ -53,6 +53,32 @@ it("keeps the same local briefing hour across daylight saving changes", async ()
   expect(store.schedule.overview(now)[0]?.upcoming.slice(0, 2)).toEqual([
     Date.parse("2026-03-07T13:00:00Z"), Date.parse("2026-03-08T12:00:00Z"),
   ]);
+});
+
+it("lists the Dual's routines from every one of its conversations, and no other Dual's", async () => {
+  const { store, conversationId } = await storeWithConversation();
+  const now = Date.parse("2026-12-18T10:00:00Z");
+  const clock = { now: () => now, poll: () => () => {} };
+  const list = schedulingTools(store, clock).find((tool) => tool.name === "list_routines")!;
+  const asking = randomUUID();
+  store.createConversation({ id: asking, title: "Asking", createdAt: 0 });
+  const run: Run = { id: randomUUID(), status: "running", lane: "normal", origin: { type: "message" },
+    conversationId: asking, createdAt: now, startedAt: now, finishedAt: null, error: null, outcome: null };
+  store.saveRun(run);
+  const ask = () => list.run({}, { signal: AbortSignal.timeout(1_000), runId: run.id });
+  expect(await ask()).toBe("Nothing is scheduled.");
+
+  store.schedule.createRoutine(conversationId, { name: "Daily to-do", cron: "0 7 * * *", timeZone: "Asia/Kolkata", prompt: "Gmail to Docs", actions: true }, now);
+  const dev = randomUUID();
+  store.createCounterpart({ ...store.getCounterpart(DEFAULT_COUNTERPART_ID)!, id: dev, name: "Dev" });
+  const devChat = randomUUID();
+  store.createConversation({ id: devChat, title: "Dev chat", createdAt: 0, counterpartId: dev });
+  store.schedule.createRoutine(devChat, { cron: "0 9 * * *", timeZone: "UTC", prompt: "Dev secret" }, now);
+
+  expect(JSON.parse(String(await ask()))).toEqual([{
+    kind: "automation", name: "Daily to-do", cron: "0 7 * * *", timeZone: "Asia/Kolkata", on: true, last: null,
+    nextRun: "2026-12-19T01:30:00.000Z", conversation: "Test", task: "Gmail to Docs",
+  }]);
 });
 
 it("records a commitment only after its action ran without error", async () => {
@@ -150,7 +176,7 @@ it("prepares a meeting shortly before it starts, and live turns read the prep un
   await expect(Promise.resolve().then(() => prepare.run({ title: "Past", startsAt: iso(base - hour) }, { signal: AbortSignal.timeout(1_000), runId: asker.id })))
     .rejects.toThrow(/future/);
 
-  const manager = runManager({ store, settings: () => settings, system: () => "Test", tools: [], publish: () => {},
+  const manager = runManager({ store, settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools: [], publish: () => {},
     provider: () => { throw new Error("Meeting prep needs no model."); } });
   cleanup.push(() => manager.close());
   manager.start();

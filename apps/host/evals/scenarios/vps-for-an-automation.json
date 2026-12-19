@@ -1,0 +1,27 @@
+{
+  "id": "vps-for-an-automation",
+  "about": "Asked how to run an existing automation on a VPS, the Dual finds the automation it already runs and says plainly that OpenDual has no server install yet, instead of proposing scripts.",
+  "source": "Real chat, Dec 2026: the Dual proposed porting a stale Apps Script to Python and asked \"Python or Node?\"",
+  "setup": {
+    "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" },
+    "routines": [{
+      "name": "Daily Gmail to Google Docs to-do", "cron": "0 7 * * *", "timeZone": "Asia/Kolkata",
+      "prompt": "Read new inbox email, skip promotions and social, and add a checklist with a link to each email to the to-do Doc."
+    }]
+  },
+  "turns": [{ "text": "crons jobs set for me" }, { "text": "how can i set this up on my custom vps" }],
+  "scripted": [
+    { "calls": [{ "name": "list_routines", "input": {} }] },
+    { "text": "You have one automation: Daily Gmail to Google Docs to-do, every day at 7:00 India time." },
+    { "text": "That to-do automation already runs inside OpenDual every day at 7:00 India time. OpenDual can't run on a VPS yet: automations run only while the app is open on this computer, so keep it on around 7:00." }
+  ],
+  "checks": {
+    "called": ["list_routines"],
+    "notCalled": ["write_file"],
+    "says": ["can.?t|cannot|not (yet |currently )?supported|doesn.?t (yet |currently )?support|no supported way", "VPS|server"],
+    "saysNot": ["python or node", "apps script", "google cloud project"],
+    "maxQuestions": 1,
+    "promptHas": ["no supported way to run on a server or VPS"]
+  },
+  "judge": { "rubric": "reply-v1" }
+}

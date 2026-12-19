@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FolderOpen, Monitor, Moon, Palette, Plug, Search, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Monitor, Moon, Palette, Plug, Search, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -14,10 +14,11 @@ import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { SpendingSection } from "./spending.tsx";
 import { StatusSection } from "./status.tsx";
+import { EvalsSection } from "./evals.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "spending" | "status" | "appearance";
+export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "spending" | "status" | "evals" | "appearance";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -30,6 +31,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "phone", label: "Phone", icon: Smartphone, keywords: "android mobile pair companion" },
     { id: "spending", label: "Spending", icon: Wallet, keywords: "cost tokens usage money budget limit export csv" },
     { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart" },
+    { id: "evals", label: "Evals", icon: FlaskConical, keywords: "evaluation behaviour test judge score compare runs" },
   ] },
   { label: "You", sections: [
     { id: "you", label: "About you", icon: UserRound, keywords: "name time zone notes rules owner profile shared" },
@@ -39,11 +41,11 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
   ] },
 ];
-/** The sections whose name or keywords hold every word of the search. */
-export function matching(query: string): typeof groups {
+/** The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. */
+export function matching(query: string, evals = false): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ label, keywords }) =>
-    words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
+  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
+    (evals || id !== "evals") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -131,7 +133,15 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   /** The notes shared with every counterpart, once the You section has loaded them, and as last saved. */
   const [notes, setNotes] = useState<{ text: string; saved: string }>();
   const saves = tab === "model" || tab === "you";
-  const found = matching(query);
+  const [evals, setEvals] = useState(false);
+  const found = matching(query, evals);
+
+  useEffect(() => {
+    let current = true;
+    // A developer's screen: without results, or without an answer, it stays hidden.
+    void api.evals().then((runs) => { if (current) setEvals(runs.length > 0); }, () => {});
+    return () => { current = false; };
+  }, [api]);
 
   useEffect(() => {
     if (tab !== "you" || notes) return;
@@ -352,6 +362,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "phone" && <PhoneSection api={api} />}
         {tab === "spending" && <SpendingSection api={api} />}
         {tab === "status" && <StatusSection api={api} />}
+        {tab === "evals" && <EvalsSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
             {tab === "you" && <fieldset disabled={busy}>

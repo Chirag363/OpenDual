@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { defineTool, toolSpec, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type createRoutineSchema } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type UpdateRoutine, type createRoutineSchema } from "@opendual/protocol";
 import { CronExpressionParser } from "cron-parser";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -67,6 +67,11 @@ export class ScheduleStore {
     return routine;
   }
 
+  get(id: string): OwnerRoutine | undefined {
+    const row = this.db.prepare("SELECT body FROM routines WHERE id = ?").get(id);
+    return row === undefined ? undefined : JSON.parse(String(row.body)) as OwnerRoutine;
+  }
+
   save(routine: OwnerRoutine): void {
     this.db.prepare(`
       INSERT INTO routines (id, conversation_id, due_at, body) VALUES (?, ?, ?, ?)
@@ -97,13 +102,13 @@ export class ScheduleStore {
       SELECT r.body, c.body AS chat, runs.status, json_extract(runs.body, '$.outcome') AS outcome
       FROM routines r JOIN conversations c ON c.id = r.conversation_id
       LEFT JOIN runs ON runs.id = json_extract(r.body, '$.lastRunId')
-      WHERE CASE WHEN json_valid(r.body) THEN json_extract(r.body, '$.kind') = 'cron' ELSE 0 END
+      WHERE CASE WHEN json_valid(r.body) THEN 1 ELSE 0 END
       ORDER BY r.due_at, r.rowid
     `).all();
     return rows.map((row) => {
-      const routine = JSON.parse(String(row.body)) as Recurring;
+      const routine = JSON.parse(String(row.body)) as OwnerRoutine;
       const upcoming: number[] = [];
-      if (routine.enabled !== false && routine.dueAt < now + 8 * DAY_MS) {
+      if (routine.kind === "cron" && routine.enabled !== false && routine.dueAt < now + 8 * DAY_MS) {
         // Bound very frequent schedules and use the same DST rules as dispatch.
         try {
           const expression = CronExpressionParser.parse(routine.cron, { tz: routine.timeZone, currentDate: Math.max(now, routine.dueAt) });
@@ -118,8 +123,39 @@ export class ScheduleStore {
         }
       }
       return { routine, conversation: JSON.parse(String(row.chat)), upcoming,
-        last: (row.status === "finished" ? row.outcome : row.status) as RoutineOverview[number]["last"] };
+        last: routine.kind === "cron"
+          ? (row.status === "finished" ? row.outcome : row.status) as RoutineOverview[number]["last"]
+          : null };
     });
+  }
+
+  /** Change what a saved cron automation says or when it runs. Capabilities (drafts, tools, saves) stay as they were. */
+  update(id: string, input: UpdateRoutine, now: number): Recurring | undefined {
+    const routine = this.get(id);
+    if (!routine || routine.kind !== "cron") return;
+    const edited: Recurring = {
+      ...routine,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+      ...(input.cron !== undefined || input.timeZone !== undefined ? { cron: input.cron ?? routine.cron, timeZone: input.timeZone ?? routine.timeZone } : {}),
+    };
+    try {
+      edited.dueAt = nextOccurrence(edited, now);
+    } catch {
+      // An unparsable schedule or time zone keeps the stored one, like a failed create.
+      return;
+    }
+    this.save(edited);
+    return edited;
+  }
+
+  /** Fire an automation once now. A paused recurring one also resumes: the scheduler skips disabled rows. */
+  runNow(id: string, now: number): OwnerRoutine | undefined {
+    const routine = this.get(id);
+    if (!routine) return;
+    const due = routine.kind === "cron" ? { ...routine, dueAt: now, enabled: true, skipReason: undefined } : { ...routine, dueAt: now };
+    this.save(due);
+    return due;
   }
 
   setEnabled(id: string, enabled: boolean, now: number): Recurring | undefined {
@@ -250,16 +286,41 @@ export function schedulingTools(store: SqliteStore, clock: SchedulerClock) {
   return [
     defineTool({
       name: "schedule_routine", actionClass: "write",
-      description: "Schedule a recurring task requested by the owner in this conversation. Use a five-field cron expression and an IANA time zone; ask for missing details. The task runs using the counterpart's available tools while OpenDual is running. Describe the actual task in prompt, including the destination and instructions. Never claim it ran when only scheduled.",
-      input: z.strictObject({ cron: z.string().trim().min(1).max(120), timeZone: z.string().trim().min(1).max(100), prompt: z.string().trim().min(1).max(16_000) }),
-      run: ({ cron, timeZone, prompt }, { signal, runId }) => {
+      description: "Schedule a recurring task requested by the owner in this conversation. Use a five-field cron expression and an IANA time zone; ask for missing details. "
+        + "Give the task a short name the owner will recognize in the Automations list. The task runs using the counterpart's available tools while OpenDual is running. "
+        + "Describe the actual task in prompt, including the destination and instructions. Never claim it ran when only scheduled.",
+      input: z.strictObject({ name: z.string().trim().min(1).max(200).optional(), cron: z.string().trim().min(1).max(120), timeZone: z.string().trim().min(1).max(100), prompt: z.string().trim().min(1).max(16_000) }),
+      run: ({ name, cron, timeZone, prompt }, { signal, runId }) => {
         signal.throwIfAborted();
         const run = runId && store.getRun(runId);
         if (!run || run.origin.type !== "message") throw new Error("Only an owner's chat request can create a routine.");
         if (store.schedule.count(run.conversationId) >= MAX_ROUTINES) throw new Error(`This conversation can have at most ${MAX_ROUTINES} routines.`);
-        const routine = store.schedule.createRoutine(run.conversationId, { cron, timeZone, prompt, actions: true }, clock.now());
+        const routine = store.schedule.createRoutine(run.conversationId, { ...(name !== undefined ? { name } : {}), cron, timeZone, prompt, actions: true }, clock.now());
         if (!routine) throw new Error("The schedule or time zone is invalid.");
         return `Routine scheduled. The next run is ${new Date(routine.dueAt).toISOString()} (${timeZone}). OpenDual must be running to execute it; missed times are combined when it returns.`;
+      },
+    }),
+    defineTool({
+      name: "list_routines", actionClass: "read",
+      description: "List what is scheduled for the owner in every conversation with you: automations, reminders, follow-ups and meeting prep, "
+        + "with when each runs next, whether it is on, and how its last run ended. Check this before saying what is or is not scheduled.",
+      input: z.strictObject({}),
+      run: (_input, { signal, runId }) => {
+        signal.throwIfAborted();
+        const run = runId && store.getRun(runId);
+        if (!run) throw new Error("Only a host conversation can list routines.");
+        // Each Dual sees the routines of its own conversations, as each has its own memory.
+        const dual = (id: string | undefined) => id ?? DEFAULT_COUNTERPART_ID;
+        const mine = dual(store.getConversation(run.conversationId)?.counterpartId);
+        const found = store.schedule.overview(clock.now()).filter(({ conversation }) => dual(conversation.counterpartId) === mine);
+        if (!found.length) return "Nothing is scheduled.";
+        return JSON.stringify(found.map(({ routine, conversation, last }) => ({
+          kind: routine.kind === "cron" ? "automation" : routine.kind,
+          ...(routine.kind === "cron" && { name: routine.name, cron: routine.cron, timeZone: routine.timeZone, on: routine.enabled !== false, last }),
+          nextRun: new Date(routine.dueAt).toISOString(),
+          conversation: conversation.id === run.conversationId ? "this one" : conversation.title,
+          task: routine.prompt.slice(0, 500),
+        })));
       },
     }),
     defineTool({

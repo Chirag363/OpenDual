@@ -12,11 +12,12 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  appRoutinesSchema, auditSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, auditSchema, evalRunsSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { z, type ZodType } from "zod";
+import { aboutOpenDual } from "../src/prompt.ts";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 import { HISTORY_CHARS } from "../src/memory.ts";
@@ -208,7 +209,7 @@ it("saves the owner's notes and shares them, not the default Dual's prompt, with
   expect((await app.json("/v1/settings", settingsSchema, "PUT", { ...settled, ownerNotesShared: undefined })).ownerNotesShared).toBe(true);
   const run = await app.send(chat.id, "Hello again");
   await app.stream(chat.id).until(finished(run.id));
-  expect(provider.requests[1]?.system).toMatch(/^You are Dev[\s\S]*# Owner profile\nPrefers metric units\.$/);
+  expect(provider.requests[1]?.system).toMatch(/^You are Dev[\s\S]*# About OpenDual[\s\S]*# Owner profile\nPrefers metric units\.$/);
   expect(provider.requests[1]?.system).not.toContain("Personal secret");
 });
 
@@ -249,7 +250,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   const initial = await app.send(chat.id, "Hello");
   const first = await stream.until(finished(initial.id));
   expect(first.data).toMatchObject({ run: { counterpart: { id, revision: 1, model: "review-model", runner: "agent" } } });
-  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "schedule_routine"]);
+  expect(provider.requests[0]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "schedule_routine", "list_routines"]);
   expect(provider.requests[0]?.system).toContain("Senior Developer");
   expect(provider.requests[0]?.system).not.toContain("Personal secret");
   const { path: root } = await app.json("/v1/workspace", z.object({ path: z.string() }));
@@ -260,7 +261,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   await grant(1, "read");
   const read = await app.send(chat.id, "Read diff.txt");
   await stream.until(finished(read.id));
-  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes", "schedule_routine"]);
+  expect(provider.requests[1]?.tools.map((tool) => tool.name)).toEqual(["current_time", "remember", "forget", "recall", "read_file", "list_files", "git_changes", "schedule_routine", "list_routines"]);
   expect(JSON.stringify(provider.requests[2]?.messages)).toContain("changed line");
   await grant(2, "write");
   const save = await app.send(chat.id, "Save review");
@@ -355,7 +356,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   const read = await app.send(reader.chat.id, "Any mail?");
   await reader.stream.until(finished(read.id));
   const memory = ["current_time", "remember", "forget", "recall"];
-  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine"]);
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine", "list_routines"]);
   expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
 
@@ -365,7 +366,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 6)).toEqual([...memory, "web_fetch", "notes__echo"]);
-  expect(offered.slice(-4)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine"]);
+  expect(offered.slice(-5)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines"]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
   // Revoking the account removes its tools for the next request.
@@ -729,7 +730,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
-    "current_time", "write_note", "read_notes", "remember", "forget", "recall", "schedule_routine", "remind_me", "prepare_meeting", "record_commitment",
+    "current_time", "write_note", "read_notes", "remember", "forget", "recall", "schedule_routine", "list_routines", "remind_me", "prepare_meeting", "record_commitment",
     "read_file", "list_files", "write_file", "git_changes", "web_fetch", "run_shell",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
@@ -748,8 +749,8 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   const run = await first.send(conversation.id, "Remember my coffee preference.");
   await stream.until(finished(run.id));
   expect(firstProvider.requests.map(({ system }) => system)).toEqual([
-    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
-    "Base prompt\n\n# Owner profile\nPrefer concise status updates.",
+    `Base prompt\n\n${aboutOpenDual()}\n\n# Owner profile\nPrefer concise status updates.`,
+    `Base prompt\n\n${aboutOpenDual()}\n\n# Owner profile\nPrefer concise status updates.`,
   ]);
   await first.host.close();
 
@@ -759,7 +760,7 @@ it("loads an editable owner profile and recalls saved facts in new conversations
   const next = await second.create();
   const recall = await second.send(next.id, "What kind of milk do I take?");
   await second.stream(next.id).until(finished(recall.id));
-  expect(secondProvider.requests[0]?.system).toBe("Base prompt\n\n# Owner profile\nPrefer detailed status updates.");
+  expect(secondProvider.requests[0]?.system).toBe(`Base prompt\n\n${aboutOpenDual()}\n\n# Owner profile\nPrefer detailed status updates.`);
   expect(secondProvider.requests[1]?.messages.at(-1)).toMatchObject({
     content: [{ type: "tool_result", content: JSON.stringify({ searched: "keywords", facts: [fact], summaries: [] }) }],
   });
@@ -940,7 +941,42 @@ it("fires cron on schedule and persists the occurrence behind a busy conversatio
   await stream.until(finished(runs[1]!.id));
   expect(provider.requests[1]?.messages.at(-1)?.content).toBe("Summarize my agenda.");
   expect(await app.json(`${base}/routines`, routinesSchema)).toMatchObject([{ dueAt: Date.parse("2026-12-04T09:01:00Z") }]);
-  expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(204);
+  expect((await app.raw(`/v1/routines/${routine.id}`, "DELETE")).status).toBe(200);
+});
+
+it("edits, runs now and deletes an automation, and lists one-off scheduled work in the overview", async () => {
+  const clock = scheduleClock("2026-12-03T09:00:00Z");
+  const provider = scriptedProvider([
+    call({ name: "remind_me", input: { at: "2026-12-03T10:00:00Z", text: "Stretch" } }), say("Reminder set."),
+    say("Digest is ready."),
+  ]);
+  const app = await fixture({ provider, scheduleClock: clock });
+  const conversation = await app.create();
+  const base = `/v1/conversations/${conversation.id}`;
+  const stream = app.stream(conversation.id);
+  const reminder = await app.send(conversation.id, "Remind me to stretch at 10.");
+  await stream.until(finished(reminder.id));
+  // A pending reminder is visible in the automations overview before it fires.
+  const pending = await app.json("/v1/routines", routineOverviewSchema);
+  expect(pending.map(({ routine }) => routine.kind)).toEqual(["reminder"]);
+  expect(pending[0]?.upcoming).toEqual([]);
+
+  const routine = await app.json(`${base}/routines`, routineSchema, "POST",
+    { name: "Morning briefing", cron: "1 9 * * *", timeZone: "UTC", prompt: "Brief me." });
+  const edited = await app.json(`/v1/routines/${routine.id}`, routineSchema, "PUT",
+    { name: "Weekly digest", cron: "0 17 * * 5", timeZone: "UTC", prompt: "Digest the week." });
+  expect(edited).toMatchObject({ name: "Weekly digest", prompt: "Digest the week.", dueAt: Date.parse("2026-12-04T17:00:00Z") });
+  expect((await app.raw(`/v1/routines/${routine.id}`, "PUT", { cron: "invalid" })).status).toBe(400);
+  expect(await app.json(`/v1/routines/${routine.id}`, routineSchema, "PUT", { enabled: false })).toMatchObject({ enabled: false });
+  // Run now fires a paused automation once and leaves it enabled.
+  expect(await app.json(`/v1/routines/${routine.id}/run`, routineSchema, "POST", {})).toMatchObject({ enabled: true, dueAt: clock.now() });
+  clock.advance(0);
+  const runs = await app.json(`${base}/runs`, runsSchema);
+  await stream.until(finished(runs[1]!.id));
+  expect(provider.requests[2]?.messages.at(-1)?.content).toBe("Digest the week.");
+  const removed = await app.json(`/v1/routines/${routine.id}`, routineSchema, "DELETE");
+  expect(removed).toMatchObject({ id: routine.id });
+  expect((await app.json("/v1/routines", routineOverviewSchema)).map(({ routine: item }) => item.kind)).toEqual(["reminder"]);
 });
 
 it("routes a Gmail event only to a granted chat and runs its draft without tools", async () => {
@@ -1063,6 +1099,34 @@ it("skips cron occurrences while the routine's last run is still unfinished", as
   await stream.until(finished(first!.id));
 });
 
+it("previews exactly the prompt each Dual's model receives", async () => {
+  const provider = scriptedProvider([say("Hi."), say("Hi from Dev.")]);
+  const app = await fixture({ provider, system: "Base prompt" });
+  writeFileSync(join(app.dataDir, "owner.md"), "Prefers metric units.");
+  const text = (preview: z.infer<typeof promptPreviewSchema>) => preview.map((section) => section.text).join("\n\n");
+
+  const chat = await app.create();
+  const run = await app.send(chat.id, "Hello");
+  await app.stream(chat.id).until(finished(run.id));
+  const preview = await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/prompt`, promptPreviewSchema);
+  expect(preview.map(({ id }) => id)).toEqual(["identity", "about", "profile"]);
+  expect(preview[0]).toMatchObject({ label: "Who it is", text: "Base prompt", chars: 11 });
+  expect(text(preview)).toBe(provider.requests[0]?.system);
+
+  const id = randomUUID();
+  await app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id, templateId: "senior-developer", templateVersion: 1, name: "Dev", model: { kind: "configured", modelId: "review-model" },
+  });
+  const devChat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: id });
+  const devRun = await app.send(devChat.id, "Hello");
+  await app.stream(devChat.id).until(finished(devRun.id));
+  const dev = await app.json(`/v1/counterparts/${id}/prompt`, promptPreviewSchema);
+  expect(dev.map(({ id: section }) => section)).toEqual(["identity", "about"]); // the profile is not shared with it
+  expect(text(dev)).toBe(provider.requests[1]?.system);
+  expect((await app.raw(`/v1/counterparts/${randomUUID()}/prompt`)).status).toBe(404);
+  expect(await app.json("/v1/evals", evalRunsSchema)).toEqual([]);
+});
+
 it("asks a new owner for setup, tells the model who they are, and treats older saved settings as set up", async () => {
   const provider = scriptedProvider([say("Hi.")]);
   const app = await fixture({ provider, system: "Base prompt" });
@@ -1076,7 +1140,7 @@ it("asks a new owner for setup, tells the model who they are, and treats older s
   const conversation = await app.create();
   const run = await app.send(conversation.id, "Hello");
   await app.stream(conversation.id).until(finished(run.id));
-  expect(provider.requests[0]?.system).toBe("Base prompt\n\nThe owner is Ana. Their time zone is Europe/Ljubljana.");
+  expect(provider.requests[0]?.system).toBe(`Base prompt\n\n${aboutOpenDual()}\n\nThe owner is Ana. Their time zone is Europe/Ljubljana.`);
 
   const { setupDone: _, ...older } = fresh;
   await app.json("/v1/settings", settingsSchema, "PUT", older);
@@ -1253,7 +1317,7 @@ it("ends a request, refuses messages and skips routines once a counterpart uses 
   const refused = await app.raw("/v1/presence/events", "POST", asOwner({ type: "owner.message", conversationId: chat.id, text: "Again" }));
   expect([refused.status, (await refused.json()).code]).toEqual([409, "daily-limit"]);
   clock.advance(120_000);
-  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.routine.skipReason).toBe("daily-limit");
+  expect((await app.json("/v1/routines", routineOverviewSchema))[0]?.routine).toMatchObject({ skipReason: "daily-limit" });
   await app.json(path, counterpartProfileSchema, "PUT", { revision: 2, dailyTokens: null });
   const back = await app.send(chat.id, "Again");
   expect((await stream.until(finished(back.id))).data).toMatchObject({ run: { outcome: "done" } });

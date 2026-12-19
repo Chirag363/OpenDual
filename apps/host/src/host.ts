@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { abilitiesOf, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
+import { readEvalRuns } from "./eval-results.ts";
+import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +17,7 @@ import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { runAppTool } from "@opendual/tools/apps";
 import {
-  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
+  createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
@@ -26,7 +27,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
-import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, withOwner, withOwnerProfile, type Embedder } from "./memory.ts";
+import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
+import { promptSections, type PromptSection } from "./prompt.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -44,14 +46,16 @@ export interface HostOptions {
   system?: string;
   /** Replaces the default tools: the built-in tools and the MCP servers in tools.json. */
   tools?: readonly Tool[];
+  /** Added to the default tools, each replacing a default one of the same name (evals: stand-in apps and web pages). */
+  standIns?: readonly Tool[];
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
-  /** Replaces finding the owner's Codex (tests). */
-  codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv };
+  /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
+  codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
 
 export interface OpenDualHost {
@@ -169,7 +173,8 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       });
       const redact = options.redactProviderError ?? secretRedactor(process.env);
       for (const problem of loaded.problems) console.warn(`OpenDual tools: ${redact(problem)}`);
-      tools = [...builtIn, ...loaded.tools];
+      const replaced = new Set(options.standIns?.map((tool) => tool.name));
+      tools = [...builtIn, ...loaded.tools].filter((tool) => !replaced.has(tool.name)).concat(options.standIns ?? []);
     }
     const ledger = store.schedule;
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
@@ -210,7 +215,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     return codexFound ??= await findCodex();
   };
   // OpenDual's own Codex folder, so the owner connects ChatGPT here and never finds the terminal's sign-in already in use.
-  const codexEnv = { ...(options.codex?.env ?? process.env), CODEX_HOME: join(options.dataDir, "codex") };
+  const codexEnv = { ...(options.codex?.env ?? process.env), CODEX_HOME: options.codex?.home ?? join(options.dataDir, "codex") };
   mkdirSync(codexEnv.CODEX_HOME, { recursive: true });
   const engine = codexEngine(codexCommand, codexEnv);
   const codex = codexModels(engine);
@@ -219,6 +224,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     signIn.cancel();
     codex.close();
     engine.close();
+  };
+  /**
+   * A run's prompt sections. The default Dual (no identity) always reads the owner's profile; a counterpart reads it
+   * only when the owner chose to share it. Name and time zone reach every Dual.
+   */
+  const promptFor = (identity?: string): PromptSection[] => {
+    const current = settings();
+    const profile = identity === undefined || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined;
+    return promptSections({ identity: identity ?? options.system ?? ASSISTANT_SYSTEM, owner: current.owner, profile });
   };
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
@@ -231,13 +245,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
     store, settings, tools: options.tools,
-    // The owner's name, time zone and profile reach every counterpart: the profile is what they chose to share.
-    ownerContext: (system) => {
-      const current = settings();
-      const withName = withOwner(system, current.owner);
-      return current.ownerNotesShared ? withOwnerProfile(withName, options.dataDir) : withName;
-    },
-    system: () => withOwnerProfile(withOwner(options.system ?? ASSISTANT_SYSTEM, settings().owner), options.dataDir),
+    prompt: (identity) => promptFor(identity),
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -526,7 +534,19 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (before !== null && !/^\d+$/.test(before)) throw new RequestError(400, "Invalid page.");
       return respond(response, 200, store.audit(id, before === null ? Number.MAX_SAFE_INTEGER : validate(cursorSchema, Number(before)), AUDIT_PAGE));
     }
+    if (collection === "counterparts" && action === "prompt" && method === "GET" && id && idSchema.safeParse(id).success) {
+      const profile = found(store.getCounterpart(id));
+      let sections: PromptSection[];
+      try {
+        sections = promptFor(id === DEFAULT_COUNTERPART_ID ? undefined : counterpartIdentity(profile));
+      } catch (error) {
+        // A broken owner profile stops runs too; say why instead of a bare error.
+        throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");
+      }
+      return respond(response, 200, sections.map((section) => ({ ...section, chars: section.text.length })));
+    }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
+    if (collection === "evals" && id === undefined && method === "GET") return respond(response, 200, readEvalRuns(join(options.dataDir, "evals.sqlite")));
     if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {
       found(store.getCounterpart(id));
       const now = options.scheduleClock.now();
@@ -635,13 +655,23 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       return respond(response, 200, store.schedule.overview(options.scheduleClock.now()));
     }
     if (collection === "routines" && id && !action && method === "PUT" && idSchema.safeParse(id).success) {
-      const { enabled } = await readJson(request, routineEnabledSchema);
-      return respond(response, 200, found(store.schedule.setEnabled(id, enabled, options.scheduleClock.now())));
+      const input = await readJson(request, updateRoutineSchema);
+      const existing = found(store.schedule.get(id));
+      const editsSchedule = input.name !== undefined || input.prompt !== undefined || input.cron !== undefined || input.timeZone !== undefined;
+      if (editsSchedule && existing.kind !== "cron") throw new RequestError(409, "Only a recurring automation can be edited.");
+      if (editsSchedule && store.schedule.update(id, input, options.scheduleClock.now()) === undefined) {
+        throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
+      }
+      if (input.enabled !== undefined) found(store.schedule.setEnabled(id, input.enabled, options.scheduleClock.now()));
+      return respond(response, 200, found(store.schedule.get(id)));
+    }
+    if (collection === "routines" && id && action === "run" && method === "POST" && idSchema.safeParse(id).success) {
+      return respond(response, 200, found(store.schedule.runNow(id, options.scheduleClock.now())));
     }
     if (collection === "routines" && id && !action && method === "DELETE" && idSchema.safeParse(id).success) {
+      const removed = found(store.schedule.get(id));
       if (!store.schedule.cancel(id)) throw new RequestError(404, "Not found.");
-      response.writeHead(204).end();
-      return;
+      return respond(response, 200, removed);
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));

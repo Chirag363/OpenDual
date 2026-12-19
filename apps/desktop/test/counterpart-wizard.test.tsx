@@ -69,7 +69,7 @@ it("says what archiving stops before it happens", () => {
   const html = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[...activity]} dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(html).toContain("1 chat in progress stop now.");
   expect(html).toContain("1 chat waiting for your approval is cancelled.");
-  expect(html).toContain("routines and reminders pause");
+  expect(html).toContain("automations and reminders pause");
   const idle = renderToStaticMarkup(<ArchiveCounterpart api={{} as DesktopApi} profile={profile} activity={[]} dismiss={() => {}} saved={() => {}} reload={() => {}} />);
   expect(idle).toContain("no work stops");
 });
@@ -89,10 +89,10 @@ it("lists waiting work before finished work in the Inbox, each under the counter
   };
   const html = renderToStaticMarkup(<InboxPanel inbox={inbox} profiles={[profile]} open={() => {}} close={() => {}} />);
   expect(html.indexOf("Write the review")).toBeLessThan(html.indexOf("List the files"));
-  expect(html).toContain("Needs your approval");
+  expect(html).toContain("Needs approval");
   expect(html).toMatch(/Max steps · (2 Jan|Jan 2)/);
   expect(html).toContain("Atlas");
-  expect(renderToStaticMarkup(<InboxPanel inbox={{ active: [], recent: [] }} profiles={[]} open={() => {}} close={() => {}} />)).toContain("Nothing is waiting for you.");
+  expect(renderToStaticMarkup(<InboxPanel inbox={{ active: [], recent: [] }} profiles={[]} open={() => {}} close={() => {}} />)).toContain("Nothing waiting.");
 });
 
 it("offers only a name and colour for the default Dual, whose replies follow its own prompt", () => {

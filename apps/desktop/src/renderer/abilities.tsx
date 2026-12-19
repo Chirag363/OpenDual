@@ -141,7 +141,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
   const hasKey = apps && apps.key.source !== "missing";
   const rows = apps ? appRows(apps.connections, grants.apps, hasKey ? suggested : []) : [];
   const sharing = (account: string | undefined) => others.flatMap((item) => item.status === "active" ? (item.apps ?? [])
-    .filter((grant) => grant.account === account).map(() => `${item.name} (uses all available actions)`) : []);
+    .filter((grant) => grant.account === account).map(() => item.name) : []);
   const servers = abilities?.servers ?? [];
   const missing = grants.servers.filter((grant) => !servers.some((item) => item.name === grant.name));
   const setServer = (server: ServerGrant, on: boolean) => change({
@@ -150,58 +150,56 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
 
   return <div className="abilities">
     {problem && <p role="alert" className="inline-error">{problem}</p>}
-    <Ability icon={FolderOpen} on={grants.access !== "none"} name="Project folder" title={folder ?? undefined}
-      detail={!folder ? "No project folder is set up for OpenDual" : grants.access === "none" ? folder
-        : join(grants.access === "write" ? "Reads and writes files" : "Reads files, cannot change them", abilities?.files ? tokens(abilities.files[grants.access]) : undefined)}>
+    <Ability icon={FolderOpen} name="Project folder"
+      title={folder ? join(folder, grants.access !== "none" && abilities?.files ? tokens(abilities.files[grants.access]) : undefined) : undefined}
+      detail={!folder ? "No folder set up" : grants.access === "write" ? "Reads and writes files" : grants.access === "read" ? "Reads files" : "No file access"}>
       {folder ? <select aria-label={`${name}'s access to the project folder`} value={grants.access} disabled={disabled}
         onChange={(event) => change({ access: event.target.value as Grants["access"] })}>
         <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>
       </select> : "Off"}
     </Ability>
-    <Ability icon={Globe} on={grants.web} name="Web pages"
-      detail={join("Opens pages by address", grants.web && abilities?.web ? tokens(abilities.web) : undefined)}>
+    <Ability icon={Globe} name="Web pages" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
+      detail="Opens pages by address">
       <Switch label={`Let ${name} open web pages`} on={grants.web} disabled={disabled} change={(web) => change({ web })} />
     </Ability>
 
     <h4>Apps</h4>
     {!apps && !problem && <p className="panel-note" role="status">Loading apps…</p>}
-    {apps && !hasKey && <p className="panel-note">No apps are set up yet. {openApps ? <button type="button" className="link-button" onClick={openApps}>Set up apps</button>
-      : "Turn them on later in Settings, Apps."}</p>}
+    {apps && !hasKey && <p className="panel-note">No apps set up yet. {openApps ? <button type="button" className="link-button" onClick={openApps}>Set up apps</button>
+      : "Set them up in Settings."}</p>}
     {apps?.error && <p className="inline-error">{apps.error}</p>}
-    {hasKey && !apps.error && rows.length === 0 && <p className="panel-note">Nothing is connected yet. {openApps
-      ? <button type="button" className="link-button" onClick={openApps}>Connect an app</button> : "Connect apps later in Settings, Apps."}</p>}
+    {hasKey && !apps.error && rows.length === 0 && <p className="panel-note">No apps connected. {openApps
+      ? <button type="button" className="link-button" onClick={openApps}>Connect an app</button> : "Connect one in Settings."}</p>}
     {rows.map((row) => {
       const also = sharing(row.account);
-      return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} on={row.connected && row.access !== "none"} name={row.label ? `${row.name} · ${row.label}` : row.name}
+      return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} name={row.label ? `${row.name} · ${row.label}` : row.name}
         detail={join(
-          waiting === row.app && !row.connected ? "Finish signing in in your browser" : !row.account ? "Not connected"
-            : !row.connected ? (apps?.error ? "Could not check the connection" : "No longer connected") : row.access !== "none" ? "Can use available actions automatically" : `Connected, ${name} can't use it`,
-          also.length > 0 && `also ${also.join(", ")}`,
+          waiting === row.app && !row.connected ? "Sign in in your browser" : !row.account ? "Not connected"
+            : !row.connected ? (apps?.error ? "Could not check the connection" : "No longer connected") : undefined,
+          also.length > 0 && `Also used by ${also.join(", ")}`,
         )}>
         {row.account ? <Switch label={`Let ${name} use ${row.name}${row.label ? ` ${row.label}` : ""}`} on={row.access !== "none"} disabled={disabled || (!row.connected && row.access === "none")}
           change={(on) => change({ apps: withApp(grants.apps, row, on ? "write" : "none") })} />
           : <button type="button" className="button button-line" disabled={disabled || waiting === row.app} onClick={() => void connect(row.app)}>Connect</button>}
       </Ability>;
     })}
-    {grants.apps.length > 0 && abilities?.apps && <p className="panel-note">Apps add {tokens(abilities.apps.write)}, however many are on.</p>}
 
     {(servers.length > 0 || missing.length > 0) && <h4>MCP servers</h4>}
     {servers.map((server) => {
       const grant = grants.servers.find((item) => item.name === server.name);
       const on = grant?.id === server.id;
-      return <Ability key={server.name} icon={Plug} on={on} name={server.name}
-        detail={grant && !on ? "Changed since you allowed it. Turn it on to allow it again."
-          : join(`${server.tools} ${server.tools === 1 ? "tool" : "tools"}`, "runs automatically", tokens(server.tokens))}>
+      return <Ability key={server.name} icon={Plug} name={server.name} title={tokens(server.tokens)}
+        detail={grant && !on ? "Changed. Turn on to allow again." : `${server.tools} ${server.tools === 1 ? "tool" : "tools"}`}>
         <Switch label={`Let ${name} use ${server.name}`} on={on} disabled={disabled} change={(next) => setServer(server, next)} />
       </Ability>;
     })}
-    {abilities && missing.map((grant) => <Ability key={grant.name} icon={Plug} on={false} name={grant.name} detail="Not running, or removed from Settings">
+    {abilities && missing.map((grant) => <Ability key={grant.name} icon={Plug} name={grant.name} detail="Not running">
       <Switch label={`Let ${name} use ${grant.name}`} on disabled={disabled} change={() => setServer(grant, false)} />
     </Ability>)}
 
     <h4>Built in</h4>
-    <Ability icon={Brain} on name="Its own memory" detail="Recalls and saves facts automatically">Always on</Ability>
-    <Ability icon={SquareTerminal} on={false} name="Shell commands" detail="Not available to counterparts yet">Off</Ability>
+    <Ability icon={Brain} name="Its own memory" detail="Saves and recalls facts">Always on</Ability>
+    <Ability icon={SquareTerminal} name="Shell commands" detail="Not available yet">Off</Ability>
   </div>;
 }
 
@@ -209,10 +207,10 @@ function Switch({ label, on, disabled, change }: { label: string; on: boolean; d
   return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} disabled={disabled} onChange={(event) => change(event.target.checked)} />;
 }
 
-export function Ability({ icon: Icon, logo, on, name, detail, title, children }: { icon: LucideIcon; logo?: string; on: boolean; name: string; detail: string; title?: string; children: ReactNode }) {
+export function Ability({ icon: Icon, logo, name, detail, title, children }: { icon: LucideIcon; logo?: string; name: string; detail?: string; title?: string; children: ReactNode }) {
   return <div className="grant">
-    {logo ? <span className="app-icon app-logo grant-logo"><img src={logo} alt="" /></span> : <Icon aria-hidden="true" data-on={on ? "" : undefined} />}
-    <span><strong>{name}</strong><span title={title ?? detail}>{detail}</span></span>
+    {logo ? <span className="app-icon app-logo grant-logo"><img src={logo} alt="" /></span> : <Icon aria-hidden="true" />}
+    <span className="grant-text"><strong>{name}</strong>{detail && <span title={title ?? detail}>{detail}</span>}</span>
     <em>{children}</em>
   </div>;
 }

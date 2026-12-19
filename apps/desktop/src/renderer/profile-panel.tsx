@@ -105,7 +105,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
       {tab === "profile" && profile && <div className="panel-body">
         <div className="panel-identity">
           <Avatar profile={profile} size={52} />
-          <div><h2>{profile.name}</h2><span className="role-chip">{profile.role}</span>{profile.status === "archived" && <span className="chip">Archived</span>}</div>
+          <div><h2>{profile.name}</h2><span className="panel-role">{profile.role}</span>{profile.status === "archived" && <span className="panel-role status-waiting">Archived</span>}</div>
           <button type="button" className="icon-button panel-edit" aria-label={`Edit ${profile.name}`} title="Edit name and personality" onClick={edit}><Pencil aria-hidden="true" /></button>
         </div>
         <p className="panel-voice">{profile.style}</p>
@@ -117,7 +117,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
               <div><span>{left}</span><span>{right}</span></div>
               <div className="dial-track"><span style={{ left: `${profile.traits![key]}%` }} /></div>
             </div>
-          )) : <p className="panel-note">Not set. New counterparts get dials in the wizard.</p>}
+          )) : <p className="panel-note">Not set</p>}
         </section>
 
         {profile.responsibilities.length > 0 && <section>
@@ -136,8 +136,8 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <label className="switch-row">Pause {profile.name}<input type="checkbox" role="switch" className="switch" checked={profile.paused ?? false} disabled={granting}
             onChange={(event) => void save({ paused: event.target.checked }, "Could not change this.")} /></label>
-          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts, and repeating routines skip until you resume." : "Pausing stops what it is doing now, cancels waiting messages and holds its routines."}
-            {!scoped && " New email is not checked while paused, and email older than two days is not picked up later."}</p>
+          <p className="panel-note">{profile.paused ? "Paused. Nothing new starts." : "Stops current work, cancels waiting messages and holds automations."}
+            {!scoped && " New email is not checked while paused."}</p>
           <DailyLimit key={profile.dailyTokens ?? "none"} value={profile.dailyTokens ?? null} disabled={granting} stops={working && scoped}
             save={(dailyTokens) => void save({ dailyTokens }, "Could not save the limit.")} />
         </section>}
@@ -145,19 +145,19 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
         {scoped && <section className="panel-manage">
           {profile.status === "archived"
             ? <button type="button" className="button button-green" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
-            : <button type="button" className="quiet-button" onClick={archive}><Archive aria-hidden="true" />Archive {profile.name}</button>}
+            : <button type="button" className="button button-line" onClick={archive}><Archive aria-hidden="true" />Archive {profile.name}</button>}
         </section>}
       </div>}
 
       {tab === "abilities" && profile && <div className="panel-body">
         {scoped ? <>
-          <p className="panel-note">What {profile.name} can use. Enabled tools run automatically, including actions that send or change things.
-            {working && ` Changing this stops what ${profile.name} is working on now.`}</p>
+          <p className="panel-note">What {profile.name} can use. Enabled tools act automatically, including sends and changes.
+            {working && ` Saving stops what ${profile.name} is working on now.`}</p>
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
             disabled={granting || profile.status === "archived"} others={profiles.filter((item) => item.id !== id)} paused={paused} openApps={openApps} />
         </> : <>
-          <Ability icon={Plug} on name="All of OpenDual's tools" detail="Notes, reminders, memory and everything you connected">By your rules</Ability>
+          <Ability icon={Plug} name="All of OpenDual's tools" detail="Notes, reminders, memory and connected apps">By your rules</Ability>
           <button type="button" className="button button-line" onClick={openApps}>Connect apps</button>
         </>}
       </div>}
@@ -171,13 +171,13 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
       </>}
 
       {tab === "memory" && <div className="panel-body">
-        <p className="panel-note">{scoped ? `Private to ${profile?.name} unless you share a fact.` : "Facts the default Dual has saved."} Manage sharing in Settings, Memory.</p>
+        <p className="panel-note">{scoped ? "Private unless shared in Settings." : "Saved by the default Dual."}</p>
         {!facts && <p className="panel-note" role="status">Loading…</p>}
         {facts?.length === 0 && <p className="panel-note">Nothing remembered yet.</p>}
-        {facts?.map((fact) => <div className="fact" key={fact.id}>
+        {!!facts?.length && <div className="facts">{facts.map((fact) => <div className="fact" key={fact.id}>
           <span>{fact.text}</span>
           <span className="panel-note">{fact.owner !== id ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</span>
-        </div>)}
+        </div>)}</div>}
       </div>}
     </aside>
   );
@@ -189,9 +189,9 @@ function DailyLimit({ value, disabled, stops, save }: { value: number | null; di
   const next = text.trim() ? Number(text) : null;
   return <form onSubmit={(event) => { event.preventDefault(); save(next); }}>
     <div className="limit-form">
-      <label>Most tokens in 24 hours<input type="number" min={1000} max={1_000_000_000} step={1} placeholder="No limit" value={text} onChange={(event) => setText(event.target.value)} /></label>
-      <button className="button button-line" disabled={disabled || next === value}>Save limit</button>
+      <label>Daily token limit<input type="number" min={1000} max={1_000_000_000} step={1} placeholder="No limit" value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <button className="button button-line" disabled={disabled || next === value}>Save</button>
     </div>
-    <p className="panel-note">At the limit it stops and says so, and routines wait or skip. Reminders still arrive.{stops && " Saving stops what it is working on now."}</p>
+    <p className="panel-note">Stops at the limit. Reminders still arrive.{stops && " Saving stops its current work."}</p>
   </form>;
 }

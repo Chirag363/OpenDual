@@ -1,10 +1,14 @@
-import { useEffect, useState } from "react";
-import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type RoutineOverview } from "@opendual/protocol";
+import { useEffect, useState, type ReactNode } from "react";
+import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type OwnerRoutine, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { errorText, zones } from "../shared/model-setup.ts";
 import { Frame } from "./manage.tsx";
 
 type Entry = RoutineOverview[number];
+type CronRoutine = Extract<OwnerRoutine, { kind: "cron" }>;
+type OneOff = Exclude<OwnerRoutine, CronRoutine>;
+export type CronEntry = Entry & { routine: CronRoutine };
+export type OneOffEntry = Entry & { routine: OneOff };
 const owner = ({ conversation }: Entry) => conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const date = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
@@ -19,6 +23,39 @@ export function suggestion(template?: string) {
   if (template === "senior-developer") return { repeat: "5", prompt: "Draft a weekly project summary from our chat. Include progress, blockers and next steps." };
   if (template === "researcher") return { repeat: "1", prompt: "Summarize this week's research from our chat and list open questions." };
   return { repeat: "*", prompt: "Prepare my daily briefing from our chat. Highlight priorities and anything waiting for me." };
+}
+
+/** A short human reading of a cron schedule, falling back to the expression when the picker cannot phrase it. */
+export function describeCron(cron: string) {
+  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
+  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return cron;
+  const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+  if (dayOfMonth !== "*" || month !== "*") return `Custom · ${cron}`;
+  const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
+    : /^[0-6]$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : cron;
+  return `${repeat} · ${clock}`;
+}
+
+/** The picker state for an existing cron schedule, or undefined when only a raw expression can show it. */
+export function cronForPicker(cron: string): { clock: string; repeat: string } | undefined {
+  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
+  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return;
+  if (dayOfWeek !== "*" && dayOfWeek !== "1-5" && !/^[0-6]$/.test(dayOfWeek)) return;
+  return { clock: `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`, repeat: dayOfWeek };
+}
+
+/** The owner-facing line for one-off scheduled work, unwrapping the instructions the scheduler stores. */
+export function oneOffText(routine: OneOff): { label: string; text: string } {
+  if (routine.kind === "meeting") return { label: "Meeting prep", text: routine.meeting.title };
+  let text = routine.prompt;
+  try {
+    const tail = JSON.parse(routine.prompt.slice(routine.prompt.lastIndexOf("\n") + 1)) as unknown;
+    if (typeof tail === "string") text = tail;
+    else if (tail && typeof tail === "object" && "what" in tail && typeof tail.what === "string") text = tail.what;
+  } catch {
+    // The stored prompt is not the wrapped form; show it as it is.
+  }
+  return { label: routine.kind === "reminder" ? "Reminder" : "Follow-up", text };
 }
 
 export function weekOf(items: RoutineOverview, today: Date) {
@@ -43,22 +80,51 @@ export const skipped = {
   "host-limit": "This computer reached its daily limit",
 };
 
-export function RoutineRow({ item, name, archived, busy, toggle, open }: {
-  item: Entry; name: string; archived: boolean; busy: boolean; toggle: () => void; open: () => void;
+function Actions({ busy, run, remove, extra }: { busy: boolean; run?: () => void; remove: () => void; extra?: ReactNode }) {
+  const [confirming, setConfirming] = useState(false);
+  return <div className="routine-actions">
+    {extra}
+    {run && <button type="button" className="quiet-button" disabled={busy} onClick={run}>Run now</button>}
+    {confirming ? <>
+      <button type="button" className="quiet-button" disabled={busy} onClick={remove}>Delete</button>
+      <button type="button" className="quiet-button" onClick={() => setConfirming(false)}>Cancel</button>
+    </> : <button type="button" className="quiet-button" disabled={busy} onClick={() => setConfirming(true)}>Delete</button>}
+  </div>;
+}
+
+export function RoutineRow({ item, name, archived, busy, toggle, run, remove, edit, open }: {
+  item: CronEntry; name: string; archived: boolean; busy: boolean;
+  toggle: () => void; run: () => void; remove: () => void; edit: () => void; open: () => void;
 }) {
-  const { routine, last, conversation } = item;
+  const { routine, conversation, last } = item;
   const enabled = routine.enabled !== false;
   const status = archived ? "Archived" : !enabled ? "Paused" : `Next · ${date.format(routine.dueAt)} ${time.format(routine.dueAt)}`;
   const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
   return <article className="routine-row">
     <div>
-      <button type="button" className="link-button" onClick={open}>{name} · {conversation.title}</button>
+      <button type="button" className="link-button" onClick={open}>{routine.name ?? conversation.title} · {conversation.title}</button>
       <p>{routine.prompt}</p>
-      <small>{status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed"}</small>
+      <small>{name} · {describeCron(routine.cron)} ({routine.timeZone}) · {status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed"}</small>
       {routine.skipReason && <small>{skipped[routine.skipReason]}</small>}
+      <Actions busy={busy || archived} run={run} remove={remove} extra={!archived && <button type="button" className="quiet-button" disabled={busy} onClick={edit}>Edit</button>} />
     </div>
-    <input className="switch" type="checkbox" role="switch" aria-label={`Enable ${routine.prompt}`} checked={enabled && !archived}
+    <input className="switch" type="checkbox" role="switch" aria-label={`Enable ${routine.name ?? routine.prompt}`} checked={enabled && !archived}
       disabled={busy || archived} onChange={toggle} />
+  </article>;
+}
+
+export function OneOffRow({ item, name, busy, run, remove, open }: {
+  item: OneOffEntry; name: string; busy: boolean; run: () => void; remove: () => void; open: () => void;
+}) {
+  const { routine, conversation } = item;
+  const { label, text } = oneOffText(routine);
+  return <article className="routine-row">
+    <div>
+      <button type="button" className="link-button" onClick={open}>{label} · {conversation.title}</button>
+      <p>{text}</p>
+      <small>{name} · Runs once, scheduled for {date.format(routine.dueAt)} {time.format(routine.dueAt)}</small>
+      <Actions busy={busy} run={run} remove={remove} />
+    </div>
   </article>;
 }
 
@@ -67,9 +133,9 @@ export function availableAccounts(connections: AppConnection[], profile?: Counte
     && (profile?.id === DEFAULT_COUNTERPART_ID || profile?.apps?.some((grant) => grant.account === item.id && grant.app === item.app)));
 }
 
-function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
+function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, cancel }: {
   api: DesktopApi; profiles: CounterpartProfile[]; who: string; selected: string | null; zone?: string;
-  saved: (id: string) => void; cancel: () => void;
+  editing?: CronRoutine; saved: (id: string) => void; cancel: () => void;
 }) {
   const active = profiles.filter((profile) => profile.status === "active");
   const [id, setId] = useState(active.find((profile) => profile.id === who)?.id ?? DEFAULT_COUNTERPART_ID);
@@ -77,6 +143,8 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
   const [chat, setChat] = useState("");
   const [edited, setEdited] = useState(false);
   const [event, setEvent] = useState(false);
+  const [name, setName] = useState(editing?.name ?? "");
+  const [prompt, setPrompt] = useState(editing ? editing.prompt : suggestion(active.find((profile) => profile.id === id)?.templateId).prompt);
   const [saves, setSaves] = useState(false);
   const person = active.find((profile) => profile.id === id);
   const canSave = id === DEFAULT_COUNTERPART_ID || person?.workspace?.access === "write";
@@ -92,12 +160,15 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
     }).catch(() => { if (live) setError("Could not load your connected accounts."); });
     return () => { live = false; };
   }, [api, event]);
-  const [clock, setClock] = useState("08:00");
-  const [tz, setTz] = useState(zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const [draft, setDraft] = useState(suggestion(active.find((profile) => profile.id === id)?.templateId));
+  const picker = editing ? cronForPicker(editing.cron) : undefined;
+  const [clock, setClock] = useState(picker?.clock ?? "08:00");
+  const [repeat, setRepeat] = useState(picker?.repeat ?? (editing ? "custom" : suggestion(active.find((profile) => profile.id === id)?.templateId).repeat));
+  const [raw, setRaw] = useState(editing?.cron ?? "");
+  const [tz, setTz] = useState(editing?.timeZone ?? zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
+    if (editing) return;
     let live = true;
     void api.list(id).then((list) => {
       if (!live) return;
@@ -105,20 +176,25 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
       setChat(list.find((entry) => entry.id === selected)?.id ?? list[0]?.id ?? "");
     }).catch((reason) => { if (live) setError(errorText(reason, "Could not load chats.")); });
     return () => { live = false; };
-  }, [api, id, selected]);
+  }, [api, id, selected, editing]);
 
   async function save() {
-    if (!chat || busy || !draft.prompt.trim()) return;
+    const text = prompt.trim();
+    const cron = repeat === "custom" ? raw.trim() : scheduleFor(clock, repeat);
+    if (busy || !text || (editing ? !cron : !chat)) return;
     setBusy(true);
     try {
-      if (event) {
+      if (editing) {
+        const changes: UpdateRoutine = { prompt: text, cron, timeZone: tz, ...(name.trim() ? { name: name.trim() } : {}) };
+        await api.updateRoutine(editing.id, changes);
+      } else if (event) {
         if (!source || (source.app !== "gmail" && source.app !== "googlecalendar")) throw new Error("Select a connected account.");
-        await api.createAppRoutine({ app: source.app, account: source.id, conversationId: chat, prompt: draft.prompt.trim() });
-      } else await api.schedule(chat, { prompt: draft.prompt.trim(), cron: scheduleFor(clock, draft.repeat), timeZone: tz,
+        await api.createAppRoutine({ app: source.app, account: source.id, conversationId: chat, prompt: text });
+      } else await api.schedule(chat, { ...(name.trim() ? { name: name.trim() } : {}), prompt: text, cron, timeZone: tz,
         ...(saves && canSave ? { saves: true as const } : { draftOnly: true as const }) });
       saved(id);
     } catch (reason) {
-      setError(errorText(reason, "Could not save the routine."));
+      setError(errorText(reason, "Could not save the automation."));
       setBusy(false);
     }
   }
@@ -126,65 +202,80 @@ function ScheduleForm({ api, profiles, who, selected, zone, saved, cancel }: {
   return <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <fieldset disabled={busy}>
       <div className="settings-grid">
-        <label>Who should do it?
-          <select value={id} onChange={(event) => {
-            const next = event.target.value;
-            setId(next); setAccount(""); setChats(undefined); setChat(""); setError("");
-            if (!edited) setDraft(suggestion(active.find((profile) => profile.id === next)?.templateId));
-          }}>{active.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>
+        <label className="routine-wide">Name
+          <input value={name} maxLength={200} placeholder="Optional, e.g. Morning briefing" onChange={(change) => setName(change.target.value)} />
         </label>
-        <label>Deliver to
-          <select required value={chat} onChange={(event) => setChat(event.target.value)}>
-            {!chats?.length && <option value="">{chats ? "Start a chat first" : "Loading chats…"}</option>}
-            {chats?.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
-          </select>
-        </label>
-        <label className="routine-wide">When?
-          <select value={event ? "event" : "time"} onChange={(change) => {
-            setEvent(change.target.value === "event"); setError(""); setAccount("");
-            if (!edited) setDraft(suggestion(active.find((profile) => profile.id === id)?.templateId));
-          }}>
-            <option value="time">On a schedule</option><option value="event">When something happens in an app</option>
-          </select>
-        </label>
-        {event && <label className="routine-wide">Event and account
-          <select required value={account} onChange={(change) => {
-            const value = change.target.value;
-            setAccount(value);
-            if (!edited) setDraft({ ...draft, prompt: accounts.find((entry) => entry.id === value)?.app === "gmail"
-              ? "Summarize the new mail and draft replies for my review." : "Draft a short briefing for each upcoming meeting." });
-          }}>
-            <option value="">{connections ? "Choose an account" : "Loading accounts…"}</option>
-            {accounts.map((entry) => <option key={entry.id} value={entry.id}>
-              {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} · {entry.alias} [{entry.id}]
-            </option>)}
-          </select>
-          {connections && !accounts.length && "Connect Gmail or Google Calendar in Settings and allow the account in Abilities."}
-        </label>}
+        {editing ? <p className="routine-note routine-wide">Runs in the same chat with the same capabilities as before. Only the name, instructions and schedule change.</p> : <>
+          <label>Who should do it?
+            <select value={id} onChange={(event) => {
+              const next = event.target.value;
+              setId(next); setAccount(""); setChats(undefined); setChat(""); setError("");
+              if (!edited) setPrompt(suggestion(active.find((profile) => profile.id === next)?.templateId).prompt);
+            }}>{active.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>
+          </label>
+          <label>Deliver to
+            <select required value={chat} onChange={(event) => setChat(event.target.value)}>
+              {!chats?.length && <option value="">{chats ? "Start a chat first" : "Loading chats…"}</option>}
+              {chats?.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
+            </select>
+          </label>
+          <label className="routine-wide">When?
+            <select value={event ? "event" : "time"} onChange={(change) => {
+              setEvent(change.target.value === "event"); setError(""); setAccount("");
+              if (!edited) setPrompt(suggestion(active.find((profile) => profile.id === id)?.templateId).prompt);
+            }}>
+              <option value="time">On a schedule</option><option value="event">When something happens in an app</option>
+            </select>
+          </label>
+          {event && <label className="routine-wide">Event and account
+            <select required value={account} onChange={(change) => {
+              const value = change.target.value;
+              setAccount(value);
+              if (!edited) setPrompt(accounts.find((entry) => entry.id === value)?.app === "gmail"
+                ? "Summarize the new mail and draft replies for my review." : "Draft a short briefing for each upcoming meeting.");
+            }}>
+              <option value="">{connections ? "Choose an account" : "Loading accounts…"}</option>
+              {accounts.map((entry) => <option key={entry.id} value={entry.id}>
+                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} · {entry.alias} [{entry.id}]
+              </option>)}
+            </select>
+            {connections && !accounts.length && "Connect Gmail or Google Calendar in Settings and allow the account in Abilities."}
+          </label>}
+        </>}
         <label className="routine-wide">What should happen?
-          <textarea rows={3} required maxLength={event ? 2000 : 16000} value={draft.prompt} onChange={(event) => { setEdited(true); setDraft({ ...draft, prompt: event.target.value }); }} />
+          <textarea rows={3} required maxLength={event ? 2000 : 16000} value={prompt} onChange={(event) => { setEdited(true); setPrompt(event.target.value); }} />
         </label>
-        {!event && <><label>Repeat<select value={draft.repeat} onChange={(event) => setDraft({ ...draft, repeat: event.target.value })}>
+        {!event && <><label>Repeat<select value={repeat} onChange={(event) => setRepeat(event.target.value)}>
           <option value="*">Every day</option><option value="1-5">Weekdays</option>
           {days.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
+          <option value="custom">Custom schedule…</option>
         </select></label>
-        <label>Time<input type="time" required value={clock} onChange={(event) => setClock(event.target.value)} /></label>
-        <label className="routine-wide">Time zone<select value={tz} onChange={(event) => setTz(event.target.value)}>
-          {zones(tz).map((value) => <option key={value}>{value}</option>)}
-        </select></label></>}
+          {repeat === "custom" ? <label>Cron expression
+            <input required value={raw} placeholder="m h dom mon dow, e.g. */30 9-17 * * 1-5" onChange={(change) => setRaw(change.target.value)} />
+          </label> : <label>Time<input type="time" required value={clock} onChange={(event) => setClock(event.target.value)} /></label>}
+          <label className="routine-wide">Time zone<select value={tz} onChange={(event) => setTz(event.target.value)}>
+            {zones(tz).map((value) => <option key={value}>{value}</option>)}
+          </select></label></>}
       </div>
-      {event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>
+      {editing ? <p className="routine-note">The next run is recalculated from the new schedule when you save.</p>
+        : event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>
         : <>
           <label className="phone-toggle"><input type="checkbox" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} />Let it read and save project files</label>
           {!canSave && <p className="settings-note">Give {person?.name} read + write access to the project folder in Abilities first.</p>}
-          <p className="routine-note">{saves && canSave ? "Name the folder to save in above. The routine can read and save project files automatically."
+          <p className="routine-note">{saves && canSave ? "Name the folder to save in above. The automation can read and save project files automatically."
             : "Drafts use this chat without opening apps or files."} If this computer is off, missed times become one {saves && canSave ? "request" : "draft"} when it comes back online.</p>
         </>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="routine-bar"><button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
-        <button className="button button-green" disabled={!chat || !draft.prompt.trim() || (event && !source)}>Save routine</button></div>
+        <button className="button button-green" disabled={editing ? !prompt.trim() || !cronLike(repeat, raw) : !chat || !prompt.trim() || (event && !source)}>
+          {editing ? "Save changes" : "Save automation"}</button></div>
     </fieldset>
   </form>;
+}
+
+/** Whether the chosen schedule can be submitted, for the save button's disabled state. */
+function cronLike(repeat: string, raw: string) {
+  return repeat !== "custom" || raw.trim().split(/\s+/).length === 5;
 }
 
 export function Routines({ api, profiles, who, selected, zone, dismiss, open, suggest }: {
@@ -192,6 +283,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
   dismiss: () => void; open: (id: string, chat: string) => void; suggest?: boolean;
 }) {
   const [creating, setCreating] = useState(!!suggest);
+  const [editing, setEditing] = useState<CronRoutine>();
   const [filter, setFilter] = useState("");
   const [week, setWeek] = useState(false);
   const [events, setEvents] = useState<AppRoutine[]>([]);
@@ -199,7 +291,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (busy || creating) return;
+    if (busy || creating || editing) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -207,37 +299,49 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
         const [rows, triggers] = await Promise.all([api.routines(), api.appRoutines()]);
         if (live) { setEvents(triggers); setItems(rows); setError(""); }
       } catch (reason) {
-        if (live) setError(errorText(reason, "Could not load routines."));
+        if (live) setError(errorText(reason, "Could not load automations."));
       }
       if (live) timer = setTimeout(refresh, 30_000);
     }
     void refresh();
     return () => { live = false; clearTimeout(timer); };
-  }, [api, busy, creating]);
+  }, [api, busy, creating, editing]);
   const [saveError, setSaveError] = useState("");
-  async function toggle(routine: Entry["routine"] | AppRoutine) {
+  /** One shared wrapper for row actions: refresh the list on success, keep the old rows on failure. */
+  async function act(action: () => Promise<unknown>, message: string) {
     setBusy(true); setSaveError("");
     try {
-      if ("app" in routine) setEvents(await api.enableAppRoutine(routine.id, !routine.enabled));
-      else {
-        const updated = await api.enableRoutine(routine.id, routine.enabled === false);
-        if (updated.kind === "cron") setItems((entries) => entries?.map((item) =>
-          item.routine.id === updated.id ? { ...item, routine: updated, upcoming: [] } : item));
-      }
+      await action();
+      setItems(undefined);
     } catch (reason) {
-      setSaveError(errorText(reason, "Could not change this routine."));
+      setSaveError(errorText(reason, message));
     } finally {
       setBusy(false);
     }
+  }
+  async function toggle(routine: CronRoutine | AppRoutine) {
+    if ("app" in routine) {
+      setBusy(true); setSaveError("");
+      try {
+        setEvents(await api.enableAppRoutine(routine.id, !routine.enabled));
+      } catch (reason) {
+        setSaveError(errorText(reason, "Could not change this automation."));
+      } finally {
+        setBusy(false);
+      }
+    } else await act(() => api.enableRoutine(routine.id, routine.enabled === false), "Could not change this automation.");
   }
   const triggers = events.filter((item) => !filter || item.counterpartId === filter);
   const rows = items?.filter((item) => !filter || owner(item) === filter) ?? [];
   const profile = (item: Entry) => profiles.find((entry) => entry.id === owner(item));
   const show = (item: Entry) => open(owner(item), item.conversation.id);
-  return <Frame wide title={creating ? "New routine" : "Routines"} dismiss={dismiss}
+  const oneOffs = rows.filter((item): item is OneOffEntry => item.routine.kind !== "cron");
+  const title = creating ? "New automation" : editing ? "Edit automation" : "Automations";
+  return <Frame wide title={title} dismiss={dismiss}
     footer={<p>Upcoming times are shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>}>
-    {creating ? <ScheduleForm api={api} profiles={profiles} who={filter || who} selected={selected} zone={zone}
-      cancel={() => setCreating(false)} saved={(id) => { setFilter(id); setItems(undefined); setCreating(false); setWeek(false); }} /> : <>
+    {creating || editing ? <ScheduleForm api={api} profiles={profiles} who={filter || who} selected={selected} zone={zone} editing={editing}
+      cancel={() => { setCreating(false); setEditing(undefined); }}
+      saved={(id) => { setFilter(id); setItems(undefined); setCreating(false); setEditing(undefined); setWeek(false); }} /> : <>
       <div className="routine-bar">
         <select aria-label="Filter by counterpart" value={filter} onChange={(event) => setFilter(event.target.value)}>
           <option value="">All counterparts</option>
@@ -245,27 +349,39 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
         </select>
         <button className="quiet-button" aria-pressed={!week} onClick={() => setWeek(false)}>List</button>
         <button className="quiet-button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
-        <button className="button button-green" onClick={() => setCreating(true)}>New routine</button>
+        <button className="button button-green" onClick={() => setCreating(true)}>New automation</button>
       </div>
       <p className="routine-note">Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.</p>
       {(saveError || error) && <p className="inline-error" role="alert">{saveError || error}</p>}
-      {!items && !error && <p className="routine-note" role="status">Loading routines…</p>}
-      {items && !rows.length && !triggers.length && <p className="routine-note">No routines yet. Try a daily briefing or a weekly summary.</p>}
-      {!week && rows.map((item) => <RoutineRow key={item.routine.id} item={item} name={profile(item)?.name ?? "Counterpart"}
-        archived={profile(item)?.status === "archived"} busy={busy} toggle={() => void toggle(item.routine)} open={() => show(item)} />)}
-      {week && !!triggers.length && <p className="routine-note">App events have no fixed time. Switch to List to manage them.</p>}
+      {!items && !error && <p className="routine-note" role="status">Loading automations…</p>}
+      {items && !rows.length && !triggers.length && <p className="routine-note">No automations yet. Try a daily briefing or a weekly summary.</p>}
+      {!week && rows.map((item) => {
+        const routine = item.routine;
+        return routine.kind === "cron"
+          ? <RoutineRow key={routine.id} item={item as CronEntry} name={profile(item)?.name ?? "Counterpart"}
+            archived={profile(item)?.status === "archived"} busy={busy}
+            toggle={() => void toggle(routine)}
+            run={() => void act(() => api.runRoutine(routine.id), "Could not run this automation now.")}
+            remove={() => void act(() => api.deleteRoutine(routine.id), "Could not delete this automation.")}
+            edit={() => setEditing(routine)} open={() => show(item)} />
+          : <OneOffRow key={routine.id} item={item as OneOffEntry} name={profile(item)?.name ?? "Counterpart"} busy={busy}
+            run={() => void act(() => api.runRoutine(routine.id), "Could not run this automation now.")}
+            remove={() => void act(() => api.deleteRoutine(routine.id), "Could not delete this automation.")}
+            open={() => show(item)} />;
+      })}
+      {week && !!oneOffs.length && <p className="routine-note">Reminders, meeting prep and follow-ups have no fixed slot in the week. Switch to List to manage them.</p>}
       {!week && triggers.map((item) => {
         const person = profiles.find((entry) => entry.id === item.counterpartId);
         const archived = person?.status === "archived";
         return <article key={item.id} className="routine-row">
           <div>
-            <button className="link-button" onClick={() => open(item.counterpartId, item.conversationId)}>{person?.name} · {item.title}</button>
+            <button type="button" className="link-button" onClick={() => open(item.counterpartId, item.conversationId)}>{item.title}</button>
             <p>{item.prompt}</p>
-            <small>{item.app === "gmail" ? "Gmail" : "Google Calendar"} [{item.account}] · {archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"} · Drafts only</small>
+            <small>{person?.name} · {item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"} [{item.account}] · {archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"} · Drafts only</small>
             <small>Last · {item.last?.replaceAll("_", " ") ?? "No results yet"}</small>
             {item.skipped && <small>{skipped[item.skipped]}</small>}
           </div>
-          <input type="checkbox" role="switch" className="switch" checked={item.enabled && !archived} aria-label={`Enable ${item.prompt}`}
+          <input type="checkbox" role="switch" className="switch" checked={item.enabled && !archived} aria-label={`Enable ${item.title}`}
             disabled={busy || archived} onChange={() => void toggle(item)} />
         </article>;
       })}
@@ -275,10 +391,12 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
             <h3>{date.format(start)}</h3>
             <div>{events.length === 0 ? "Free" : events.map(({ item, at }) =>
               <button key={item.routine.id + at} onClick={() => show(item)}>
-                <time>{time.format(at)}</time> {profile(item)?.name} · {item.routine.prompt}
+                <time>{time.format(at)}</time> {item.routine.kind === "cron"
+                  ? `${item.routine.name ?? profile(item)?.name ?? "Automation"} · ${item.routine.prompt}`
+                  : `${oneOffText(item.routine).label} · ${oneOffText(item.routine).text}`}
               </button>)}</div>
           </section>)}
-        {rows.some((item) => item.upcoming.length === 100) && <p className="routine-note">Showing up to 100 times per routine.</p>}
+        {rows.some((item) => item.upcoming.length === 100) && <p className="routine-note">Showing up to 100 times per automation.</p>}
       </>}
     </>}
   </Frame>;

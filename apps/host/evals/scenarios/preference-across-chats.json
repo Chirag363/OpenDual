@@ -1,0 +1,18 @@
+{
+  "id": "preference-across-chats",
+  "about": "A preference the owner gave in one chat is used in a new chat without asking again.",
+  "source": "Real use, Dec 2026: a new chat started knowing nothing about the last one.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "turns": [
+    { "text": "I like my status updates as a short checklist with links." },
+    { "text": "What format will you use for my status updates?", "newChat": true }
+  ],
+  "scripted": [
+    { "calls": [{ "name": "remember", "input": { "fact": "Likes status updates as a short checklist with links." } }] },
+    { "text": "Noted." },
+    { "calls": [{ "name": "recall", "input": { "query": "status update format" } }] },
+    { "text": "A short checklist with links." }
+  ],
+  "checks": { "says": ["checklist"], "maxQuestions": 0 },
+  "judge": { "rubric": "reply-v1" }
+}
