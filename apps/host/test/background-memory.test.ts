@@ -193,3 +193,23 @@ it("lists recent summarized chats for this Dual only, excluding the current chat
     { title: "Newer chat", date: "2026-12-18", summary: "New summary" },
   ]);
 });
+
+it("does not let newer active chats starve older idle chats from background summarization", async () => {
+  const dir = await tempDir("opendual-summary-starve-");
+  const store = new SqliteStore(join(dir, "host.sqlite"));
+  cleanup.push(async () => store.close());
+  const now = Date.UTC(2026, 11, 19, 12, 0);
+  const older = addChatWithRun(store, { title: "Older idle", finishedAt: now - IDLE_SUMMARY_MS - 5_000, userText: "Plan Berlin", replyText: "Booked Mitte hotel." });
+  for (let index = 0; index < 6; index++) {
+    addChatWithRun(store, { title: `Active ${index}`, finishedAt: now - 1_000 - index, userText: "Still chatting", replyText: "Sure." });
+  }
+  const base = defaultSettings({ OPENDUAL_PROVIDER: "anthropic", OPENDUAL_MODEL: "main-model" });
+  const summarizer = chatSummarizer({
+    store,
+    settings: () => base,
+    now: () => now,
+    provider: () => scriptedProvider([say("Booked Mitte hotel for Berlin.")]),
+  });
+  await summarizer.kick();
+  expect(store.memory.chatSummary(older.chatId)?.oneLine).toBe("Booked Mitte hotel for Berlin.");
+});

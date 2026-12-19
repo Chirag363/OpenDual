@@ -315,32 +315,36 @@ export class MemoryStore {
     conversationId: string; counterpartId: string; throughRunId: string; previousSummary?: string; messages: MessageParam[];
   }> {
     const candidates = this.db.prepare(`
-      SELECT c.id AS conversation_id, c.counterpart_id, cs.through_run_id AS prev_run_id, cs.summary AS prev_summary,
-        (SELECT r.id FROM runs r WHERE r.conversation_id = c.id AND r.status = 'finished' ORDER BY r.rowid DESC LIMIT 1) AS last_run_id,
-        (SELECT r.rowid FROM runs r WHERE r.conversation_id = c.id AND r.status = 'finished' ORDER BY r.rowid DESC LIMIT 1) AS last_rowid,
-        (SELECT COALESCE(json_extract(r.body, '$.finishedAt'), json_extract(r.body, '$.createdAt'), 0)
-          FROM runs r WHERE r.conversation_id = c.id AND r.status = 'finished' ORDER BY r.rowid DESC LIMIT 1) AS last_finished
-      FROM conversations c LEFT JOIN chat_summaries cs ON cs.conversation_id = c.id
-      WHERE (? IS NULL OR c.counterpart_id = ?)
-        AND (? IS NULL OR c.id != ?)
-        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))
-        AND EXISTS (
-          SELECT 1 FROM runs r
-          WHERE r.conversation_id = c.id AND r.status = 'finished'
-            AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = cs.through_run_id), 0)
-            AND json_extract(r.body, '$.origin.type') IN ('message', 'speech')
-            AND COALESCE(json_extract(r.body, '$.origin.presence'), '') != 'meeting'
-            AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = r.id AND m.role = 'assistant')
-        )
+      WITH eligible AS (
+        SELECT c.id AS conversation_id, c.counterpart_id, cs.through_run_id AS prev_run_id, cs.summary AS prev_summary,
+          (SELECT r.id FROM runs r WHERE r.conversation_id = c.id AND r.status = 'finished' ORDER BY r.rowid DESC LIMIT 1) AS last_run_id,
+          (SELECT COALESCE(json_extract(r.body, '$.finishedAt'), json_extract(r.body, '$.createdAt'), 0)
+            FROM runs r WHERE r.conversation_id = c.id AND r.status = 'finished' ORDER BY r.rowid DESC LIMIT 1) AS last_finished
+        FROM conversations c LEFT JOIN chat_summaries cs ON cs.conversation_id = c.id
+        WHERE (? IS NULL OR c.counterpart_id = ?)
+          AND (? IS NULL OR c.id != ?)
+          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))
+          AND EXISTS (
+            SELECT 1 FROM runs r
+            WHERE r.conversation_id = c.id AND r.status = 'finished'
+              AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = cs.through_run_id), 0)
+              AND json_extract(r.body, '$.origin.type') IN ('message', 'speech')
+              AND COALESCE(json_extract(r.body, '$.origin.presence'), '') != 'meeting'
+              AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = r.id AND m.role = 'assistant')
+          )
+      )
+      SELECT conversation_id, counterpart_id, prev_run_id, prev_summary, last_run_id, last_finished
+      FROM eligible
+      WHERE ? IS NOT NULL OR last_finished <= ?
       ORDER BY last_finished DESC LIMIT ?
     `).all(
       options.onlyCounterpart ?? null, options.onlyCounterpart ?? null,
       options.excludeConversationId ?? null, options.excludeConversationId ?? null,
+      options.onlyCounterpart ?? null, options.idleBefore,
       options.limit ?? 5,
     );
     const results: Array<{ conversationId: string; counterpartId: string; throughRunId: string; previousSummary?: string; messages: MessageParam[] }> = [];
     for (const row of candidates) {
-      if (options.onlyCounterpart === undefined && Number(row.last_finished ?? 0) > options.idleBefore) continue;
       const conversationId = String(row.conversation_id);
       const throughRunId = String(row.last_run_id);
       const prevRunId = row.prev_run_id ? String(row.prev_run_id) : undefined;
