@@ -55,6 +55,11 @@ export interface HostOptions {
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
+  /**
+   * Final replies are always checked against what the run did, and failures go in the run log. With `correct`, a reply
+   * that fails is held back and the model tries once more. Off until live evals show how often the checks are wrong.
+   */
+  correctReplies?: boolean;
   /** The app's version, for the Dual to tell the owner. A host run from source has none. */
   version?: string;
   /** Asks whoever runs phone access how it is. */
@@ -262,7 +267,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
-    store, settings, tools, prompt: promptFor,
+    store, settings, tools, prompt: promptFor, correctReplies: options.correctReplies,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
