@@ -9,6 +9,7 @@ import { conversationSchema, DEFAULT_COUNTERPART_ID, promptPreviewSchema, routin
 import { afterEach, expect, it, vi } from "vitest";
 import { z, type ZodType } from "zod";
 import { readToken } from "../src/config.ts";
+import { guide, topicIds } from "../src/guide.ts";
 import { defaultSettings, startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 
 const KEY = "composio-secret-key";
@@ -150,4 +151,11 @@ it("tells a counterpart only about what it was given", async () => {
     expect(text).not.toMatch(/googlecalendar|Phone:/);
   }
   expect(none.about + none.status).not.toContain("gmail");
+});
+
+it("has a guide page for every topic, and docs/guide.md is the same text", async () => {
+  expect(guide.map(({ id }) => id)).toEqual([...topicIds]);
+  const page = `# OpenDual guide\n\nHow to use OpenDual, in the same words your Dual reads when you ask it.\n\n${guide.map(({ title, text }) => `## ${title}\n\n${text}`).join("\n\n")}\n`;
+  // After changing the guide, write the page again with: pnpm vitest run apps/host/test/self.test.ts -u
+  await expect(page).toMatchFileSnapshot("../../../docs/guide.md");
 });
