@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
-import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,6 +29,7 @@ import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, 
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
+import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -54,6 +55,10 @@ export interface HostOptions {
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
+  /** The app's version, for the Dual to tell the owner. A host run from source has none. */
+  version?: string;
+  /** Asks whoever runs phone access how it is. */
+  phone?: () => Promise<PhoneFacts>;
   /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
   codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
@@ -184,7 +189,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     };
     const grantable: Grantable | undefined = loaded && {
       unavailable: loaded.unavailable,
-      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps,
+      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
     return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable }, token, store, release);
@@ -225,14 +230,27 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     codex.close();
     engine.close();
   };
+  const self = selfKnowledge({
+    store, settings, grantable: options.grantable, ownFolder: join(realpathSync(options.dataDir), "workspace"),
+    version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
+    redact: options.redactProviderError ?? secretRedactor(process.env),
+  });
+  // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
+  const tools = options.grantable
+    ? [...options.tools, ...self.tools.filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
   /**
-   * A run's prompt sections. The default Dual (no identity) always reads the owner's profile; a counterpart reads it
-   * only when the owner chose to share it. Name and time zone reach every Dual.
+   * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
+   * owner chose to share it. Name and time zone reach every Dual.
    */
-  const promptFor = (identity?: string): PromptSection[] => {
+  const promptFor = ({ id, settings: running }: { id: string; settings: Settings }): PromptSection[] => {
     const current = settings();
-    const profile = identity === undefined || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined;
-    return promptSections({ identity: identity ?? options.system ?? ASSISTANT_SYSTEM, owner: current.owner, profile });
+    const counterpart = found(store.getCounterpart(id));
+    const main = id === DEFAULT_COUNTERPART_ID;
+    return promptSections({
+      identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), owner: current.owner,
+      profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
+      facts: self.facts(counterpart, running),
+    });
   };
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
@@ -244,8 +262,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
-    store, settings, tools: options.tools,
-    prompt: (identity) => promptFor(identity),
+    store, settings, tools, prompt: promptFor,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -538,7 +555,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const profile = found(store.getCounterpart(id));
       let sections: PromptSection[];
       try {
-        sections = promptFor(id === DEFAULT_COUNTERPART_ID ? undefined : counterpartIdentity(profile));
+        await self.settle();
+        sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()) });
       } catch (error) {
         // A broken owner profile stops runs too; say why instead of a bare error.
         throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");
@@ -780,6 +798,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected a loopback TCP listener.");
     port = address.port;
+    void self.refresh();
     manager.start();
     indexer.kick();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),

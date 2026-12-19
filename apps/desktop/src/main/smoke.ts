@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
+import { app } from "electron";
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import { companionResponseSchema } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, parsePairingLink, seal } from "@opendual/secure-channel";
@@ -22,22 +23,16 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     const initial = await service.send(conversation.id, "Say hello.");
     const write = await service.send(conversation.id, "Save a note.");
     let greeted = false;
-    let approved = false;
     let completed = false;
     for await (const event of events) {
       if (event.runId === initial.id && event.data.type === "text.delta" && event.data.delta === "I can help.") greeted = true;
-      if (event.runId === write.id && event.data.type === "approval.updated" && event.data.approval.status === "pending") {
-        const approval = await service.decide(event.data.approval.id, "approve");
-        assert.equal(approval.status, "approved");
-        approved = true;
-      }
       if (event.runId === write.id && event.data.type === "run.updated" && event.data.run.status === "finished") {
         assert.equal(event.data.run.outcome, "done");
         completed = true;
         break;
       }
     }
-    assert.ok(greeted && approved && completed);
+    assert.ok(greeted && completed);
     const state = await service.conversation(conversation.id);
     assert.ok(state.messages.some((message) => message.role === "assistant" && message.text === "Note saved."));
     const settings = await service.settings();
@@ -74,15 +69,21 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     assert.deepEqual(await service.standingGrants(profile.id), []);
     await assert.rejects(service.allowFolder(profile.id, { folder: "reports" }));
     assert.deepEqual(await service.audit(profile.id), []);
-    assert.ok((await service.audit(DEFAULT_COUNTERPART_ID)).some((entry) => entry.result === "approved" && entry.outcome === "done"));
+    assert.ok((await service.audit(DEFAULT_COUNTERPART_ID)).some((entry) => entry.result === "allowed" && entry.outcome === "done"));
     assert.equal((await service.spending()).days.length, 30);
     const model = { kind: "configured", provider: "anthropic", modelId: "smoke-model" } as const;
     assert.deepEqual((await service.setChatModel(chat.id, model)).model, model);
-    await phoneSmoke(phone, conversation.id);
+    const told = await aboutItself(service);
+    assert.ok(told.includes(`OpenDual version: ${app.getVersion()}.`) && told.includes("Phone: access is off."), told);
+    await phoneSmoke(phone, conversation.id, () => aboutItself(service));
   } finally {
     controller.abort();
   }
 }
+
+/** What the default Dual is told about OpenDual: the host asks the app for its phone facts. */
+const aboutItself = async (service: HostService) =>
+  (await service.prompt(DEFAULT_COUNTERPART_ID)).find(({ id }) => id === "about")?.text ?? "";
 
 /** Checks OS-backed storage and the bearer token after the desktop host restarts. */
 async function mcpSmoke(service: HostService, host: Supervisor): Promise<void> {
@@ -127,7 +128,7 @@ async function mcpSmoke(service: HostService, host: Supervisor): Promise<void> {
 }
 
 /** Turns on phone access, pairs a stand-in phone over the encrypted channel, uses it, and removes it. */
-async function phoneSmoke(phone: PhoneAccess, conversationId: string): Promise<void> {
+async function phoneSmoke(phone: PhoneAccess, conversationId: string, told: () => Promise<string>): Promise<void> {
   const started = await phone.enable(true);
   assert.ok(started.running, started.error ?? "Phone access did not start.");
   const offer = await phone.offer();
@@ -144,6 +145,8 @@ async function phoneSmoke(phone: PhoneAccess, conversationId: string): Promise<v
     return reply;
   };
   assert.equal((await call({ op: "pair", name: "Smoke phone" })).ok, true);
+  const facts = await told();
+  assert.ok(facts.includes("Phone: access is on, 1 phone paired.") && !facts.includes("Smoke phone"), facts);
   assert.ok((await phone.state()).devices.some((device) => device.id === pairing.deviceId && device.status === "paired"));
   const listed = await call({ op: "conversations" });
   assert.ok(listed.ok && Array.isArray(listed.value) && listed.value.some((item: { id?: string }) => item.id === conversationId));

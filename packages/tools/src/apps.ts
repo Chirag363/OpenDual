@@ -130,8 +130,8 @@ export interface AppCatalog {
   overrides: Readonly<Record<string, AppToolClass>>;
   /** One app tool, looked up once. A failed lookup is not remembered, so the next call tries again. */
   tool(slug: string): Promise<{ readOnly: boolean; app: string | undefined }>;
-  /** The owner's accounts, trusted for a minute. */
-  connections(): Promise<AppConnection[]>;
+  /** The owner's accounts, trusted for a minute unless a fresh answer is asked for. */
+  connections(fresh?: boolean): Promise<AppConnection[]>;
 }
 
 export function appCatalog(key: string, overrides: Readonly<Record<string, AppToolClass>>): AppCatalog {
@@ -149,8 +149,8 @@ export function appCatalog(key: string, overrides: Readonly<Record<string, AppTo
       }
       return found;
     },
-    connections() {
-      if (!connected || Date.now() - connected.at > CONNECTED_MS) {
+    connections(fresh = false) {
+      if (fresh || !connected || Date.now() - connected.at > CONNECTED_MS) {
         const items = listConnections(key);
         items.catch(() => { connected = undefined; });
         connected = { at: Date.now(), items };
@@ -218,7 +218,7 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
     const [tool, connections] = await Promise.all([catalog.tool(action), catalog.connections()]);
     if (tool.app !== grant.app) throw new Error(`${action} is not an action of ${grant.app}.`);
     if (!connections.some((item) => item.id === grant.account && item.app === grant.app && item.status === "ACTIVE")) {
-      throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Apps.`);
+      throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Status.`);
     }
     if (reading && !onlyReads(action, tool.readOnly)) {
       throw new Error(acting.includes(account) ? `${action} does more than read. Use act_in_app.` : `${action} does more than read, and ${account} is read-only for you.`);

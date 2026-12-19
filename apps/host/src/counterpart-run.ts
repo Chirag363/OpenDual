@@ -35,6 +35,8 @@ export interface Grantable {
   workspace?: FileWorkspace;
   web?: Tool;
   servers?: readonly LoadedServer[];
+  /** Servers that are set up but offered no tools. */
+  missing?: readonly Pick<LoadedServer, "name" | "id">[];
   apps?: AppCatalog;
 }
 

@@ -61,6 +61,11 @@ async function start() {
   });
   const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke);
   const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
+  // Only what the Dual may tell the owner: no device names, addresses or ids.
+  host.phone = async () => {
+    const { enabled, running, devices } = await phone.state();
+    return { enabled, running, paired: devices.filter((device) => device.status === "paired").length };
+  };
   const feed = new Feed(host, window.webContents);
   const service = hostService(host, credentials, (url) => shell.openExternal(url));
   const status = async (): Promise<HostStatus> => {
