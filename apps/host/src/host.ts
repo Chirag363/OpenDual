@@ -29,6 +29,7 @@ import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, 
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { chatSearchTools } from "./chat-search.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
+import { chatSummarizer } from "./background-memory.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
@@ -44,6 +45,8 @@ export interface HostOptions {
   dataDir: string;
   port?: number;
   provider?: Provider;
+  /** Provider for background chat summaries and learning. Real hosts reuse the configured provider; tests supply their own so scripted chat turns are never consumed. */
+  backgroundProvider?: (settings: Settings) => Provider;
   redactProviderError?: (message: string) => string;
   system?: string;
   /** Replaces the default tools: the built-in tools and the MCP servers in tools.json. */
@@ -220,6 +223,21 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
+  const modelProvider = (current: Settings): Provider => {
+    if (options.provider) return options.provider;
+    const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
+    // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
+    const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
+    providers.delete(key);
+    providers.set(key, provider);
+    if (providers.size > 4) providers.delete(providers.keys().next().value!);
+    return provider;
+  };
+  const backgroundModel = options.backgroundProvider ?? (options.provider ? undefined : modelProvider);
+  const summarizer = backgroundModel ? chatSummarizer({
+    store, settings, provider: backgroundModel,
+    redact: options.redactProviderError ?? secretRedactor(process.env),
+  }) : undefined;
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => {
@@ -274,16 +292,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     store, settings, tools, prompt: promptFor, correctReplies: options.correctReplies,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
-    provider: (current) => {
-      if (options.provider) return options.provider;
-      const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-      // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
-      const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
-      providers.delete(key);
-      providers.set(key, provider);
-      if (providers.size > 4) providers.delete(providers.keys().next().value!);
-      return provider;
-    },
+    provider: modelProvider,
     publish: (event) => {
       for (const subscription of subscribers) {
         if (event.conversationId === subscription.conversationId && event.seq > subscription.cursor
@@ -615,7 +624,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const { title, counterpartId = DEFAULT_COUNTERPART_ID } = await readJson(request, createConversationSchema);
         activeCounterpart(counterpartId);
         const conversation = { id: randomUUID(), title, counterpartId, createdAt: Date.now() };
-        return respond(response, 201, store.createConversation(conversation));
+        const created = store.createConversation(conversation);
+        // Opening a new chat summarizes this Dual's earlier chats that have new finished replies.
+        void summarizer?.kick({ onlyCounterpart: counterpartId, excludeConversationId: created.id });
+        return respond(response, 201, created);
       }
     }
     if (collection === "conversations" && id && idSchema.safeParse(id).success) {
@@ -828,6 +840,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     void self.refresh();
     manager.start();
     indexer.kick();
+    summarizer?.start();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
       // Reminders and meeting prep cost little or nothing, so only a pause holds them.
       ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)));
@@ -839,6 +852,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     server.closeAllConnections();
     wsServer.close();
     indexer.close();
+    summarizer?.close();
     await manager.close();
     closeCodex();
     throw error;
@@ -850,6 +864,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       stopScheduler();
       clearInterval(watchTimer);
       indexer.close();
+      summarizer?.close();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       for (const client of wsServer.clients) client.terminate();
       server.closeAllConnections();
