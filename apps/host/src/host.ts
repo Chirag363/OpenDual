@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
-import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -226,13 +226,17 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     engine.close();
   };
   /**
-   * A run's prompt sections. The default Dual (no identity) always reads the owner's profile; a counterpart reads it
-   * only when the owner chose to share it. Name and time zone reach every Dual.
+   * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
+   * owner chose to share it. Name and time zone reach every Dual.
    */
-  const promptFor = (identity?: string): PromptSection[] => {
+  const promptFor = ({ id }: { id: string; settings: Settings }): PromptSection[] => {
     const current = settings();
-    const profile = identity === undefined || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined;
-    return promptSections({ identity: identity ?? options.system ?? ASSISTANT_SYSTEM, owner: current.owner, profile });
+    const counterpart = found(store.getCounterpart(id));
+    const main = id === DEFAULT_COUNTERPART_ID;
+    return promptSections({
+      identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), owner: current.owner,
+      profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
+    });
   };
   const folder = options.grantable?.workspace?.root;
   const manager = runManager({
@@ -244,8 +248,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
-    store, settings, tools: options.tools,
-    prompt: (identity) => promptFor(identity),
+    store, settings, tools: options.tools, prompt: promptFor,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: (current) => {
@@ -538,7 +541,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       const profile = found(store.getCounterpart(id));
       let sections: PromptSection[];
       try {
-        sections = promptFor(id === DEFAULT_COUNTERPART_ID ? undefined : counterpartIdentity(profile));
+        sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()) });
       } catch (error) {
         // A broken owner profile stops runs too; say why instead of a bare error.
         throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");
