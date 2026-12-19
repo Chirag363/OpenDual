@@ -1,7 +1,8 @@
 import { once } from "node:events";
-import { utilityProcess, type UtilityProcess } from "electron";
+import { app, utilityProcess, type UtilityProcess } from "electron";
 import { readToken, LOOPBACK } from "@opendual/host/config";
 import { hostClient, type HostClient } from "@opendual/host-client";
+import type { PhoneFacts } from "@opendual/host/self";
 import { z } from "zod";
 import type { Credentials } from "./credentials.ts";
 import { loadMcpCredentials, type McpCredential } from "./tools-config.ts";
@@ -9,6 +10,7 @@ import { loadMcpCredentials, type McpCredential } from "./tools-config.ts";
 const workerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), url: z.url() }),
   z.object({ type: z.literal("error"), message: z.string() }),
+  z.object({ type: z.literal("phone?"), id: z.int() }),
 ]);
 
 export class Supervisor {
@@ -21,6 +23,8 @@ export class Supervisor {
   private restartInProgress?: Promise<HostClient>;
   private readonly ports = new WeakMap<HostClient, number>();
   private closed = false;
+  /** How phone access is, for the host to ask. Set once phone access exists: it needs this host first. */
+  phone?: () => Promise<PhoneFacts>;
 
   constructor(directory: string, worker: string, credentials: Credentials, smoke: boolean) {
     this.directory = directory;
@@ -65,7 +69,7 @@ export class Supervisor {
   }
 
   private async launch(): Promise<HostClient> {
-    const args = this.smoke ? [this.directory, "--smoke-test"] : [this.directory];
+    const args = [this.directory, `--app-version=${app.getVersion()}`, ...(this.smoke ? ["--smoke-test"] : [])];
     let child: UtilityProcess;
     let mcpCredentials: McpCredential[];
     try {
@@ -97,10 +101,20 @@ export class Supervisor {
         }
         reject(new Error("The local OpenDual host stopped."));
       });
-      child.once("message", (raw: unknown) => {
+      let opened = false;
+      child.on("message", (raw: unknown) => {
+        const asked = workerMessage.safeParse(raw).data;
+        if (asked?.type === "phone?") {
+          const answer = this.phone?.() ?? Promise.reject(new Error("Phone access is not available."));
+          void answer.then((value) => child.postMessage({ type: "phone", id: asked.id, value }), () => child.postMessage({ type: "phone", id: asked.id }));
+          return;
+        }
+        if (opened) return;
+        opened = true;
         clearTimeout(timeout);
         try {
           const message = workerMessage.parse(raw);
+          if (message.type === "phone?") return;
           if (message.type === "error") throw new Error(message.message);
           const url = new URL(message.url);
           if (url.protocol !== "http:" || url.hostname !== LOOPBACK || !url.port) throw new Error("Invalid local host address.");
