@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -86,6 +86,8 @@ export interface DesktopApi {
   decide(id: string, decision: ApprovalDecision): Promise<Approval>;
   openLink(url: string): Promise<void>;
   copyMessage(text: string): Promise<void>;
+  /** Saves a reported reply as a redacted, replayed eval case on this computer. */
+  reportBadAnswer(runId: string): Promise<EvalCase>;
   workspace(): Promise<FolderStatus>;
   /** Asks the owner for a folder in a system window. Null when they close it. */
   chooseFolder(): Promise<FolderStatus | null>;
@@ -217,6 +219,7 @@ export const channels = {
   openDataFolder: "opendual:open-data-folder",
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
+  reportBadAnswer: "opendual:report-bad-answer",
   event: "opendual:event",
   feedStatus: "opendual:feed-status",
   ready: "opendual:ready",

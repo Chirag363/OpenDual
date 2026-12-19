@@ -65,6 +65,8 @@ export interface HostOptions {
   version?: string;
   /** Asks whoever runs phone access how it is. */
   phone?: () => Promise<PhoneFacts>;
+  /** Eval hosts never touch a real connected app, even when this process has a key. */
+  allowRealApps?: boolean;
   /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
   codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
@@ -179,7 +181,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     if (!tools) {
       const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
-        reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
+        reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
       });
       const redact = options.redactProviderError ?? secretRedactor(process.env);
@@ -699,6 +701,24 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
+      if (method === "POST" && action === "eval-case") {
+        const run = found(store.getRun(id));
+        if (run.status !== "finished") throw new RequestError(409, "Wait for this answer to finish before reporting it.");
+        const messages = store.listMessages(run.conversationId).filter((message) => message.runId === id).map(({ message }) => message);
+        const caseId = `reported-${randomBytes(6).toString("hex")}`;
+        try {
+          // Load the eval harness only for an explicit report; it starts a separate throwaway host with a scripted model.
+          const { captureScenario } = await import("../evals/capture.ts");
+          await captureScenario(messages, {
+            id: caseId, about: "The owner reported this answer as bad.", timeZone: settings().owner?.timeZone ?? "UTC",
+            ownerName: settings().owner?.name, dataDir: options.dataDir,
+            destination: join(options.dataDir, "evals", "scenarios", `${caseId}.json`),
+          });
+        } catch {
+          throw new RequestError(409, "This answer could not be saved as an eval case.");
+        }
+        return respond(response, 201, { id: caseId });
+      }
     }
     if (collection === "approvals" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getApproval(id)));
@@ -784,7 +804,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
   });
 
-  const composioKey = process.env.COMPOSIO_API_KEY || undefined;
+  const composioKey = options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined;
   const watches = watchApps({
     store, settings, submit: (trigger) => manager.submit(trigger),
     checkDrafts: (closed) => checkDrafts({

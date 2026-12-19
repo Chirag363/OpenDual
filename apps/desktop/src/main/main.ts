@@ -136,6 +136,7 @@ async function start() {
     [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },
     [channels.copyDiagnostics]: diagnostics,
     [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },
+    [channels.reportBadAnswer]: service.reportBadAnswer,
   };
   for (const [channel, handle] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {

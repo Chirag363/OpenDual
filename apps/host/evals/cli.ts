@@ -4,10 +4,11 @@
 //   Plays every scenario against the model OPENDUAL_PROVIDER and OPENDUAL_MODEL name (Codex uses the desktop app's
 //   ChatGPT sign-in). OPENDUAL_JUDGE_PROVIDER, OPENDUAL_JUDGE_MODEL and OPENDUAL_JUDGE_BASE_URL pick the judge, best
 //   another vendor than the model under test; without them only the checks run. Every attempt is kept in the data
-//   folder's evals.sqlite, shown in Settings → Evals. --correct lets a failed reply check hold the reply back for one more try. Costs tokens: never in CI.
+//   folder's evals.sqlite, shown in Settings → Evals. Cases reported in the desktop join from the data folder's
+//   evals/scenarios. --correct lets a failed reply check hold the reply back for one more try. Costs tokens: never in CI.
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
-import { homedir, userInfo } from "node:os";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { DatabaseSync } from "node:sqlite";
@@ -17,9 +18,9 @@ import { settingsSchema, type Settings } from "@opendual/protocol";
 import { codexEngine, findCodex } from "../src/codex.ts";
 import { evalRecorder } from "../src/eval-results.ts";
 import { defaultSettings, providerFor } from "../src/host.ts";
+import { captureScenario } from "./capture.ts";
 import { judge, type Verdict } from "./judge.ts";
-import { fixtureFromRun, leaks, redactor, stringsIn } from "./redact.ts";
-import { loadScenarios, scenarioSchema, score } from "./scenario.ts";
+import { loadScenarios, score } from "./scenario.ts";
 import { runScenario } from "./world.ts";
 
 /** Where the desktop app keeps the host's data. */
@@ -41,20 +42,10 @@ async function fromHost(runId: string, destination: string, about: string, dataD
     db.close();
   }
   if (!messages.length) throw new Error("No run with that id.");
-  const name = settings?.owner?.name ?? "";
-  const known = [
-    ...[name, ...name.split(/\s+/)].map((value) => ({ value, as: "Sam" })),
-    ...[dataDir, homedir(), userInfo().username].map((value) => ({ value, as: "[private]" })),
-    ...["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "COMPOSIO_API_KEY"].flatMap((key) => process.env[key] ? [{ value: process.env[key], as: "[key]" }] : []),
-  ];
-  const id = basename(destination, ".json");
-  const scenario = scenarioSchema.parse(fixtureFromRun(messages, { id, about, timeZone: settings?.owner?.timeZone ?? "UTC", redact: redactor(known) }));
-  const json = `${JSON.stringify(scenario, null, 2)}\n`;
-  const found = leaks(stringsIn(scenario), known.map(({ value }) => value));
-  if (found.length) throw new Error(`Not written: the scenario still holds ${found.join(", ")}.`);
-  const failures = score(scenario, await runScenario(scenario, { runMs: 30_000 }));
-  if (failures.length) throw new Error(`Not written: the run does not replay (${failures.join("; ")}).`);
-  await writeFile(destination, json, { flag: "wx" });
+  await captureScenario(messages, {
+    id: basename(destination, ".json"), about, timeZone: settings?.owner?.timeZone ?? "UTC", ownerName: settings?.owner?.name,
+    dataDir, destination,
+  });
   console.log(`Wrote ${destination}. Read it before committing: names of other people are not found automatically. Then add checks for what a good answer does.`);
 }
 
@@ -78,7 +69,10 @@ async function live(options: { only?: string[]; repeat: number; label?: string; 
   const judgeSettings = process.env.OPENDUAL_JUDGE_PROVIDER || process.env.OPENDUAL_JUDGE_MODEL ? defaultSettings({
     OPENDUAL_PROVIDER: process.env.OPENDUAL_JUDGE_PROVIDER, OPENDUAL_MODEL: process.env.OPENDUAL_JUDGE_MODEL, OPENDUAL_BASE_URL: process.env.OPENDUAL_JUDGE_BASE_URL,
   }) : undefined;
-  const scenarios = (await loadScenarios()).filter(({ id }) => !options.only || options.only.includes(id));
+  // Cases reported in the desktop live beside the host data, and join the built-in suite without entering a repository.
+  const reported = join(options.dataDir, "evals", "scenarios");
+  const scenarios = (await Promise.all([loadScenarios(), existsSync(reported) ? loadScenarios(reported) : []])).flat()
+    .filter(({ id }) => !options.only || options.only.includes(id));
   if (!scenarios.length) throw new Error("No scenario matches --only.");
   const judging = judgeSettings && directProvider(judgeSettings, codexHome);
   const recorder = evalRecorder(join(options.dataDir, "evals.sqlite"), {

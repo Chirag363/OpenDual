@@ -36,8 +36,6 @@ function standIns(scenario: Scenario): Tool[] {
 }
 
 export async function runScenario(scenario: Scenario, options: WorldOptions): Promise<Evidence> {
-  // Never the owner's real apps: a live model with tools runs without approval prompts.
-  delete process.env.COMPOSIO_API_KEY;
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-eval-"));
   try {
     if (scenario.setup.profile) writeFileSync(join(dataDir, "owner.md"), scenario.setup.profile);
@@ -49,7 +47,7 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
     };
     const provider: Provider | undefined = options.live ? undefined : scriptedProvider(scenario.scripted.map((turn) => ({ ...turn })));
     const host = await startHost({
-      dataDir, port: 0, provider, correctReplies: options.correctReplies, initialSettings: settings, standIns: standIns(scenario),
+      dataDir, port: 0, provider, correctReplies: options.correctReplies, initialSettings: settings, standIns: standIns(scenario), allowRealApps: false,
       ...(options.live?.codexHome && { codex: { home: options.live.codexHome } }),
     });
     let prompt = "";
