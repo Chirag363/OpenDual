@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { MessageParam } from "@opendual/core/types";
 import { DEFAULT_COUNTERPART_ID, type RunOrigin } from "@opendual/protocol";
 import { afterEach, expect, it } from "vitest";
+import { chatSearchMigration } from "../src/chat-search-migration.ts";
 import { chatSearchTools } from "../src/chat-search.ts";
 import { migrations } from "../src/migrations.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
@@ -148,7 +149,7 @@ it("treats search syntax in a query as plain text", async () => {
 
 it("indexes messages that existed before the migration", async () => {
   const path = join(await temp(), "host.sqlite");
-  const before = migrations.length - 1;
+  const before = migrations.indexOf(chatSearchMigration);
   const db = new DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON;");
   for (const migration of migrations.slice(0, before)) db.exec(migration);

@@ -5,11 +5,21 @@ export const DEFAULT_COUNTERPART_ID = "c2486a01-9465-4430-a372-265a564698de";
 const factId = z.string().regex(/^[0-9a-f]{32}$/);
 export const memoryChangeSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("forget"), factId }),
+  z.strictObject({ action: z.enum(["pin", "unpin"]), factId }),
   z.strictObject({ action: z.enum(["share", "revoke"]), factId, recipient: z.uuid() }),
 ]);
 export type MemoryChange = z.infer<typeof memoryChangeSchema>;
+export const factSources = ["owner", "learned"] as const;
+export type FactSource = (typeof factSources)[number];
 export const savedFactsSchema = z.array(z.object({
   id: factId, owner: z.uuid(), text: z.string(), recipients: z.array(z.uuid()),
+  source: z.enum(factSources).default("owner"),
+  pinned: z.boolean().default(false),
+  sourceRunId: z.string().optional(),
+  sourceConversationId: z.string().optional(),
+  createdAt: z.int().nonnegative().default(0),
+  lastUsedAt: z.int().nonnegative().default(0),
+  useCount: z.int().nonnegative().default(0),
 }));
 export type SavedFact = z.infer<typeof savedFactsSchema>[number];
 

@@ -14,11 +14,22 @@ const PROFILE_BYTES = 32 * 1024;
 export const HISTORY_CHARS = 240_000;
 const SUMMARY_TOKENS = 8_192;
 export const MAX_FACTS = 1_000;
+/** Budget for facts kept in every run's "What you know about the owner" section. */
+export const KNOWN_FACTS_CHARS = 4_000;
 
 interface Compaction {
   throughRunId: string;
   summary: string;
+  /** True for idle/new-chat summaries: searchable via recall, never replacing live chat history in compaction. */
+  background?: true;
   native?: { providerId: string; block: CompactionBlock };
+}
+
+export interface RememberOptions {
+  source?: "owner" | "learned";
+  sourceRunId?: string;
+  sourceConversationId?: string;
+  now?: number;
 }
 
 export class MemoryStore {
@@ -30,20 +41,77 @@ export class MemoryStore {
     this.db = db;
   }
 
-  remember(fact: string, owner = DEFAULT_COUNTERPART_ID): void {
+  remember(fact: string, owner = DEFAULT_COUNTERPART_ID, options: RememberOptions = {}): boolean {
+    const source = options.source ?? "owner";
+    const key = searchText(fact);
+    const forgotten = forgetKey(fact);
+    if (source === "learned" && this.isForgotten(owner, fact)) return false;
     const count = Number(this.db.prepare("SELECT count(*) AS n FROM memory_facts WHERE owner = ?").get(owner)!.n);
+    const existing = this.db.prepare("SELECT 1 FROM memory_facts WHERE owner = ? AND search_text = ?").get(owner, key);
+    if (existing) return false;
     if (count >= MAX_FACTS) throw new Error(`Memory holds ${MAX_FACTS} facts already. Forget some before remembering more.`);
-    this.db.prepare("INSERT OR IGNORE INTO memory_facts (owner, search_text, fact) VALUES (?, ?, ?)").run(owner, searchText(fact), fact);
+    const now = options.now ?? Date.now();
+    this.db.exec("SAVEPOINT remember_fact");
+    try {
+      // If the owner explicitly asks to remember something again, lift its forgotten mark.
+      if (source === "owner") this.db.prepare("DELETE FROM forgotten_facts WHERE owner = ? AND search_text = ?").run(owner, forgotten);
+      this.db.prepare(`
+        INSERT OR IGNORE INTO memory_facts (owner, search_text, fact, source, source_run_id, source_conversation_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(owner, key, fact, source, options.sourceRunId ?? null, options.sourceConversationId ?? null, now);
+      this.db.exec("RELEASE remember_fact");
+    } catch (error) {
+      this.db.exec("ROLLBACK TO remember_fact; RELEASE remember_fact");
+      throw error;
+    }
     this.changed?.();
+    return true;
+  }
+
+  isForgotten(owner: string, fact: string): boolean {
+    return this.db.prepare("SELECT 1 FROM forgotten_facts WHERE owner = ? AND search_text = ?").get(owner, forgetKey(fact)) !== undefined;
+  }
+
+  /** Facts most worth keeping in every run's prompt for `scope`: pinned, often used, then recent, within a fixed size. */
+  knownFacts(scope: string, maxChars = KNOWN_FACTS_CHARS): { facts: string[]; omitted: number } {
+    const rows = this.db.prepare(`
+      SELECT fact FROM memory_facts
+      WHERE id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'fact')
+      ORDER BY pinned DESC, use_count DESC, last_used_at DESC, created_at DESC, rowid DESC
+    `).all(scope);
+    const facts: string[] = [];
+    let size = 0;
+    let omitted = 0;
+    for (const row of rows) {
+      const text = String(row.fact);
+      const line = `- ${text}`;
+      const cost = facts.length ? line.length + 1 : line.length;
+      if (size + cost > maxChars) {
+        omitted++;
+        continue;
+      }
+      facts.push(text);
+      size += cost;
+    }
+    return { facts, omitted };
   }
 
   facts(scope: string): SavedFact[] {
     return this.db.prepare(`
-      SELECT id, owner, fact, (SELECT json_group_array(recipient) FROM memory_shares WHERE fact_id = id) AS recipients
+      SELECT id, owner, fact, source, pinned, source_run_id, source_conversation_id, created_at, last_used_at, use_count,
+        (SELECT json_group_array(recipient) FROM memory_shares WHERE fact_id = id) AS recipients
       FROM memory_facts WHERE id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'fact')
-      ORDER BY rowid DESC
+      ORDER BY pinned DESC, rowid DESC
     `).all(scope).map((row) => ({
-      id: String(row.id), owner: String(row.owner), text: String(row.fact), recipients: JSON.parse(String(row.recipients)) as string[],
+      id: String(row.id), owner: String(row.owner), text: String(row.fact),
+      recipients: JSON.parse(String(row.recipients)) as string[],
+      source: row.source === "learned" ? "learned" : "owner",
+      pinned: Number(row.pinned) === 1,
+      ...(row.source_run_id ? { sourceRunId: String(row.source_run_id) } : {}),
+      ...(row.source_conversation_id ? { sourceConversationId: String(row.source_conversation_id) } : {}),
+      createdAt: Number(row.created_at ?? 0),
+      lastUsedAt: Number(row.last_used_at ?? 0),
+      useCount: Number(row.use_count ?? 0),
     }));
   }
 
@@ -52,19 +120,25 @@ export class MemoryStore {
     return !!row && this.change(owner, { action: "forget", factId: String(row.id) });
   }
 
-  change(owner: string, change: MemoryChange): boolean {
-    const row = this.db.prepare("SELECT search_text FROM memory_facts WHERE id = ? AND owner = ?").get(change.factId, owner);
+  change(owner: string, change: MemoryChange, now = Date.now()): boolean {
+    const row = this.db.prepare("SELECT search_text, fact FROM memory_facts WHERE id = ? AND owner = ?").get(change.factId, owner);
     if (!row) return false;
     if (change.action === "share") {
       if (change.recipient === owner) return false;
       this.db.prepare("INSERT OR IGNORE INTO memory_shares VALUES (?, ?)").run(change.factId, change.recipient);
       return true;
     }
+    if (change.action === "pin" || change.action === "unpin") {
+      this.db.prepare("UPDATE memory_facts SET pinned = ? WHERE id = ? AND owner = ?").run(change.action === "pin" ? 1 : 0, change.factId, owner);
+      return true;
+    }
     this.db.exec("SAVEPOINT change_memory");
     try {
       if (change.action === "forget") {
         this.db.prepare("DELETE FROM memory_facts WHERE id = ?").run(change.factId);
-      } else {
+        this.db.prepare("INSERT OR REPLACE INTO forgotten_facts (owner, search_text, forgotten_at) VALUES (?, ?, ?)")
+          .run(owner, forgetKey(String(row.fact)), now);
+      } else if (change.action === "revoke") {
         this.db.prepare("DELETE FROM memory_shares WHERE fact_id = ? AND recipient = ?").run(change.factId, change.recipient);
       }
       this.clearCachedFact(String(row.search_text));
@@ -103,12 +177,12 @@ export class MemoryStore {
    * embedding is given. Each list is ranked on its own, then merged by reciprocal rank (a hit near the top of either
    * list ranks high). Rows not yet embedded with this model are still found by keyword.
    */
-  recall(query: string, semantic?: QueryVector, scope = DEFAULT_COUNTERPART_ID): Memory[] {
-    const ranked = new Map<string, { memory: Memory; score: number }>();
+  recall(query: string, semantic?: QueryVector, scope = DEFAULT_COUNTERPART_ID, now = Date.now()): Memory[] {
+    const ranked = new Map<string, { kind: Memory["kind"]; ref: string; memory: Memory; score: number }>();
     // Only kind and text leave recall: no ref, and no similarity score from the meaning search.
     const add = (hits: Array<Memory & { ref: string }>) => hits.forEach(({ kind, ref, text }, rank) => {
       const key = `${kind}\0${ref}`;
-      const entry = ranked.get(key) ?? { memory: { kind, text }, score: 0 };
+      const entry = ranked.get(key) ?? { kind, ref, memory: { kind, text }, score: 0 };
       entry.score += 1 / (RRF_K + rank + 1);
       ranked.set(key, entry);
     });
@@ -136,7 +210,10 @@ export class MemoryStore {
       add(scored.filter(({ score }) => score >= MIN_SIMILARITY && score >= best - SIMILARITY_BAND)
         .sort((left, right) => right.score - left.score).slice(0, CANDIDATES));
     }
-    return [...ranked.values()].sort((left, right) => right.score - left.score).slice(0, 10).map(({ memory }) => memory);
+    const results = [...ranked.values()].sort((left, right) => right.score - left.score).slice(0, 10);
+    const used = this.db.prepare("UPDATE memory_facts SET use_count = use_count + 1, last_used_at = ? WHERE id = ?");
+    for (const entry of results) if (entry.kind === "fact") used.run(now, entry.ref);
+    return results.map(({ memory }) => memory);
   }
 
   /** Facts and summaries with no embedding from this model yet, oldest first. */
@@ -168,7 +245,8 @@ export class MemoryStore {
       SELECT history_compactions.body FROM history_compactions
       JOIN runs prior ON prior.id = through_run_id
       JOIN runs current ON current.id = ? AND current.conversation_id = prior.conversation_id
-      WHERE prior.rowid < current.rowid ORDER BY prior.rowid DESC LIMIT 1
+      WHERE prior.rowid < current.rowid AND COALESCE(json_extract(history_compactions.body, '$.background'), 0) = 0
+      ORDER BY prior.rowid DESC LIMIT 1
     `).get(runId);
     return row && JSON.parse(String(row.body)) as Compaction;
   }
@@ -269,6 +347,11 @@ export function meetingPrepText(store: MemoryStore, conversationId: string, now:
 
 function searchText(value: string): string {
   return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Key for remembering forgotten facts: ignores case, spacing and trailing sentence punctuation. */
+export function forgetKey(value: string): string {
+  return searchText(value).replace(/[.!?]+$/u, "").trim();
 }
 
 /** A saved fact, or the summary of an earlier stretch of a conversation. */
@@ -413,9 +496,9 @@ export function memoryTools(store: MemoryStore, embedder?: () => Embedder | unde
       name: "remember", actionClass: "write",
       description: "Save a lasting fact or preference the owner wants you to remember across conversations.",
       input: z.object({ fact: z.string().trim().min(1).max(1_000) }),
-      run: ({ fact }, { signal }) => {
+      run: ({ fact }, { signal, runId }) => {
         signal.throwIfAborted();
-        store.remember(fact, scope);
+        store.remember(fact, scope, { source: "owner", sourceRunId: runId });
         return "Remembered.";
       },
     }),

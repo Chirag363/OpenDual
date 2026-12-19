@@ -14,6 +14,10 @@ it("builds the sections in a fixed order, leaves out empty ones and cuts an over
   const run = withRun(withRun(sections, "First note."), "Scheduled draft.");
   expect(run.filter(({ id }) => id === "run")).toEqual([{ id: "run", label: "This run", text: "Scheduled draft." }]);
   expect(promptText(run).endsWith("\n\nScheduled draft.")).toBe(true);
+
+  const withKnown = promptSections({ identity: "Be brief.", known: { facts: ["Prefers concise checklists."], omitted: 2 } });
+  expect(withKnown.map(({ id }) => id)).toEqual(["identity", "about", "known"]);
+  expect(withKnown.at(-1)?.text).toBe("# What you know about the owner\n- Prefers concise checklists.\n(2 more saved facts; use recall to search them.)");
 });
 
 it("tells GPT and Codex models to keep going, and no others", () => {

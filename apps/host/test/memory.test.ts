@@ -326,3 +326,29 @@ it("reads a damaged meeting prep as none, and lets a moved meeting replace its o
   store.memory.remember("A fact");
   expect(store.memory.forget("A fact")).toBe(true);
 });
+
+it("ranks known facts by pinned, often used, then recent, within a fixed size and scoped per Dual", async () => {
+  const { store } = await storeWithConversation();
+  const other = randomUUID();
+  const owner = DEFAULT_COUNTERPART_ID;
+  store.createCounterpart({ ...store.getCounterpart(owner)!, id: other, name: "Other" });
+  store.memory.remember("First older fact", owner, { now: 100 });
+  store.memory.remember("Second often used fact", owner, { now: 200 });
+  store.memory.remember("Third newer fact", owner, { now: 300 });
+  store.memory.remember("Other dual secret", other, { now: 400 });
+
+  const firstId = store.memory.facts(owner).find((fact) => fact.text === "First older fact")!.id;
+  expect(store.memory.change(owner, { action: "pin", factId: firstId })).toBe(true);
+  store.memory.recall("often used", undefined, owner, 500);
+  expect(store.memory.knownFacts(owner).facts).toEqual([
+    "First older fact",
+    "Second often used fact",
+    "Third newer fact",
+  ]);
+  expect(store.memory.knownFacts(other).facts).toEqual(["Other dual secret"]);
+  const capped = store.memory.knownFacts(owner, 45);
+  expect(capped.facts).toEqual(["First older fact", "Second often used fact"]);
+  expect(capped.omitted).toBe(1);
+  expect(store.memory.change(owner, { action: "unpin", factId: firstId })).toBe(true);
+  expect(store.memory.knownFacts(owner).facts[0]).toBe("Second often used fact");
+});

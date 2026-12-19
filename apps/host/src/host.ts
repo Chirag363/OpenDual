@@ -257,6 +257,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     return promptSections({
       identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), model: running, owner: current.owner,
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
+      known: store.memory.knownFacts(id),
       facts: self.facts(counterpart, running),
     });
   };
