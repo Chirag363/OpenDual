@@ -28,6 +28,8 @@ export const runEventSchema = z.discriminatedUnion("type", [
     grant: z.string().optional() }),
   z.object({ ...eventFields, ...toolFields, type: z.literal("tool.result"), isError: z.boolean(), ms: z.number(), truncated: z.boolean() }),
   z.object({ ...eventFields, type: z.literal("guard.tripped"), guard: outcomeSchema, detail: z.string() }),
+  /** A final reply failed a check. `corrected`: it was held back and the model got one more turn; otherwise it was kept. */
+  z.object({ ...eventFields, type: z.literal("reply.checked"), check: z.enum(["claimed", "promised", "denied"]), corrected: z.boolean() }),
   z.object({ ...eventFields, type: z.literal("run.finished"), outcome: outcomeSchema, steps: z.int(), outputTokens: z.int(), error: z.string().optional() }),
 ]);
 
