@@ -79,7 +79,7 @@ def main():
                     raise OSError()
                 with socket.create_connection(('127.0.0.1', args.port), timeout=0.2):
                     break
-            except OSError:
+            except (OSError, subprocess.TimeoutExpired):
                 if time.monotonic() - start >= args.timeout:
                     raise RuntimeError('readiness timeout')
                 time.sleep(0.1)
