@@ -271,7 +271,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         : tool.actionClass;
       const actionClass = ACTION_CLASSES.has(classified) ? classified : tool.actionClass;
       const gated = await gate(policy, options.approver, {
-        tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: true } : {}),
+        tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: tool.alwaysAsk } : {}),
       }, signal);
       emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass, decision: gated.decision, result: gated.result,
         ...(gated.grant && { grant: gated.grant }) });

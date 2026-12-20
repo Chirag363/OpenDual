@@ -2,7 +2,7 @@
 // host. Events come in through POST /v1/presence/events; actions go out on the event stream, filtered by what
 // the presence declared it can receive.
 import { z } from "zod";
-import { approvalDecisionSchema, approvalSchema, idSchema, presenceKinds, runSchema, sendMessageSchema, type StreamEvent } from "./index.ts";
+import { approvalDecisionSchema, approvalSchema, counterpartChoiceSchema, idSchema, presenceKinds, runSchema, sendMessageSchema, type StreamEvent } from "./index.ts";
 
 export { presenceKinds };
 /**
@@ -31,7 +31,9 @@ export const presenceEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("owner.message"), conversationId: idSchema, text }),
   /** A final transcript of something the owner said. Interim segments stay in the presence. */
   z.strictObject({ type: z.literal("owner.speech"), conversationId: idSchema, text }),
-  z.strictObject({ type: z.literal("approval.answer"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision }),
+  z.strictObject({ type: z.literal("approval.answer"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision,
+    /** Approving a proposed counterpart: its name, role and each access the owner ticked. Without it, it gets no access. */
+    counterpart: counterpartChoiceSchema.optional() }),
   z.strictObject({ type: z.literal("run.stop"), runId: idSchema }),
   z.strictObject({ type: z.literal("meeting.started"), conversationId: idSchema, meetingId,
     title: z.string().trim().min(1).max(200).optional(), participants: z.array(z.string().trim().min(1).max(200)).max(200) }),

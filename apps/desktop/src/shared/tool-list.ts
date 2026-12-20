@@ -14,6 +14,8 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   record_commitment: { label: "Track a promise", detail: "Notes what you promised, to whom and by when", alwaysAsks: true },
   opendual_status: { label: "Check OpenDual", detail: "Looks at its model, connected apps, folder, schedules and phone access" },
   opendual_help: { label: "Read the guide", detail: "Looks up how to do something in OpenDual" },
+  list_counterparts: { label: "See your other Duals", detail: "Lists who handles what and what each may use" },
+  propose_counterpart: { label: "Propose a new Dual", detail: "Shows a card where you name it and choose what it may use", alwaysAsks: true },
   list_files: { label: "List files", detail: "Shows what is in your project folder" },
   read_file: { label: "Read a file", detail: "Opens text files in your project folder" },
   write_file: { label: "Save a file", detail: "Creates or replaces a file in your project folder" },
