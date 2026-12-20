@@ -124,7 +124,7 @@ function respond(response: ServerResponse, status: number, value: unknown): void
   response.end(JSON.stringify(value));
 }
 
-async function readJson<T>(request: IncomingMessage, schema: ZodType<T>): Promise<T> {
+async function readJson<T>(request: IncomingMessage, schema: ZodType<T>, maxBytes = 96 * 1024): Promise<T> {
   if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     throw new RequestError(415, "Expected a JSON request.");
   }
@@ -132,7 +132,7 @@ async function readJson<T>(request: IncomingMessage, schema: ZodType<T>): Promis
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     bytes += chunk.length;
-    if (bytes > 96 * 1024) throw new RequestError(413, "Request body is too large.");
+    if (bytes > maxBytes) throw new RequestError(413, "Request body is too large.");
     chunks.push(chunk);
   }
   let value: unknown;
