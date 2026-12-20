@@ -41,7 +41,8 @@ async function start() {
   Menu.setApplicationMenu(null);
   const window = new BrowserWindow({
     width: 1240, height: 820, minWidth: 760, minHeight: 590, show: false,
-    title: "OpenDual", backgroundColor: nativeTheme.shouldUseDarkColors ? "#161614" : "#f7f6f2",
+    title: "OpenDual", icon: join(__dirname, "icon.ico"),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#161614" : "#f7f6f2",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
