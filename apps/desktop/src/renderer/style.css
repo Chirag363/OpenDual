@@ -509,17 +509,55 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 /* Counterpart workspace: identity, live status, the work inside each reply, and the profile panel. */
 :root { --panel-width: 320px; }
 .workspace-with-panel { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--panel-width); }
-.avatar { --tint: color-mix(in srgb, var(--cp) 16%, transparent); --avatar-ink: #23231e; --avatar-paper: #fbfaf4; position: relative; display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 50%; background: radial-gradient(120% 120% at 26% 18%, color-mix(in srgb, #fff 58%, var(--cp)) 0%, var(--cp) 54%, color-mix(in srgb, var(--cp) 74%, #1d1d10) 100%); color: color-mix(in srgb, var(--cp) 78%, var(--text)); box-shadow: 0 1px 2px rgb(29 29 26 / .14); }
-.avatar::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(29 29 26 / .12); pointer-events: none; }
+.avatar { --tint: color-mix(in srgb, var(--cp) 16%, transparent); --avatar-ink: #1e1e1a; --avatar-paper: #faf8f1; --av-delay: 0; position: relative; display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--cp) 82%, var(--avatar-paper)); color: color-mix(in srgb, var(--cp) 78%, var(--text)); box-shadow: 0 1px 2px rgb(30 30 26 / .1); transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
+.avatar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(30 30 26 / .12); pointer-events: none; }
+.avatar-shape-circle { border-radius: 50%; }
+.avatar-shape-squircle { border-radius: 28%; }
+.avatar-shape-arch { border-radius: 50% 50% 20% 20% / 48% 48% 20% 20%; }
+.avatar-shape-pebble { border-radius: 58% 42% 48% 52% / 44% 58% 42% 56%; }
+.avatar-shape-diamond { border-radius: 14% 42% 14% 42%; }
 .avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .avatar-art { display: block; width: 100%; height: 100%; }
 .avatar-art .ink { fill: var(--avatar-ink); }
 .avatar-art .paper { fill: var(--avatar-paper); }
-.avatar-art .soft { fill: color-mix(in srgb, var(--cp) 38%, var(--avatar-ink)); }
-.avatar-art .glow { fill: color-mix(in srgb, #fff 48%, var(--cp)); }
+.avatar-art .soft { fill: color-mix(in srgb, var(--cp) 34%, var(--avatar-ink)); }
+.avatar-art .tint { fill: color-mix(in srgb, var(--cp) 56%, var(--avatar-paper)); }
 .avatar-art .stroke-ink { fill: none; stroke: var(--avatar-ink); stroke-linecap: round; stroke-linejoin: round; }
 .avatar-art .stroke-paper { fill: none; stroke: var(--avatar-paper); stroke-linecap: round; stroke-linejoin: round; }
-.avatar-art .stroke-soft { fill: none; stroke: color-mix(in srgb, var(--cp) 42%, var(--avatar-ink)); stroke-linecap: round; stroke-linejoin: round; }
+.avatar-art .stroke-soft { fill: none; stroke: color-mix(in srgb, var(--cp) 36%, var(--avatar-ink)); stroke-linecap: round; stroke-linejoin: round; }
+.avatar-art .stroke-tint { fill: none; stroke: color-mix(in srgb, var(--cp) 56%, var(--avatar-paper)); stroke-linecap: round; stroke-linejoin: round; }
+
+/* Living character motion: GPU-composited transforms only, staggered by --av-delay. */
+.avatar-art .av-part, .avatar-art .av-eyes { transform-box: fill-box; transform-origin: center; }
+.avatar-anim-sway .av-part { transform-origin: 50% 90%; animation: av-sway 4.8s ease-in-out calc(var(--av-delay) * -0.6s) infinite; }
+.avatar-anim-orbit .av-part { transform-origin: 32px 32px; transform-box: view-box; animation: av-orbit 9s ease-in-out calc(var(--av-delay) * -0.9s) infinite; }
+.avatar-anim-float .av-part { animation: av-float 4.2s ease-in-out calc(var(--av-delay) * -0.5s) infinite; }
+.avatar-anim-wave .av-part { animation: av-wave 4.6s ease-in-out calc(var(--av-delay) * -0.5s) infinite; }
+.avatar-anim-flicker .av-part { transform-origin: 50% 82%; animation: av-flicker 2.8s ease-in-out calc(var(--av-delay) * -0.35s) infinite; }
+.avatar-anim-tilt .av-part { transform-origin: 50% 70%; animation: av-tilt 5.6s ease-in-out calc(var(--av-delay) * -0.7s) infinite; }
+.avatar-art .av-eyes { animation: av-blink 5.8s ease-in-out calc(var(--av-delay) * -0.7s) infinite; }
+
+/* Livelier cadence when a Dual is working or hovered. */
+.avatar-state-working .av-part,
+.avatar-option:hover .av-part,
+.counterpart-link:hover .av-part,
+.wizard-avatar-button:hover .av-part { animation-duration: 2s; }
+.avatar-state-working.avatar-anim-orbit .av-part { animation-duration: 3.6s; }
+.avatar-state-working { box-shadow: 0 0 0 2px var(--bg-rail), 0 0 0 3.5px var(--live); }
+.avatar-preview .avatar-state-working { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--line-strong); }
+
+@keyframes av-sway { 0%, 100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.4deg); } }
+@keyframes av-orbit { 0%, 100% { transform: rotate(-5deg) translateY(0); } 50% { transform: rotate(5deg) translateY(-1px); } }
+@keyframes av-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.4px); } }
+@keyframes av-wave { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+@keyframes av-flicker { 0%, 100% { transform: scale(1) translateY(0); } 50% { transform: scale(1.06, 0.96) translateY(-1px); } }
+@keyframes av-tilt { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.8deg); } }
+@keyframes av-blink { 0%, 91%, 100% { transform: scaleY(1); } 94%, 96% { transform: scaleY(0.12); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-art .av-part, .avatar-art .av-eyes { animation: none !important; }
+  .avatar { transition: none; }
+}
 .avatar-wrap { position: relative; display: inline-flex; }
 .presence { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg-rail); background: var(--text-3); }
 .presence-waiting { background: var(--warn-dot); }
@@ -663,12 +701,13 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .wizard-avatar-button:hover .wizard-avatar-change { color: var(--text); }
 
 /* Avatar picker: a preview and upload row above the built-in pack. */
-.avatar-dialog { width: min(600px, calc(100% - 48px)); height: auto; max-height: min(640px, calc(100% - 48px)); }
-.avatar-picker-body { display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 20px; }
-.avatar-preview { display: flex; align-items: center; gap: 18px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(135deg, color-mix(in srgb, var(--cp) 12%, var(--surface)) 0%, var(--surface) 68%); }
-.avatar-preview > .avatar { box-shadow: 0 0 0 1px rgb(29 29 26 / .1), 0 6px 18px color-mix(in srgb, var(--cp) 30%, transparent); }
+.avatar-dialog { width: min(620px, calc(100% - 48px)); height: auto; max-height: min(680px, calc(100% - 48px)); }
+.avatar-picker-body { display: flex; flex-direction: column; gap: 20px; padding: 20px 24px; }
+.avatar-preview { display: flex; align-items: center; gap: 20px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.avatar-preview-stage { display: flex; align-items: flex-end; gap: 10px; flex: none; }
+.avatar-size-strip { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-bottom: 2px; }
 .avatar-preview-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.avatar-preview-text h3 { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar-preview-text h3 { margin: 0; font-size: 16px; line-height: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar-preview-text p { margin: 0 0 8px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 .avatar-upload-zone { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin: -6px; padding: 6px; border: 1px dashed transparent; border-radius: 12px; transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out); }
 .avatar-upload-zone:hover, .avatar-upload-dragging { border-color: var(--line-strong); background: color-mix(in srgb, var(--cp) 8%, transparent); }
@@ -677,22 +716,22 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .avatar-upload-zone small { color: var(--text-3); font-size: 11px; line-height: 1.35; }
 .avatar-picker-body input.avatar-file-input[type="file"] { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; border: 0; opacity: 0; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
 .avatar-problem { margin: 0; padding: 8px 12px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-surface); color: var(--warn); font-size: 12px; line-height: 1.4; }
-.avatar-fieldset legend { margin-bottom: 10px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3); }
-.avatar-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.avatar-option { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px 7px; border: 1px solid transparent; border-radius: 12px; background: transparent; cursor: pointer; color: var(--text-2); transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out); }
+.avatar-fieldset legend { margin-bottom: 12px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3); }
+.avatar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.avatar-option { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 4px 8px; border: 1px solid transparent; border-radius: 12px; background: transparent; cursor: pointer; color: var(--text-2); transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out); }
 .avatar-option:hover { border-color: var(--line); background: var(--surface); color: var(--text); }
 .avatar-option:active { transform: scale(.98); }
 .avatar-option:has(input:checked) { border-color: var(--line-strong); background: var(--surface); color: var(--text); box-shadow: var(--shadow-small); }
 .avatar-option:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: 1px; }
 .avatar-option input { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; opacity: 0; pointer-events: none; }
-.avatar-option-art { position: relative; display: inline-flex; }
+.avatar-option-art { position: relative; display: grid; place-items: center; width: 56px; height: 56px; }
 .avatar-option-art .avatar { transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
-.avatar-option:hover .avatar { transform: scale(1.05); }
-.avatar-option:has(input:checked) .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--live), 0 3px 8px rgb(20 20 18 / .14); }
+.avatar-option:hover .avatar { transform: translateY(-1px); }
+.avatar-option:has(input:checked) .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--live); }
 .avatar-option-check { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-ink); color: var(--bg); box-shadow: 0 0 0 2px var(--surface); }
 .avatar-option-check svg { width: 11px; height: 11px; stroke-width: 2.6; }
 .avatar-option-label { font-size: 11px; line-height: 14px; font-weight: 500; white-space: nowrap; }
-@media (max-width: 560px) { .avatar-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .avatar-preview { align-items: flex-start; } }
+@media (max-width: 560px) { .avatar-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .avatar-preview { align-items: flex-start; flex-wrap: wrap; } }
 .wizard-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .wizard-preview h3 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
 .wizard-sample { font-size: 13px; line-height: 1.55; color: var(--text-2); white-space: pre-line; padding-top: 12px; border-top: 1px solid var(--line); }

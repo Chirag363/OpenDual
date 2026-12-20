@@ -53,7 +53,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
           return (
             <div className="counterpart-row" key={profile.id}>
               <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
-                <span className="avatar-wrap"><Avatar profile={profile} size={34} /><span className={`presence presence-${status.tone}`} aria-hidden="true" /></span>
+                <span className="avatar-wrap"><Avatar profile={profile} size={34} state={status.tone} /><span className={`presence presence-${status.tone}`} aria-hidden="true" /></span>
                 <span className="counterpart-text">
                   <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
                     {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>

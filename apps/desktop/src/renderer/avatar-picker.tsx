@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent 
 import { Check, ImagePlus, X } from "lucide-react";
 import { palette, type Color } from "@opendual/conversation";
 import { type CounterpartAvatar, type CounterpartAvatarPreset } from "@opendual/protocol";
-import { avatarPresetLabel, avatarPresets } from "./avatar-art.tsx";
+import { avatarPresetLabel, avatarPresetMeta, avatarPresets } from "./avatar-art.tsx";
 import { readAvatarFile } from "./avatar-upload.ts";
 import { Avatar } from "./identity.tsx";
 
@@ -54,7 +54,10 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
     void upload(event.dataTransfer.files[0]);
   }
 
-  const label = choice.kind === "upload" ? "Uploaded image" : `Built-in · ${avatarPresetLabel(choice.id)}`;
+  const shapeNames = { circle: "Round", squircle: "Tile", arch: "Arch", pebble: "Stone", diamond: "Cut" } as const;
+  const label = choice.kind === "upload"
+    ? "Uploaded image"
+    : `Built-in · ${avatarPresetLabel(choice.id)} · ${shapeNames[avatarPresetMeta(choice.id).shape]}`;
 
   return <dialog ref={dialog} className="settings avatar-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="settings-heading">
@@ -63,7 +66,13 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
     </header>
     <div className="settings-body avatar-picker-body">
       <section className="avatar-preview" style={style} aria-label="Avatar preview">
-        <Avatar profile={profile} avatar={choice} size={92} />
+        <div className="avatar-preview-stage">
+          <Avatar profile={profile} avatar={choice} size={88} state="working" />
+          <div className="avatar-size-strip" aria-hidden="true">
+            <Avatar profile={profile} avatar={choice} size={40} />
+            <Avatar profile={profile} avatar={choice} size={24} />
+          </div>
+        </div>
         <div className="avatar-preview-text">
           <h3>{displayName}</h3>
           <p>{label}</p>
@@ -87,7 +96,7 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
           {avatarPresets.map(({ id, label: optionLabel }) => <label key={id} className="avatar-option" title={optionLabel}>
             <input type="radio" name={name} value={id} checked={choice.kind === "preset" && choice.id === id} onChange={() => pickPreset(id)} />
             <span className="avatar-option-art">
-              <Avatar profile={profile} avatar={{ kind: "preset", id }} size={56} />
+              <Avatar profile={profile} avatar={{ kind: "preset", id }} size={avatarPresetMeta(id).scale === "bold" ? 56 : avatarPresetMeta(id).scale === "compact" ? 48 : 52} />
               {choice.kind === "preset" && choice.id === id && <span className="avatar-option-check" aria-hidden="true"><Check /></span>}
             </span>
             <span className="avatar-option-label">{optionLabel}</span>

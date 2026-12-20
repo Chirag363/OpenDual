@@ -52,6 +52,7 @@ const level = z.int().min(0).max(100);
 /** Built-in illustrated avatars. Their drawings live with the presences that render them. */
 export const counterpartAvatarPresets = [
   "sprout", "orbit", "bloom", "wave", "spark", "moss", "ember", "prism", "ripple", "pebble", "comet", "clover",
+  "owl", "cat", "crane", "lantern", "crescent", "moth", "totem", "kite",
 ] as const;
 export type CounterpartAvatarPreset = (typeof counterpartAvatarPresets)[number];
 /** A small centre-cropped JPEG, PNG or WebP kept with the profile. It stays well under a single host request. */

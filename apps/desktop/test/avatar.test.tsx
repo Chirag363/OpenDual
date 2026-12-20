@@ -6,7 +6,7 @@ import {
 import { avatarOf, avatarPresetForTemplate, defaultAvatarPreset } from "@opendual/conversation";
 import { Avatar } from "../src/renderer/identity.tsx";
 import { AvatarPicker } from "../src/renderer/avatar-picker.tsx";
-import { avatarPresets } from "../src/renderer/avatar-art.tsx";
+import { avatarPresetMeta, avatarPresets } from "../src/renderer/avatar-art.tsx";
 import { AVATAR_PIXELS, MAX_AVATAR_FILE_BYTES, readAvatarFile, type AvatarRenderer } from "../src/renderer/avatar-upload.ts";
 
 const encode = (type: string, bytes: number[]) => `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -49,10 +49,16 @@ it("gives every profile one consistent avatar, preferring its saved choice and r
 it("draws built-in faces and uploaded pictures in the same round frame", () => {
   const preset = renderToStaticMarkup(<Avatar profile={{ name: "Atlas", color: "sky", templateId: "researcher" }} size={40} />);
   expect(preset).toContain("avatar avatar-preset");
+  expect(preset).toContain("avatar-shape-circle");
+  expect(preset).toContain("avatar-anim-orbit");
+  expect(preset).toContain("--av-delay:");
   expect(preset).toContain("<svg class=\"avatar-art\"");
   expect(preset).toContain("width:40px;height:40px");
   expect(preset).toContain("--cp:");
   expect(preset).not.toContain(">A<");
+
+  const working = renderToStaticMarkup(<Avatar profile={{ name: "Atlas", color: "sky", templateId: "researcher" }} size={34} state="working" />);
+  expect(working).toContain("avatar-state-working");
 
   const upload = renderToStaticMarkup(<Avatar profile={{ name: "Atlas", color: "coral" }} avatar={{ kind: "upload", data: png }} size={52} />);
   expect(upload).toContain("avatar avatar-upload");
@@ -121,7 +127,13 @@ it("opens the avatar picker on the current choice with the whole pack, upload an
   expect(html).toContain("<dialog");
   expect(html).toContain("Choose avatar");
   expect(html).toContain("Atlas");
-  expect(html).toContain("Built-in · Orbit");
+  expect(html).toContain("Built-in · Orbit · Round");
+  expect(html).toContain("avatar-size-strip");
+  expect(new Set(avatarPresets.map(({ shape }) => shape)).size).toBe(5);
+  expect(new Set(avatarPresets.map(({ scale }) => scale)).size).toBe(3);
+  expect(new Set(avatarPresets.map(({ anim }) => anim)).size).toBe(6);
+  expect(avatarPresets.length).toBeGreaterThanOrEqual(20);
+  expect(avatarPresetMeta("owl").shape).toBe("arch");
   expect(html).toContain("Upload image");
   expect(html).toContain("JPG, PNG or WebP, up to 12 MB. Cropped to a centred square.");
   expect(html).toContain("accept=\"image/jpeg,image/png,image/webp\"");
