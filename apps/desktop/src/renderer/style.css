@@ -31,6 +31,7 @@
   --accent-ink: #6a589f;
   --live: #7664ad;
   --success: #2a6b48;
+  --cp-mix: 24%;
   --warn: #8a5a12;
   --warn-dot: #8a5a12;
   --warn-surface: color-mix(in srgb, var(--warn) 8%, var(--bg));
@@ -71,6 +72,7 @@
     --accent-ink: #a79bcf;
     --live: #a79bcf;
     --success: #7fbf9a;
+    --cp-mix: 78%;
     --warn: #e0b15c;
     --warn-dot: #e0b15c;
     --warn-surface: color-mix(in srgb, var(--warn) 8%, transparent);
@@ -103,6 +105,7 @@
   --accent-ink: #a79bcf;
   --live: #a79bcf;
   --success: #7fbf9a;
+  --cp-mix: 78%;
   --warn: #e0b15c;
   --warn-dot: #e0b15c;
   --warn-surface: color-mix(in srgb, var(--warn) 8%, transparent);
@@ -516,7 +519,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 /* Counterpart workspace: identity, live status, the work inside each reply, and the profile panel. */
 :root { --panel-width: 320px; }
 .workspace-with-panel { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--panel-width); }
-.avatar { --tint: color-mix(in srgb, var(--cp) 16%, transparent); --avatar-ink: #1e1e1a; --avatar-paper: #faf8f1; --av-delay: 0; position: relative; display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--cp) 82%, var(--avatar-paper)); color: color-mix(in srgb, var(--cp) 78%, var(--text)); box-shadow: 0 1px 2px rgb(30 30 26 / .1); transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
+.avatar { --tint: color-mix(in srgb, var(--cp) 16%, transparent); --avatar-ink: #1e1e1a; --avatar-paper: #faf8f1; --av-delay: 0; position: relative; display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--cp) 82%, var(--avatar-paper)); color: color-mix(in srgb, var(--cp) var(--cp-mix), var(--text)); box-shadow: 0 1px 2px rgb(30 30 26 / .1); transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
 .avatar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(30 30 26 / .12); pointer-events: none; }
 .avatar-shape-circle { border-radius: 50%; }
 .avatar-shape-squircle { border-radius: 28%; }
@@ -593,7 +596,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .chat-who > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chat-who h1 { font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chat-who p { margin: 0; color: var(--text-3); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.role-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; background: color-mix(in srgb, var(--cp) 14%, transparent); color: color-mix(in srgb, var(--cp) 78%, var(--text)); }
+.role-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; background: color-mix(in srgb, var(--cp) 14%, transparent); color: color-mix(in srgb, var(--cp) var(--cp-mix), var(--text)); }
 .chat-chips { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--text-2); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chip svg { width: 13px; height: 13px; flex: none; }
