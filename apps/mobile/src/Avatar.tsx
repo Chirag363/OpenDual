@@ -7,7 +7,7 @@ import { colors } from "./theme";
 export function Avatar({ profile, size }: { profile: PhoneCounterpart; size: number }) {
   return (
     <View importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: colorOf(profile) }}>
-      <Text allowFontScaling={false} style={{ color: colors.greenInk, fontSize: Math.round(size * 0.42), fontWeight: "700" }}>{profile.name.slice(0, 1).toUpperCase()}</Text>
+      <Text allowFontScaling={false} style={{ color: colors.ink, fontSize: Math.round(size * 0.42), fontWeight: "700" }}>{profile.name.slice(0, 1).toUpperCase()}</Text>
     </View>
   );
 }

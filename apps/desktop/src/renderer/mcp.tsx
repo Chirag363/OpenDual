@@ -123,7 +123,7 @@ export function McpSection({ api }: { api: DesktopApi }) {
           <div className="mcp-actions">
             {tokenFor?.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(tokenFor.tokenUrl!)}>Create a {tokenFor.title} token</button>}
             {tokenFor && <button type="button" className="quiet-button" onClick={() => { setTokenFor(undefined); setForm({ name: "", url: "", token: "", command: "" }); }}>Cancel</button>}
-            <button type="submit" className="button button-green">{busy && !presets.some((preset) => preset.name === busy && preset.token === "none") ? "Checking" : "Add server"}</button>
+            <button type="submit" className="button button-primary">{busy && !presets.some((preset) => preset.name === busy && preset.token === "none") ? "Checking" : "Add server"}</button>
           </div>
         </form>
         {kind === "command" && <p className="settings-note">Put a part that contains spaces in double quotes.</p>}

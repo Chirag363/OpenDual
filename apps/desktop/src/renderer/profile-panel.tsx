@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
@@ -90,6 +91,8 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
       setGranting(false);
     }
   }
+  const [moreVoice, setMoreVoice] = useState(false);
+  const [moreHandles, setMoreHandles] = useState(false);
   const nameOf = (owner: string) => profiles.find((item) => item.id === owner)?.name ?? "another counterpart";
   return (
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
@@ -108,7 +111,14 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           <div><h2>{profile.name}</h2><span className="panel-role">{profile.role}</span>{profile.status === "archived" && <span className="panel-role status-waiting">Archived</span>}</div>
           <button type="button" className="icon-button panel-edit" aria-label={`Edit ${profile.name}`} title="Edit name and personality" onClick={edit}><Pencil aria-hidden="true" /></button>
         </div>
-        <p className="panel-voice">{profile.style}</p>
+        {profile.style && <div>
+          <p className={`panel-voice${moreVoice ? " panel-voice-open" : ""}`}>{profile.style}</p>
+          {(profile.style.length > 120 || profile.style.includes("\n")) && (
+            <button type="button" className="quiet-button panel-more" onClick={() => setMoreVoice((value) => !value)}>
+              {moreVoice ? "Show less" : "Show more"}
+            </button>
+          )}
+        </div>}
 
         <section>
           <h3>Personality</h3>
@@ -122,12 +132,17 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
         {profile.responsibilities.length > 0 && <section>
           <h3>Handles</h3>
-          <ul className="panel-list">{profile.responsibilities.map((item) => <li key={item}>{item}</li>)}</ul>
+          <ul className="panel-list">{(moreHandles ? profile.responsibilities : profile.responsibilities.slice(0, 3)).map((item) => <li key={item}>{item}</li>)}</ul>
+          {profile.responsibilities.length > 3 && (
+            <button type="button" className="quiet-button panel-more" onClick={() => setMoreHandles((value) => !value)}>
+              {moreHandles ? "Show less" : `Show more (${profile.responsibilities.length - 3})`}
+            </button>
+          )}
         </section>}
 
         <section>
           <h3>Last {typeof usage === "object" ? usage.days : 30} days</h3>
-          <p className="panel-note">{!usage ? "Loading…" : usage === "failed" ? "Could not load usage." : usageText(usage)}</p>
+          {!usage ? <SkeletonRows rows={1} compact label="Loading usage" /> : <p className="panel-note">{usage === "failed" ? "Could not load usage." : usageText(usage)}</p>}
           <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
         </section>
 
@@ -144,7 +159,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
         {scoped && <section className="panel-manage">
           {profile.status === "archived"
-            ? <button type="button" className="button button-green" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
+            ? <button type="button" className="button button-primary" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
             : <button type="button" className="button button-line" onClick={archive}><Archive aria-hidden="true" />Archive {profile.name}</button>}
         </section>}
       </div>}
@@ -172,8 +187,8 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
       {tab === "memory" && <div className="panel-body">
         <p className="panel-note">{scoped ? "Private unless shared in Settings." : "Saved by the default Dual."}</p>
-        {!facts && <p className="panel-note" role="status">Loading…</p>}
-        {facts?.length === 0 && <p className="panel-note">Nothing remembered yet.</p>}
+        {!facts && <SkeletonRows rows={3} label="Loading memory" />}
+        {facts?.length === 0 && <p className="panel-note">No memories yet. Tell {profile?.name ?? "your Dual"} what to remember in chat to add one.</p>}
         {!!facts?.length && <div className="facts">{facts.map((fact) => <div className="fact" key={fact.id}>
           <span>{fact.text} {fact.source === "learned" && <span className="action-tag">Learned</span>}</span>
           <span className="panel-note">{fact.owner !== id ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</span>

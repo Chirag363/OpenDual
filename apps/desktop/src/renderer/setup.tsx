@@ -4,6 +4,7 @@ import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { OpenDualMark } from "./brand-mark.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
 import { TwoCircles } from "./two-circles.tsx";
@@ -87,7 +88,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
     <div className="setup">
       <main className="setup-main" ref={main}>
         <header className="setup-top">
-          <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
+          <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
           <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
         </header>
         {step === "profile" && <Profile settings={settings} busy={busy} typed={setOwner} save={(owner) => void save({ owner }).then((saved) => { if (saved) go("model"); })} />}
@@ -105,7 +106,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
           </ul>
           <div className="setup-actions">
             <button type="button" className="quiet-button" onClick={() => go("model")}>Back</button>
-            <button type="button" className="button button-green" onClick={() => go("first")}>{folder?.own === false ? "Continue" : "Continue without one"}</button>
+            <button type="button" className="button button-primary" onClick={() => go("first")}>{folder?.own === false ? "Continue" : "Continue without one"}</button>
           </div>
         </section>}
         {step === "first" && <section aria-labelledby="setup-title">
@@ -151,7 +152,7 @@ function Profile({ settings, busy, typed, save }: { settings: Settings; busy: bo
         </select></label>
       </div>
     </fieldset>
-    <div className="setup-actions"><span /><button type="submit" className="button button-green" disabled={busy || !name.trim()}>Continue</button></div>
+    <div className="setup-actions"><span /><button type="submit" className="button button-primary" disabled={busy || !name.trim()}>Continue</button></div>
   </form>;
 }
 
@@ -280,7 +281,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
       <button type="button" className="quiet-button" disabled={busy} onClick={back}>Back</button>
       {/* Offline, or no key yet: setup must not trap anyone, and Settings is the way back. */}
       <button type="button" className="quiet-button setup-later" disabled={busy} onClick={later}>Do this later</button>
-      <button type="submit" className="button button-green" disabled={!ready || busy}>{kind === "subscription" || (choice.model.trim() && !key.trim()) ? "Continue" : "Connect"}</button>
+      <button type="submit" className="button button-primary" disabled={!ready || busy}>{kind === "subscription" || (choice.model.trim() && !key.trim()) ? "Continue" : "Connect"}</button>
     </div>
   </form>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import { FolderCheck } from "lucide-react";
 import { grantFolderSchema, type StandingGrant } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
@@ -71,7 +72,7 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
     <h3 id="always-allowed">Always allowed</h3>
     <p className="panel-note">Folders {name} can save files in without asking, when you or your routine asked for the work. Promises, sending, and work an app event started still ask every time. Any kind of file counts, scripts included, so choose a folder that only holds results.</p>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
-    {!grants && !problem && <p className="panel-note" role="status">Loading…</p>}
+    {!grants && !problem && <SkeletonRows rows={2} compact label="Loading folders" />}
     {grants?.length === 0 && <p className="panel-note">No folders yet.</p>}
     {grants?.map((grant) => <Ability key={grant.id} icon={FolderCheck} name={`Save files in ${grant.folder}`} detail={grantDetail(grant)}>
       <button type="button" className="button button-line" disabled={busy} aria-label={`Stop always allowing ${grant.folder}`}
@@ -85,7 +86,7 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
           <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="">Until I remove it</option>
         </select></label>
         <label>Most saves a day<input type="number" required min={1} max={100} value={perDay} onChange={(event) => setPerDay(event.target.value)} /></label>
-        <button className="button button-green" disabled={busy || !folder.trim()}>Allow</button>
+        <button className="button button-primary" disabled={busy || !folder.trim()}>Allow</button>
       </form>
     </details> : <p className="panel-note">Give {name} read + write access to the project folder to allow one.</p>}
   </section>;

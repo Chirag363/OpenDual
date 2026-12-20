@@ -72,10 +72,10 @@ export function ProposalBody({ api, proposal, pending, choice, folder, others, s
         change={(next) => setGrants((current) => ({ ...current, ...next }))} suggested={proposal.access.apps} others={others} />
       <div className="approval-actions">
         <button type="button" className="button button-line" disabled={saving || expired} onClick={() => answer("reject")}>Not now</button>
-        <button type="button" className="button button-green" disabled={saving || expired || !name.trim() || !role.trim()}
+        <button type="button" className="button button-primary" disabled={saving || expired || !name.trim() || !role.trim()}
           onClick={() => answer("approve", choiceOf(name, role, grants, folder))}>{saving ? "Creating" : none ? "Create without access" : "Create"}</button>
       </div>
     </>}
-    {!pending && choice && open && <div className="approval-actions"><button type="button" className="button button-green" onClick={open}>Open {choice.name}</button></div>}
+    {!pending && choice && open && <div className="approval-actions"><button type="button" className="button button-primary" onClick={open}>Open {choice.name}</button></div>}
   </div>;
 }

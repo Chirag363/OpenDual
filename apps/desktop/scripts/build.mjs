@@ -1,3 +1,4 @@
+import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { build as bundle } from "esbuild";
 import { build as render } from "vite";
@@ -24,3 +25,6 @@ await Promise.all([
     build: { outDir: resolve(output, "renderer"), emptyOutDir: true, assetsInlineLimit: 0 },
   }),
 ]);
+
+mkdirSync(resolve(output, "shell"), { recursive: true });
+copyFileSync(resolve("build/icon.ico"), resolve(output, "shell/icon.ico"));

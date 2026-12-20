@@ -77,7 +77,7 @@ export function ApprovalCard({ approval, decide, allow, who, creating }: {
         <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => void answer("reject")}>Decline</button>
         {folder && <button type="button" className="button button-line" disabled={saving || !seconds} title={`For 30 days, up to 10 saves a day in ${folder}`}
           onClick={() => void always()}>Approve and always allow in {folder}</button>}
-        <button type="button" className="button button-green" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
+        <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
       </div>}</>}
       {note && <p className="settings-note" role="status">{note}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}

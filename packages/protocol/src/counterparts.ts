@@ -48,6 +48,55 @@ export type CounterpartTemplate = z.infer<typeof counterpartTemplateSchema>;
 
 export const counterpartColors = ["sky", "coral", "lilac", "lime", "amber"] as const;
 const level = z.int().min(0).max(100);
+
+/** Built-in illustrated avatars. Their drawings live with the presences that render them. */
+export const counterpartAvatarPresets = [
+  "sprout", "orbit", "bloom", "wave", "spark", "moss", "ember", "prism", "ripple", "pebble", "comet", "clover",
+  "owl", "cat", "crane", "lantern", "crescent", "moth", "totem", "kite",
+] as const;
+export type CounterpartAvatarPreset = (typeof counterpartAvatarPresets)[number];
+/** A small centre-cropped JPEG, PNG or WebP kept with the profile. It stays well under a single host request. */
+export const MAX_AVATAR_DATA_URL = 128 * 1024;
+const avatarImagePattern = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
+const avatarBase64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const avatarBase64Value = (code: number) => code >= 65 && code <= 90 ? code - 65 : code >= 97 && code <= 122 ? code - 71
+  : code >= 48 && code <= 57 ? code + 4 : code === 43 ? 62 : code === 47 ? 63 : 0;
+const startsWith = (bytes: readonly number[], offset: number, expected: readonly number[]) => expected.every((value, index) => bytes[offset + index] === value);
+
+/** Decodes only the first bytes needed for the file signature, so loading a profile stays cheap. */
+function avatarPrefix(base64: string, count: number): number[] {
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const total = (base64.length / 4) * 3 - padding;
+  const wanted = Math.min(total, count);
+  const bytes: number[] = [];
+  for (let index = 0; index < base64.length && bytes.length < wanted; index += 4) {
+    const a = avatarBase64Value(base64.charCodeAt(index));
+    const b = avatarBase64Value(base64.charCodeAt(index + 1));
+    const c = avatarBase64Value(base64.charCodeAt(index + 2));
+    const d = avatarBase64Value(base64.charCodeAt(index + 3));
+    bytes.push((a << 2) | (b >> 4));
+    if (bytes.length < wanted) bytes.push(((b & 15) << 4) | (c >> 2));
+    if (bytes.length < wanted) bytes.push(((c & 3) << 6) | d);
+  }
+  return bytes;
+}
+
+/** Refuse anything that is not a real raster image: an SVG or a mislabelled file would be active content or just broken. */
+export function isAvatarImageDataUrl(value: string): boolean {
+  const match = avatarImagePattern.exec(value);
+  if (!match || match[2]!.length > MAX_AVATAR_DATA_URL || !avatarBase64Pattern.test(match[2]!)) return false;
+  const bytes = avatarPrefix(match[2]!, 12);
+  if (bytes.length === 0) return false;
+  if (match[1] === "image/jpeg") return startsWith(bytes, 0, [0xff, 0xd8, 0xff]);
+  if (match[1] === "image/png") return startsWith(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return startsWith(bytes, 0, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, 8, [0x57, 0x45, 0x42, 0x50]);
+}
+
+export const counterpartAvatarSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("preset"), id: z.enum(counterpartAvatarPresets) }),
+  z.strictObject({ kind: z.literal("upload"), data: z.string().max(MAX_AVATAR_DATA_URL).refine(isAvatarImageDataUrl, "Use a JPEG, PNG or WebP image.") }),
+]);
+export type CounterpartAvatar = z.infer<typeof counterpartAvatarSchema>;
 // Personality as three dials: gentle (0) to direct (100), brief to thorough, asks first to proposes and acts.
 export const traitsSchema = z.strictObject({ tone: level, detail: level, initiative: level });
 export type Traits = z.infer<typeof traitsSchema>;
@@ -101,6 +150,7 @@ export const counterpartProfileSchema = z.strictObject({
   /** Most tokens it may use in any 24 hours, read and written together. */
   dailyTokens: z.int().min(1_000).max(1_000_000_000).nullable().optional(),
   color: z.enum(counterpartColors).optional(),
+  avatar: counterpartAvatarSchema.optional(),
   traits: traitsSchema.optional(),
 });
 export type CounterpartProfile = z.infer<typeof counterpartProfileSchema>;
@@ -109,7 +159,7 @@ export const counterpartTemplatesSchema = z.array(counterpartTemplateSchema);
 export const counterpartProfilesSchema = z.array(counterpartProfileSchema);
 
 const editable = counterpartProfileSchema.pick({
-  name: true, role: true, style: true, responsibilities: true, model: true, color: true, traits: true,
+  name: true, role: true, style: true, responsibilities: true, model: true, color: true, avatar: true, traits: true,
 }).partial();
 
 const grants = {

@@ -75,7 +75,7 @@ export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: 
         <button type="button" className="quiet-button" disabled={busy} onClick={disconnect}>Disconnect</button>
       </> : <>
         <p>Use the ChatGPT plan you already pay for. You sign in on OpenAI's own page, so OpenDual never sees your password.</p>
-        <button type="button" className="button button-green" disabled={busy} onClick={connect}>{busy ? "Opening…" : "Connect ChatGPT"}</button>
+        <button type="button" className="button button-primary" disabled={busy} onClick={connect}>{busy ? "Opening…" : "Connect ChatGPT"}</button>
       </>}
     {problem && !status?.signingIn && <p className="inline-error">{problem}</p>}
     {status?.found && <p className="settings-note">This sign-in is only for OpenDual. Codex in your terminal keeps its own.</p>}

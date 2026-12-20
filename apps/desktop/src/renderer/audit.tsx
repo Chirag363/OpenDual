@@ -3,6 +3,7 @@ import type { AuditEntry } from "@opendual/protocol";
 import { approvalTitle } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
+import { SkeletonRows } from "./skeleton.tsx";
 import { stepLabel } from "./work-steps.tsx";
 
 const PAGE = 50; // the host's page size
@@ -69,7 +70,7 @@ export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: s
 
   return <div className="panel-body">
     {problem && <p role="alert" className="inline-error">{problem}</p>}
-    {!entries && !problem && <p className="panel-note" role="status">Loading…</p>}
+    {!entries && !problem && <SkeletonRows rows={4} label="Loading actions" />}
     {entries?.length === 0 && <p className="panel-note">Nothing yet.</p>}
     {!!entries?.length && <ol className="audit-list">
       {entries.map((entry) => {

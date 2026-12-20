@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { idSchema } from "@opendual/protocol";
 import { deviceIdSchema } from "@opendual/secure-channel";
 import { z } from "zod";
@@ -40,9 +40,13 @@ const mainUrl = pathToFileURL(mainFile).href;
 async function start() {
   await app.whenReady();
   Menu.setApplicationMenu(null);
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.min(1366, workArea.width);
+  const height = Math.min(820, workArea.height);
   const window = new BrowserWindow({
-    width: 1240, height: 820, minWidth: 760, minHeight: 590, show: false,
-    title: "OpenDual", backgroundColor: nativeTheme.shouldUseDarkColors ? "#161614" : "#f7f6f2",
+    width, height, minWidth: Math.min(760, workArea.width), minHeight: Math.min(590, workArea.height), show: false,
+    title: "OpenDual", icon: join(__dirname, "icon.ico"),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#121214" : "#f7f5f1",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,

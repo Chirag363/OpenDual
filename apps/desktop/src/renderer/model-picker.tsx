@@ -91,10 +91,11 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
   const scopeId = scopeModel?.modelId ?? settings.model;
   const visible = modelChoices(models, provider, scopeProvider, scopeId, query);
   const currentOverride = scope === "chat" ? pendingModel ?? chat?.model : own;
+  const modelName = pendingModel?.modelId ?? modelOf(profile, settings, chat);
   return <div className="composer-model-picker" ref={root}>
-    <button type="button" className="composer-model" aria-label="Choose provider and model" aria-expanded={open}
+    <button type="button" className="composer-model" aria-label="Choose provider and model" title={`${label} · ${modelName}`} aria-expanded={open}
       onClick={() => { if (!open) { setProvider(selectedProvider); setQuery(""); setProblem(""); } setOpen(!open); }}>
-      <span>{label} · {pendingModel?.modelId ?? modelOf(profile, settings, chat)}</span><ChevronDown aria-hidden="true" />
+      <span>{modelName}</span><ChevronDown aria-hidden="true" />
     </button>
     {open && <div className="model-menu" role="group" aria-label="Choose provider and model">
       <label className="model-search"><Search aria-hidden="true" /><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>

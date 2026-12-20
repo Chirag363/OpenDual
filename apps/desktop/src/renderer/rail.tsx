@@ -2,6 +2,7 @@ import { Archive, CalendarClock, Inbox, MessageSquare, Pencil, Plus, Settings as
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
+import { OpenDualMark } from "./brand-mark.tsx";
 import { Avatar } from "./identity.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -37,7 +38,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   const current = profiles.find(({ id }) => id === who);
   return (
     <aside className="sidebar" aria-label="Counterparts and conversations">
-      <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
+      <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
 
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
         <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
@@ -49,15 +50,16 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <nav className="counterpart-list" aria-label="Counterparts">
         {profiles.filter((profile) => profile.status === "active").map((profile) => {
           const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
+          const showStatus = Boolean(profile.paused) || status.tone !== "idle";
           const fresh = profile.id !== who && unread(profile.id, recent, seen(profile.id));
           return (
             <div className="counterpart-row" key={profile.id}>
               <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
-                <span className="avatar-wrap"><Avatar profile={profile} size={34} /><span className={`presence presence-${status.tone}`} aria-hidden="true" /></span>
+                <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} />{status.tone !== "idle" && <span className={`presence presence-${status.tone}`} aria-hidden="true" />}</span>
                 <span className="counterpart-text">
                   <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
                     {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>
-                  <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>
+                  {showStatus && <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>}
                 </span>
               </button>
               <span className="row-actions">
@@ -73,7 +75,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
         <summary>Archived <span>{archived.length}</span></summary>
         {archived.map((profile) => <button type="button" key={profile.id} className="counterpart-link" aria-current={profile.id === who ? "true" : undefined}
           onClick={() => switchTo(profile.id)}>
-          <Avatar profile={profile} size={26} />
+          <Avatar profile={profile} size={24} />
           <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong></span>
         </button>)}
       </details>}

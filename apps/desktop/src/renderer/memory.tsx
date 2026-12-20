@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type MemoryChange, type SavedFact } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
+import { SkeletonRows } from "./skeleton.tsx";
 
 /** One saved fact row in Settings → Memory. Learned facts forget in a single click. */
 export function FactItem({ fact, scopeId, profiles, busy, confirm, setConfirm, change }: {
@@ -89,7 +90,7 @@ export function MemorySection({ api }: { api: DesktopApi }) {
         {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.role}</option>)}
       </select>
       {problem && <p role="alert" className="inline-error">{problem}</p>}
-      {!facts && !problem && <p role="status">Loading…</p>}
+      {!facts && !problem && <SkeletonRows rows={3} label="Loading saved facts" />}
       {facts?.length === 0 && <p className="settings-note">No saved facts yet.</p>}
     </fieldset>
     {facts?.map((fact) => <FactItem key={fact.id} fact={fact} scopeId={id} profiles={profiles} busy={busy}

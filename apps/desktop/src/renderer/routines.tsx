@@ -1,8 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Info, MoreHorizontal } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type OwnerRoutine, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { errorText, zones } from "../shared/model-setup.ts";
+import { Avatar } from "./identity.tsx";
 import { Frame } from "./manage.tsx";
+import { SkeletonRows } from "./skeleton.tsx";
 
 type Entry = RoutineOverview[number];
 type CronRoutine = Extract<OwnerRoutine, { kind: "cron" }>;
@@ -44,6 +47,37 @@ export function cronForPicker(cron: string): { clock: string; repeat: string } |
   return { clock: `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`, repeat: dayOfWeek };
 }
 
+/** Fallback title from the start of the prompt so unnamed automations never duplicate the counterpart name. */
+export function promptTitle(prompt: string): string {
+  const clean = prompt.trim().replace(/\s+/g, " ");
+  if (clean.length <= 56) return clean || "Automation";
+  const cut = clean.slice(0, 56).replace(/\s+\S*$/, "");
+  return `${cut || clean.slice(0, 56)}…`;
+}
+
+/** Plain-language schedule: "Every day at 7:00 AM". */
+export function plainSchedule(cron: string): string {
+  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
+  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return describeCron(cron);
+  const sample = new Date(2026, 0, 1, Number(hour), Number(minute));
+  const clock = time.format(sample);
+  const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
+    : /^[0-6]$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : undefined;
+  return repeat ? `${repeat} at ${clock}` : describeCron(cron);
+}
+
+/** Relative day label for the next run: "today", "tomorrow", or a short date. */
+function nextDayLabel(dueAt: number, now = Date.now()): string {
+  const startOfDay = (ms: number) => {
+    const d = new Date(ms);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const diffDays = Math.round((startOfDay(dueAt) - startOfDay(now)) / 86_400_000);
+  if (diffDays === 0) return "today";
+  if (diffDays === 1) return "tomorrow";
+  return date.format(dueAt);
+}
+
 /** The owner-facing line for one-off scheduled work, unwrapping the instructions the scheduler stores. */
 export function oneOffText(routine: OneOff): { label: string; text: string } {
   if (routine.kind === "meeting") return { label: "Meeting prep", text: routine.meeting.title };
@@ -80,50 +114,111 @@ export const skipped = {
   "host-limit": "This computer reached its daily limit",
 };
 
-function Actions({ busy, run, remove, extra }: { busy: boolean; run?: () => void; remove: () => void; extra?: ReactNode }) {
-  const [confirming, setConfirming] = useState(false);
-  return <div className="routine-actions">
-    {extra}
-    {run && <button type="button" className="quiet-button" disabled={busy} onClick={run}>Run now</button>}
-    {confirming ? <>
-      <button type="button" className="quiet-button" disabled={busy} onClick={remove}>Delete</button>
-      <button type="button" className="quiet-button" onClick={() => setConfirming(false)}>Cancel</button>
-    </> : <button type="button" className="quiet-button" disabled={busy} onClick={() => setConfirming(true)}>Delete</button>}
+function RowMenu({ label, busy, edit, run, askDelete }: {
+  label: string; busy: boolean; edit?: () => void; run?: () => void; askDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); } };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return <div className="routine-menu-wrap" ref={root}>
+    <button ref={trigger} type="button" className="icon-button" aria-label={`More actions for ${label}`} title="More actions"
+      aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen((value) => !value)}>
+      <MoreHorizontal aria-hidden="true" />
+    </button>
+    {open && <div className="menu routine-menu" role="menu">
+      {edit && <button type="button" role="menuitem" onClick={() => { setOpen(false); edit(); }}>Edit</button>}
+      {run && <button type="button" role="menuitem" onClick={() => { setOpen(false); run(); }}>Run now</button>}
+      <button type="button" role="menuitem" className="menu-danger" onClick={() => { setOpen(false); askDelete(); }}>Delete</button>
+    </div>}
   </div>;
 }
 
-export function RoutineRow({ item, name, archived, busy, toggle, run, remove, edit, open }: {
-  item: CronEntry; name: string; archived: boolean; busy: boolean;
+function PromptText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > 120 || text.includes("\n");
+  return <>
+    <p className={`routine-prompt${expanded ? " routine-prompt-open" : ""}`}>{text}</p>
+    {long && <button type="button" className="quiet-button routine-expand" onClick={() => setExpanded((value) => !value)}>
+      {expanded ? "Show less" : "Show more"}
+    </button>}
+  </>;
+}
+
+export function RoutineRow({ item, name, profile, archived, busy, toggle, run, remove, edit, open }: {
+  item: CronEntry; name: string; profile?: CounterpartProfile; archived: boolean; busy: boolean;
   toggle: () => void; run: () => void; remove: () => void; edit: () => void; open: () => void;
 }) {
-  const { routine, conversation, last } = item;
+  const [confirming, setConfirming] = useState(false);
+  const { routine, last } = item;
   const enabled = routine.enabled !== false;
-  const status = archived ? "Archived" : !enabled ? "Paused" : `Next · ${date.format(routine.dueAt)} ${time.format(routine.dueAt)}`;
+  const title = routine.name?.trim() || promptTitle(routine.prompt);
+  const schedule = archived ? `${plainSchedule(routine.cron)}. Archived` : !enabled ? `${plainSchedule(routine.cron)}. Paused` : `${plainSchedule(routine.cron)}. Next: ${nextDayLabel(routine.dueAt)}`;
   const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
+  const result = last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet";
+  const access = routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed";
   return <article className="routine-row">
-    <div>
-      <button type="button" className="link-button" onClick={open}>{routine.name ?? conversation.title} · {conversation.title}</button>
-      <p>{routine.prompt}</p>
-      <small>{name} · {describeCron(routine.cron)} ({routine.timeZone}) · {status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed"}</small>
+    <div className="routine-main">
+      <div className="routine-head">
+        <button type="button" className="routine-title" onClick={open}>{title}</button>
+        <div className="routine-controls">
+          <input className="switch" type="checkbox" role="switch" aria-label={`Enable ${title}`} checked={enabled && !archived}
+            disabled={busy || archived} onChange={toggle} />
+          <RowMenu label={title} busy={busy || archived} edit={!archived ? edit : undefined} run={run} askDelete={() => setConfirming(true)} />
+        </div>
+      </div>
+      <div className="routine-meta">
+        <span className="routine-owner"><Avatar profile={profile} size={20} /><span>{name}</span></span>
+        <span aria-hidden="true">·</span>
+        <span>{schedule}</span>
+        <span aria-hidden="true">·</span>
+        <span>{result}</span>
+        <span aria-hidden="true">·</span>
+        <span>{access}</span>
+      </div>
+      <PromptText text={routine.prompt} />
       {routine.skipReason && <small>{skipped[routine.skipReason]}</small>}
-      <Actions busy={busy || archived} run={run} remove={remove} extra={!archived && <button type="button" className="quiet-button" disabled={busy} onClick={edit}>Edit</button>} />
+      {confirming && <div className="routine-confirm" role="alert">
+        <span>Delete this automation?</span>
+        <button type="button" className="quiet-button" onClick={() => setConfirming(false)}>Cancel</button>
+        <button type="button" className="button button-line" disabled={busy} onClick={remove}>Delete</button>
+      </div>}
     </div>
-    <input className="switch" type="checkbox" role="switch" aria-label={`Enable ${routine.name ?? routine.prompt}`} checked={enabled && !archived}
-      disabled={busy || archived} onChange={toggle} />
   </article>;
 }
 
-export function OneOffRow({ item, name, busy, run, remove, open }: {
-  item: OneOffEntry; name: string; busy: boolean; run: () => void; remove: () => void; open: () => void;
+export function OneOffRow({ item, name, profile, busy, run, remove, open }: {
+  item: OneOffEntry; name: string; profile?: CounterpartProfile; busy: boolean; run: () => void; remove: () => void; open: () => void;
 }) {
-  const { routine, conversation } = item;
+  const [confirming, setConfirming] = useState(false);
+  const { routine } = item;
   const { label, text } = oneOffText(routine);
   return <article className="routine-row">
-    <div>
-      <button type="button" className="link-button" onClick={open}>{label} · {conversation.title}</button>
-      <p>{text}</p>
-      <small>{name} · Runs once, scheduled for {date.format(routine.dueAt)} {time.format(routine.dueAt)}</small>
-      <Actions busy={busy} run={run} remove={remove} />
+    <div className="routine-main">
+      <div className="routine-head">
+        <button type="button" className="routine-title" onClick={open}>{label}</button>
+        <div className="routine-controls">
+          <RowMenu label={label} busy={busy} run={run} askDelete={() => setConfirming(true)} />
+        </div>
+      </div>
+      <div className="routine-meta">
+        <span className="routine-owner"><Avatar profile={profile} size={20} /><span>{name}</span></span>
+        <span aria-hidden="true">·</span>
+        <span>Runs once, {date.format(routine.dueAt)} at {time.format(routine.dueAt)}</span>
+      </div>
+      <PromptText text={text} />
+      {confirming && <div className="routine-confirm" role="alert">
+        <span>Delete this item?</span>
+        <button type="button" className="quiet-button" onClick={() => setConfirming(false)}>Cancel</button>
+        <button type="button" className="button button-line" disabled={busy} onClick={remove}>Delete</button>
+      </div>}
     </div>
   </article>;
 }
@@ -267,7 +362,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
         </>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="routine-bar"><button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
-        <button className="button button-green" disabled={editing ? !prompt.trim() || !cronLike(repeat, raw) : !chat || !prompt.trim() || (event && !source)}>
+        <button className="button button-primary" disabled={editing ? !prompt.trim() || !cronLike(repeat, raw) : !chat || !prompt.trim() || (event && !source)}>
           {editing ? "Save changes" : "Save automation"}</button></div>
     </fieldset>
   </form>;
@@ -347,24 +442,30 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
           <option value="">All counterparts</option>
           {profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
-        <button className="quiet-button" aria-pressed={!week} onClick={() => setWeek(false)}>List</button>
-        <button className="quiet-button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
-        <button className="button button-green" onClick={() => setCreating(true)}>New automation</button>
+        <div className="segmented" role="group" aria-label="View">
+          <button type="button" aria-pressed={!week} onClick={() => setWeek(false)}>List</button>
+          <button type="button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
+        </div>
+        <span className="icon-badge routine-limit-info" role="img"
+          title="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer."
+          aria-label="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.">
+          <Info aria-hidden="true" />
+        </span>
+        <button className="button button-primary" onClick={() => setCreating(true)}>New automation</button>
       </div>
-      <p className="routine-note">Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.</p>
       {(saveError || error) && <p className="inline-error" role="alert">{saveError || error}</p>}
-      {!items && !error && <p className="routine-note" role="status">Loading automations…</p>}
+      {!items && !error && <SkeletonRows rows={3} label="Loading automations" />}
       {items && !rows.length && !triggers.length && <p className="routine-note">No automations yet. Try a daily briefing or a weekly summary.</p>}
       {!week && rows.map((item) => {
         const routine = item.routine;
         return routine.kind === "cron"
-          ? <RoutineRow key={routine.id} item={item as CronEntry} name={profile(item)?.name ?? "Counterpart"}
+          ? <RoutineRow key={routine.id} item={item as CronEntry} name={profile(item)?.name ?? "Counterpart"} profile={profile(item)}
             archived={profile(item)?.status === "archived"} busy={busy}
             toggle={() => void toggle(routine)}
             run={() => void act(() => api.runRoutine(routine.id), "Could not run this automation now.")}
             remove={() => void act(() => api.deleteRoutine(routine.id), "Could not delete this automation.")}
             edit={() => setEditing(routine)} open={() => show(item)} />
-          : <OneOffRow key={routine.id} item={item as OneOffEntry} name={profile(item)?.name ?? "Counterpart"} busy={busy}
+          : <OneOffRow key={routine.id} item={item as OneOffEntry} name={profile(item)?.name ?? "Counterpart"} profile={profile(item)} busy={busy}
             run={() => void act(() => api.runRoutine(routine.id), "Could not run this automation now.")}
             remove={() => void act(() => api.deleteRoutine(routine.id), "Could not delete this automation.")}
             open={() => show(item)} />;
@@ -374,15 +475,28 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
         const person = profiles.find((entry) => entry.id === item.counterpartId);
         const archived = person?.status === "archived";
         return <article key={item.id} className="routine-row">
-          <div>
-            <button type="button" className="link-button" onClick={() => open(item.counterpartId, item.conversationId)}>{item.title}</button>
-            <p>{item.prompt}</p>
-            <small>{person?.name} · {item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"} [{item.account}] · {archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"} · Drafts only</small>
-            <small>Last · {item.last?.replaceAll("_", " ") ?? "No results yet"}</small>
+          <div className="routine-main">
+            <div className="routine-head">
+              <button type="button" className="routine-title" onClick={() => open(item.counterpartId, item.conversationId)}>{item.title}</button>
+              <div className="routine-controls">
+                <input type="checkbox" role="switch" className="switch" checked={item.enabled && !archived} aria-label={`Enable ${item.title}`}
+                  disabled={busy || archived} onChange={() => void toggle(item)} />
+              </div>
+            </div>
+            <div className="routine-meta">
+              <span className="routine-owner"><Avatar profile={person} size={20} /><span>{person?.name ?? "Counterpart"}</span></span>
+              <span aria-hidden="true">·</span>
+              <span>{item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"}</span>
+              <span aria-hidden="true">·</span>
+              <span>{archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"}</span>
+              <span aria-hidden="true">·</span>
+              <span>{item.last ? `Last: ${item.last.replaceAll("_", " ")}` : "No runs yet"}</span>
+              <span aria-hidden="true">·</span>
+              <span>Drafts only</span>
+            </div>
+            <PromptText text={item.prompt} />
             {item.skipped && <small>{skipped[item.skipped]}</small>}
           </div>
-          <input type="checkbox" role="switch" className="switch" checked={item.enabled && !archived} aria-label={`Enable ${item.title}`}
-            disabled={busy || archived} onChange={() => void toggle(item)} />
         </article>;
       })}
       {week && !!rows.length && <>

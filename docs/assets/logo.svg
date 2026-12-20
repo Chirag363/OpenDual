@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
-  <title id="title">OpenDual</title>
-  <!-- One human, two presences: an outlined disc and a filled one, overlapping. Same mark as the desktop app. -->
-  <rect width="256" height="256" rx="56" fill="#242923"/>
-  <circle cx="100" cy="128" r="50" fill="none" stroke="#cdeb97" stroke-width="9"/>
-  <circle cx="156" cy="128" r="54.5" fill="#cdeb97"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" role="img" aria-label="OpenDual"><rect width="1254" height="1254" rx="276" fill="#121214"/><path fill="#F2E5CC" d="M420 235L745 235C792 235 831 275 831 325C831 340 824 364 815 378L643 628L685 628L665 656L495 656L673 371L452 371C385 371 330 429 330 500L330 603C330 660 374 706 428 706L594 706L479 867L425 867C289 867 178 754 178 615L178 500C178 354 286 235 420 235Z"/><path fill="#A79BCF" d="M807 440L845 440C965 440 1062 545 1062 675L1062 800C1062 931 957 1038 828 1038L518 1038C481 1038 451 1008 451 970C451 953 464 927 480 911L685 628L785 628L613 895L815 895C869 895 912 850 912 795L912 687C912 637 874 597 828 597L698 597Z"/></svg>

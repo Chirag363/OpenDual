@@ -52,7 +52,7 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
             <input type="password" autoComplete="off" maxLength={43} placeholder="Left empty, it is read from the server with sudo" value={form.token}
               onChange={(event) => setForm({ ...form, token: event.target.value })} />
           </label>
-          <div className="mcp-actions"><button type="submit" className="button button-green">{busy ? "Connecting" : "Connect"}</button></div>
+          <div className="mcp-actions"><button type="submit" className="button button-primary">{busy ? "Connecting" : "Connect"}</button></div>
         </form>
         <p className="settings-note">Sign in with an SSH key (ssh-agent or your SSH config), and connect once in a terminal first so the server's host key is trusted. If sudo asks for a password there, paste the token from <code>sudo cat /var/lib/opendual/host/host-token</code>.</p>
       </>}

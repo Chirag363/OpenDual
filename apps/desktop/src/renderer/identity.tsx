@@ -1,11 +1,33 @@
 import type { CSSProperties } from "react";
 import { BellRing, FolderOpen, MessageCircleQuestion, NotebookPen, type LucideIcon } from "lucide-react";
-import { colorOf } from "@opendual/conversation";
-import type { CounterpartProfile } from "@opendual/protocol";
+import { avatarOf, colorOf } from "@opendual/conversation";
+import type { CounterpartAvatar, CounterpartProfile } from "@opendual/protocol";
+import { AvatarArt, avatarPresetMeta } from "./avatar-art.tsx";
 
-export function Avatar({ profile, size = 32 }: { profile: CounterpartProfile | undefined; size?: number }) {
-  const style = { "--cp": colorOf(profile), width: size, height: size, fontSize: Math.round(size * 0.42) } as CSSProperties;
-  return <span className="avatar" style={style} aria-hidden="true">{(profile?.name ?? "O").slice(0, 1).toUpperCase()}</span>;
+export type AvatarProfile = Pick<Partial<CounterpartProfile>, "avatar" | "color" | "id" | "name" | "templateId">;
+export type AvatarState = "idle" | "working" | "waiting";
+
+/** A counterpart's face: its chosen built-in drawing or uploaded picture, else a stable preset for its role. */
+export function Avatar({ profile, avatar, size = 32, state = "idle" }: {
+  profile: AvatarProfile | undefined; avatar?: CounterpartAvatar; size?: number; state?: AvatarState;
+}) {
+  const current = avatar ?? avatarOf(profile);
+  const preset = current.kind === "preset" ? avatarPresetMeta(current.id) : undefined;
+  const classes = [
+    "avatar",
+    `avatar-${current.kind}`,
+    preset ? `avatar-shape-${preset.shape} avatar-scale-${preset.scale} avatar-anim-${preset.anim}` : "avatar-shape-circle",
+    state !== "idle" ? `avatar-state-${state}` : "",
+  ].filter(Boolean).join(" ");
+  const style = {
+    "--cp": colorOf(profile),
+    "--av-delay": preset ? `${preset.delay}` : "0",
+    width: size,
+    height: size,
+  } as CSSProperties;
+  return <span className={classes} style={style} aria-hidden="true">
+    {current.kind === "upload" ? <img src={current.data} alt="" draggable={false} /> : <AvatarArt preset={current.id} />}
+  </span>;
 }
 
 /** First things to ask the default Dual, each one it can really do: an empty folder has nothing to read. */

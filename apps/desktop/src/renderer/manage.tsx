@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { colorKey } from "@opendual/conversation";
+import { avatarOf, colorKey } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -34,7 +34,7 @@ export function EditCounterpart({ api, profile, working, dismiss, saved, reload 
 }) {
   const [persona, setPersona] = useState<Persona>(() => ({
     name: profile.name, style: profile.style, responsibilities: profile.responsibilities.join("\n"),
-    color: colorKey(profile), traits: profile.traits ?? { tone: 50, detail: 50, initiative: 30 },
+    color: colorKey(profile), avatar: avatarOf(profile), traits: profile.traits ?? { tone: 50, detail: 50, initiative: 30 },
   }));
   const [role, setRole] = useState(profile.role);
   const isDefault = profile.id === DEFAULT_COUNTERPART_ID;
@@ -46,9 +46,9 @@ export function EditCounterpart({ api, profile, working, dismiss, saved, reload 
     setBusy(true);
     setProblem("");
     try {
-      saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color } : {
+      saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color, avatar: persona.avatar } : {
         revision: profile.revision, name: persona.name.trim(), role: role.trim(), style: persona.style.trim(),
-        responsibilities: lines(persona.responsibilities), color: persona.color, traits: persona.traits,
+        responsibilities: lines(persona.responsibilities), color: persona.color, avatar: persona.avatar, traits: persona.traits,
       }));
     } catch (error) {
       setProblem(errorText(error, "Could not save the changes."));
@@ -60,7 +60,7 @@ export function EditCounterpart({ api, profile, working, dismiss, saved, reload 
   return <Frame title={`Edit ${profile.name}`} dismiss={dismiss} wide={!isDefault} footer={<>
     {problem ? <p role="alert" className="inline-error">{problem}</p> : working && <p>Saving stops what {profile.name} is working on now.</p>}
     <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
-    <button type="button" className="button button-green" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
+    <button type="button" className="button button-primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
   </>}>
     <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} role={role.trim()} templateId={profile.templateId}
       nameOnly={isDefault}>

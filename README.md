@@ -4,10 +4,10 @@
 
 <p align="center">
   <a href="https://github.com/Gatt101/OpenDual/actions/workflows/ci.yml"><img src="https://github.com/Gatt101/OpenDual/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-cdeb97?labelColor=242923" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/node-%E2%89%A524-cdeb97?labelColor=242923" alt="Node.js 24 or later">
-  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Android-cdeb97?labelColor=242923" alt="Windows and Android">
-  <img src="https://img.shields.io/badge/status-building%20in%20public-cdeb97?labelColor=242923" alt="Building in public">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-A79BCF?labelColor=121214" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A524-A79BCF?labelColor=121214" alt="Node.js 24 or later">
+  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Android-A79BCF?labelColor=121214" alt="Windows and Android">
+  <img src="https://img.shields.io/badge/status-building%20in%20public-A79BCF?labelColor=121214" alt="Building in public">
 </p>
 
 <p align="center">
