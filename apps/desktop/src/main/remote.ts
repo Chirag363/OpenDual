@@ -77,13 +77,23 @@ export class RemoteHost {
 
   async load(): Promise<void> {
     try {
-      const { servers, active } = saved.parse(JSON.parse(readFileSync(this.file, "utf8")));
-      const tokens = z.record(z.string(), z.string()).parse(JSON.parse((await safeStorage.decryptStringAsync(readFileSync(this.tokenFile))).result));
-      this.servers = servers.flatMap(({ id, name, target }) => {
+      const file: unknown = JSON.parse(readFileSync(this.file, "utf8"));
+      const text = (await safeStorage.decryptStringAsync(readFileSync(this.tokenFile))).result;
+      const current = saved.safeParse(file);
+      if (!current.success) {
+        // Saved by the first version: one server, in use, with its token alone in the file.
+        const { name, target } = z.object({ name: z.string(), target: z.string() }).parse(file);
+        this.servers = [{ ...remoteInputSchema.required().parse({ name, target, token: text }), id: randomUUID() }];
+        this.active = this.servers[0]!.id;
+        await this.persist().catch(() => {});
+        return;
+      }
+      const tokens = z.record(z.string(), z.string()).parse(JSON.parse(text));
+      this.servers = current.data.servers.flatMap(({ id, name, target }) => {
         const parsed = remoteInputSchema.required().safeParse({ name, target, token: tokens[id] });
         return parsed.success ? [{ ...parsed.data, id }] : [];
       });
-      this.active = this.servers.some((server) => server.id === active) ? active : null;
+      this.active = this.servers.some((server) => server.id === current.data.active) ? current.data.active : null;
     } catch { this.servers = []; this.active = null; /* nothing saved, or it cannot be read: this computer's own host */ }
   }
 
