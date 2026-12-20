@@ -1,14 +1,11 @@
 import { localConfig } from "./config.ts";
-import { readServerConfig } from "./server-config.ts";
+import { keyEnvironment, readServerConfig } from "./server-config.ts";
 import { startHost } from "./host.ts";
 
 try {
   const directory = process.env.CREDENTIALS_DIRECTORY;
   const server = process.env.OPENDUAL_VPS === "1" ? readServerConfig(directory ?? "/etc/opendual") : undefined;
-  if (server) {
-    if (server.settings.provider === "anthropic") process.env.ANTHROPIC_API_KEY = server.key;
-    else process.env.OPENAI_API_KEY = server.key;
-  }
+  if (server) Object.assign(process.env, keyEnvironment(server.settings, server.key));
   const host = await startHost({
     ...localConfig(), ...(server && { initialSettings: server.settings, serverWorkspace: server.workspace }),
   });
