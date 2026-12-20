@@ -5,42 +5,58 @@ import { stdin, stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
 import { startCompanion } from "./companion.ts";
-import { DEFAULT_COMPANION_PORT, terminalQr } from "./network.ts";
+import { DEFAULT_COMPANION_PORT } from "./network.ts";
+
+import { adminCommand, command, listenAdmin } from "./admin.ts";
 
 const host = localConfig();
+const socketPath = process.env.OPENDUAL_COMPANION_SOCKET;
+const bind = process.env.OPENDUAL_COMPANION_BIND;
+const [verb, id] = process.argv.slice(2);
 const port = Number(process.env.OPENDUAL_COMPANION_PORT ?? DEFAULT_COMPANION_PORT);
 if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error("OPENDUAL_COMPANION_PORT must be a TCP port.");
 
-const companion = await startCompanion({
-  dataDir: resolve(process.env.OPENDUAL_COMPANION_DIR ?? ".opendual-companion"),
-  port,
-  host: async () => hostClient(host.port, readToken(host.dataDir), "Could not reach the local host. Start it with pnpm host."),
-});
-console.log(`OpenDual companion is listening on port ${companion.port}.`);
-console.log(companion.urls.length ? `Phones can reach it at ${companion.urls.join(", ")}` : "No local network or tailnet address found.");
-console.log("Commands: pair, devices, revoke <id>, quit\n");
+if (verb) {
+  if (!socketPath || process.argv.length > 4) throw new Error("Use the local companion service for administrative commands.");
+  stdout.write(await adminCommand(socketPath, verb, id));
+} else {
+  await run();
+}
 
-const rl = createInterface({ input: stdin, output: stdout });
-rl.on("close", () => void companion.close().then(() => process.exit(0)));
-for await (const line of rl) {
-  const [command, argument] = line.trim().split(/\s+/);
-  try {
-    if (command === "pair") {
-      const offer = companion.pair();
-      console.log(`\n${terminalQr(offer.qr)}\n`);
-      console.log(`Scan with the OpenDual app. The code works once, until ${new Date(offer.expiresAt).toLocaleTimeString()}.\n`);
-    } else if (command === "devices") {
-      const devices = companion.devices();
-      if (!devices.length) console.log("No devices.");
-      for (const device of devices) console.log(`${device.id}  ${device.status.padEnd(7)}  ${device.name ?? "(waiting for scan)"}`);
-    } else if (command === "revoke" && argument) {
-      console.log(companion.revoke(argument) ? "Removed." : "No such device.");
-    } else if (command === "quit") {
-      rl.close();
-    } else if (command) {
-      console.log("Commands: pair, devices, revoke <id>, quit");
+async function run(): Promise<void> {
+  const companion = await startCompanion({
+    ...(bind && { bind, urls: (port: number) => [`http://${bind}:${port}`] }),
+    dataDir: resolve(process.env.OPENDUAL_COMPANION_DIR ?? ".opendual-companion"),
+    port,
+    host: async () => hostClient(host.port, readToken(host.dataDir), "Could not reach the local host. Start it with pnpm host."),
+  });
+  console.log(`OpenDual companion is listening on port ${companion.port}.`);
+  console.log(companion.urls.length ? `Phones can reach it at ${companion.urls.join(", ")}` : "No local network or tailnet address found.");
+  if (socketPath) {
+    try {
+      const closeAdmin = await listenAdmin(socketPath, companion);
+      const shutdown = () => { void closeAdmin().finally(() => companion.close()).catch(() => { process.exitCode = 1; }); };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
+    } catch (error) {
+      await companion.close();
+      throw error;
     }
-  } catch (error) {
-    console.log(error instanceof Error ? error.message : "That did not work.");
+    return;
+  }
+
+  console.log("Commands: pair, devices, revoke <id>, quit\n");
+  const rl = createInterface({ input: stdin, output: stdout });
+  try {
+    for await (const line of rl) {
+      const [verb, id] = line.trim().split(/\s+/);
+      if (verb === "quit") break;
+      if (!verb) continue;
+      try { stdout.write(command(companion, verb, id)); }
+      catch (error) { console.error(error instanceof Error ? error.message : "Command failed."); }
+    }
+  } finally {
+    rl.close();
+    await companion.close();
   }
 }
