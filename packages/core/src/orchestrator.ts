@@ -50,7 +50,7 @@ export interface Clock {
 /** What a run remembers: the owner's profile and facts in the system prompt, and the conversation so far. */
 export interface Memory {
   /** The system prompt with the owner's profile. Throws when it cannot be built; the run then stops with the reason. */
-  system(settings: Settings): string;
+  system(settings: Settings, conversationId?: string): string;
   /** The model's view of the conversation through this run, compacted when it grows long. */
   history(runId: string, provider: Provider, request: HistoryRequest): Promise<readonly MessageParam[]>;
   /** The whole conversation through this run, uncompacted. */
@@ -296,7 +296,7 @@ export class Orchestrator {
     };
     let system: string;
     try {
-      system = scope?.system ?? this.options.memory.system(chosen);
+      system = scope?.system ?? this.options.memory.system(chosen, run.conversationId);
     } catch (error) {
       // A broken owner profile stops runs (it may hold instructions the owner relies on), with a message that says why.
       this.finish(run, "host_error", error instanceof Error ? error.message : "The system prompt could not be built.");

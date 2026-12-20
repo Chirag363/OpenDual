@@ -39,3 +39,7 @@ export const evalRunsSchema = z.array(z.object({
   })),
 }));
 export type EvalRuns = z.infer<typeof evalRunsSchema>;
+
+/** A reported answer, saved as a redacted scenario in the owner's local eval folder. */
+export const evalCaseSchema = z.strictObject({ id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/) });
+export type EvalCase = z.infer<typeof evalCaseSchema>;

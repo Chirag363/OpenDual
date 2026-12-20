@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
+import { say as sayText, scriptedProvider } from "@opendual/core/providers/scripted";
 import {
   approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
   streamEventSchema, type Run,
@@ -32,6 +33,7 @@ async function codexHost(extra: Partial<HostOptions> = {}, settings: Partial<Hos
   const host: OpenDualHost = await startHost({
     dataDir, port: 0, tools: [],
     codex: { command: { file: process.execPath, args: [fake] }, env },
+    backgroundProvider: () => scriptedProvider([sayText("[]")]),
     initialSettings: { provider: "codex", model: "default", effort: "medium", policy: DEFAULT_POLICY, ...settings },
     ...extra,
   });

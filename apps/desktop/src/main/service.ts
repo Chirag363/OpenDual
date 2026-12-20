@@ -4,7 +4,7 @@ import {
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexSignInSchema, codexStatusSchema, createConversationSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
@@ -161,6 +161,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async evals() {
       return (await supervisor.client()).request("/v1/evals", evalRunsSchema);
+    },
+    async reportBadAnswer(runId: unknown) {
+      return (await supervisor.client()).request(`/v1/runs/${idSchema.parse(runId)}/eval-case`, evalCaseSchema, {}, "POST");
     },
     async setChatModel(id: unknown, model: unknown) {
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,

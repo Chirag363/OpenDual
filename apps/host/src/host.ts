@@ -27,7 +27,10 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
+import { chatSearchTools } from "./chat-search.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
+import { chatSummarizer } from "./background-memory.ts";
+import { factLearner } from "./learning.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
@@ -43,6 +46,8 @@ export interface HostOptions {
   dataDir: string;
   port?: number;
   provider?: Provider;
+  /** Provider for background chat summaries and learning. Real hosts reuse the configured provider; tests supply their own so scripted chat turns are never consumed. */
+  backgroundProvider?: (settings: Settings) => Provider;
   redactProviderError?: (message: string) => string;
   system?: string;
   /** Replaces the default tools: the built-in tools and the MCP servers in tools.json. */
@@ -64,6 +69,8 @@ export interface HostOptions {
   version?: string;
   /** Asks whoever runs phone access how it is. */
   phone?: () => Promise<PhoneFacts>;
+  /** Eval hosts never touch a real connected app, even when this process has a key. */
+  allowRealApps?: boolean;
   /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
   codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
@@ -176,9 +183,9 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
-      const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...schedulingTools(store, scheduleClock)];
+      const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
-        reserved: builtIn.map((tool) => tool.name), composioKey: process.env.COMPOSIO_API_KEY || undefined,
+        reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
       });
       const redact = options.redactProviderError ?? secretRedactor(process.env);
@@ -217,6 +224,25 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
   const providers = new Map<string, Provider>();
+  const modelProvider = (current: Settings): Provider => {
+    if (options.provider) return options.provider;
+    const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
+    // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
+    const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
+    providers.delete(key);
+    providers.set(key, provider);
+    if (providers.size > 4) providers.delete(providers.keys().next().value!);
+    return provider;
+  };
+  const backgroundModel = options.backgroundProvider ?? (options.provider ? undefined : modelProvider);
+  const summarizer = backgroundModel ? chatSummarizer({
+    store, settings, provider: backgroundModel,
+    redact: options.redactProviderError ?? secretRedactor(process.env),
+  }) : undefined;
+  const learner = backgroundModel ? factLearner({
+    store, settings, provider: backgroundModel,
+    redact: options.redactProviderError ?? secretRedactor(process.env),
+  }) : undefined;
   // Found when first needed and kept; a Codex that is not found yet is looked for again next time.
   let codexFound = options.codex?.command;
   const codexCommand = async () => {
@@ -247,13 +273,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
    */
-  const promptFor = ({ id, settings: running }: { id: string; settings: Settings }): PromptSection[] => {
+  const promptFor = ({ id, settings: running, conversationId }: { id: string; settings: Settings; conversationId?: string }): PromptSection[] => {
     const current = settings();
     const counterpart = found(store.getCounterpart(id));
     const main = id === DEFAULT_COUNTERPART_ID;
     return promptSections({
       identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), model: running, owner: current.owner,
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
+      known: store.memory.knownFacts(id),
+      recentChats: store.memory.recentChats(id, { excludeConversationId: conversationId }),
       facts: self.facts(counterpart, running),
     });
   };
@@ -270,16 +298,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     store, settings, tools, prompt: promptFor, correctReplies: options.correctReplies,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
-    provider: (current) => {
-      if (options.provider) return options.provider;
-      const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-      // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
-      const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
-      providers.delete(key);
-      providers.set(key, provider);
-      if (providers.size > 4) providers.delete(providers.keys().next().value!);
-      return provider;
-    },
+    provider: modelProvider,
     publish: (event) => {
       for (const subscription of subscribers) {
         if (event.conversationId === subscription.conversationId && event.seq > subscription.cursor
@@ -287,6 +306,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           && subscription.send(event)) {
           subscription.cursor = event.seq;
         }
+      }
+      if (event.data.type === "run.updated" && event.data.run.status === "finished"
+        && event.data.run.outcome === "done" && event.data.run.origin.type === "message") {
+        void learner?.kick(event.data.run.id);
       }
     },
   });
@@ -558,10 +581,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     if (collection === "counterparts" && action === "prompt" && method === "GET" && id && idSchema.safeParse(id).success) {
       const profile = found(store.getCounterpart(id));
+      const chatParam = url.searchParams.get("conversationId");
+      const conversationId = chatParam === null ? undefined : validate(idSchema, chatParam);
       let sections: PromptSection[];
       try {
         await self.settle();
-        sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()) });
+        sections = promptFor({ id, settings: id === DEFAULT_COUNTERPART_ID ? settings() : nativeSettings(profile, settings()), conversationId });
       } catch (error) {
         // A broken owner profile stops runs too; say why instead of a bare error.
         throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");
@@ -611,7 +636,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         const { title, counterpartId = DEFAULT_COUNTERPART_ID } = await readJson(request, createConversationSchema);
         activeCounterpart(counterpartId);
         const conversation = { id: randomUUID(), title, counterpartId, createdAt: Date.now() };
-        return respond(response, 201, store.createConversation(conversation));
+        const created = store.createConversation(conversation);
+        // Opening a new chat summarizes this Dual's earlier chats that have new finished replies.
+        void summarizer?.kick({ onlyCounterpart: counterpartId, excludeConversationId: created.id });
+        return respond(response, 201, created);
       }
     }
     if (collection === "conversations" && id && idSchema.safeParse(id).success) {
@@ -698,6 +726,24 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
+      if (method === "POST" && action === "eval-case") {
+        const run = found(store.getRun(id));
+        if (run.status !== "finished") throw new RequestError(409, "Wait for this answer to finish before reporting it.");
+        const messages = store.listMessages(run.conversationId).filter((message) => message.runId === id).map(({ message }) => message);
+        const caseId = `reported-${randomBytes(6).toString("hex")}`;
+        try {
+          // Load the eval harness only for an explicit report; it starts a separate throwaway host with a scripted model.
+          const { captureScenario } = await import("../evals/capture.ts");
+          await captureScenario(messages, {
+            id: caseId, about: "The owner reported this answer as bad.", timeZone: settings().owner?.timeZone ?? "UTC",
+            ownerName: settings().owner?.name, dataDir: options.dataDir,
+            destination: join(options.dataDir, "evals", "scenarios", `${caseId}.json`),
+          });
+        } catch {
+          throw new RequestError(409, "This answer could not be saved as an eval case.");
+        }
+        return respond(response, 201, { id: caseId });
+      }
     }
     if (collection === "approvals" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getApproval(id)));
@@ -783,7 +829,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     }
   });
 
-  const composioKey = process.env.COMPOSIO_API_KEY || undefined;
+  const composioKey = options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined;
   const watches = watchApps({
     store, settings, submit: (trigger) => manager.submit(trigger),
     checkDrafts: (closed) => checkDrafts({
@@ -806,6 +852,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     void self.refresh();
     manager.start();
     indexer.kick();
+    summarizer?.start();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
       // Reminders and meeting prep cost little or nothing, so only a pause holds them.
       ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)));
@@ -817,6 +864,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     server.closeAllConnections();
     wsServer.close();
     indexer.close();
+    summarizer?.close();
+    learner?.close();
     await manager.close();
     closeCodex();
     throw error;
@@ -828,6 +877,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       stopScheduler();
       clearInterval(watchTimer);
       indexer.close();
+      summarizer?.close();
+      learner?.close();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
       for (const client of wsServer.clients) client.terminate();
       server.closeAllConnections();

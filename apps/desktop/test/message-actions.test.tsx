@@ -11,7 +11,7 @@ it("offers accessible copy, retry, and reaction controls for a retryable message
   expect(html).toContain('aria-label="Copy message"');
   expect(html).toContain('aria-label="Retry response"');
   expect(html).toContain('aria-label="Good response"');
-  expect(html).toContain('aria-label="Bad response"');
+  expect(html).toContain('aria-label="Report a bad answer"');
   expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
 });
 

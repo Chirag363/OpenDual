@@ -6,6 +6,7 @@ import { startHost } from "@opendual/host";
 import { scriptedProvider, say } from "@opendual/core/providers/scripted";
 import { assistantTools } from "@opendual/host/assistant";
 import { memoryTools } from "../../host/src/memory.ts";
+import { chatSearchTools } from "../../host/src/chat-search.ts";
 import { schedulingTools } from "../../host/src/scheduling.ts";
 import { loadTools } from "@opendual/tools";
 import { hostClient } from "@opendual/host-client";
@@ -25,7 +26,7 @@ it("describes exactly the tools a fresh install gives the model", async () => {
     await expect.poll(() => provider.requests.length).toBe(1);
     expect(provider.requests[0]!.tools.map(({ name }) => name).sort()).toEqual(Object.keys(builtInTools).sort());
     const { tools } = await loadTools(dataDir);
-    const all = [...assistantTools(dataDir), ...memoryTools({} as never), ...schedulingTools({} as never, {} as never), ...tools];
+    const all = [...assistantTools(dataDir), ...memoryTools({} as never), ...chatSearchTools({} as never, ""), ...schedulingTools({} as never, {} as never), ...tools];
     // A commitment always asks, whatever the tool says: the host adds that.
     expect(all.filter((tool) => tool.alwaysAsk || tool.actionClass === "commitment").map(({ name }) => name).sort())
       .toEqual(Object.keys(builtInTools).filter((name) => builtInTools[name]!.alwaysAsks).sort());
