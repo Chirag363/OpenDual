@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Settings, Traits } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
 import { appName } from "./apps.tsx";
-import type { Color } from "@opendual/conversation";
+import { avatarPresetForTemplate, type Color } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { modelOf } from "./profile-panel.tsx";
@@ -32,7 +32,7 @@ export function creationInput(id: string, draft: Draft, folder: string | null): 
     name: draft.name.trim(), role: template.role, style: draft.style.trim(),
     responsibilities: lines(draft.responsibilities),
     model: { kind: "inherit" },
-    color: draft.color, traits: draft.traits,
+    color: draft.color, avatar: draft.avatar, traits: draft.traits,
     workspace: folder && draft.access !== "none" ? { root: folder, access: draft.access } : null,
     ...(draft.web && { web: true }), ...(draft.apps.length > 0 && { apps: draft.apps }), ...(draft.servers.length > 0 && { servers: draft.servers }),
   };
@@ -55,7 +55,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
   const [step, setStep] = useState<Step>("role");
   const [draft, setDraft] = useState<Draft>({
     name: "", style: "", responsibilities: "", access: "none", web: false, apps: [], servers: [],
-    color: "amber", traits: { tone: 50, detail: 50, initiative: 30 },
+    color: "amber", avatar: { kind: "preset", id: avatarPresetForTemplate(undefined) }, traits: { tone: 50, detail: 50, initiative: 30 },
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -82,6 +82,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
       // Suggestions only set the switches on the next step: nothing is granted until the owner creates it.
       access: template.suggestedTools.includes("write_file") ? "write" : "none",
       web: template.suggestedTools.includes("web_fetch"), apps: [], servers: [],
+      avatar: { kind: "preset", id: avatarPresetForTemplate(template.id) },
       ...(starting[template.id] ?? { color: "amber", traits: { tone: 50, detail: 50, initiative: 30 } }),
     }));
     setStep("identity");

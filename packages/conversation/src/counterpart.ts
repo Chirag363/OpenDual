@@ -8,11 +8,13 @@ export const palette: Record<Color, string> = {
 };
 const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", researcher: "lilac", custom: "amber" };
 
+export type ColorProfile = { color?: CounterpartProfile["color"]; templateId?: string };
+
 /** The counterpart's signature colour: chosen, else its template's, so older profiles still get one. */
-export function colorKey(profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): Color {
+export function colorKey(profile: ColorProfile | undefined): Color {
   return profile?.color ?? byTemplate[profile?.templateId ?? ""] ?? "lilac";
 }
-export const colorOf = (profile: Pick<CounterpartProfile, "color" | "templateId"> | undefined): string => palette[colorKey(profile)];
+export const colorOf = (profile: ColorProfile | undefined): string => palette[colorKey(profile)];
 
 /** One line on what a counterpart is doing: waiting on the owner beats working beats idle. */
 export function statusOf(id: string, activity: Activity[]): { text: string; tone: "waiting" | "working" | "idle" } {

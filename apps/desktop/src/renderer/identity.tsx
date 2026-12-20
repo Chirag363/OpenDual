@@ -1,11 +1,18 @@
 import type { CSSProperties } from "react";
 import { BellRing, FolderOpen, MessageCircleQuestion, NotebookPen, type LucideIcon } from "lucide-react";
-import { colorOf } from "@opendual/conversation";
-import type { CounterpartProfile } from "@opendual/protocol";
+import { avatarOf, colorOf } from "@opendual/conversation";
+import type { CounterpartAvatar, CounterpartProfile } from "@opendual/protocol";
+import { AvatarArt } from "./avatar-art.tsx";
 
-export function Avatar({ profile, size = 32 }: { profile: CounterpartProfile | undefined; size?: number }) {
-  const style = { "--cp": colorOf(profile), width: size, height: size, fontSize: Math.round(size * 0.42) } as CSSProperties;
-  return <span className="avatar" style={style} aria-hidden="true">{(profile?.name ?? "O").slice(0, 1).toUpperCase()}</span>;
+export type AvatarProfile = Pick<Partial<CounterpartProfile>, "avatar" | "color" | "id" | "name" | "templateId">;
+
+/** A counterpart's face: its chosen built-in drawing or uploaded picture, else a stable preset for its role. */
+export function Avatar({ profile, avatar, size = 32 }: { profile: AvatarProfile | undefined; avatar?: CounterpartAvatar; size?: number }) {
+  const current = avatar ?? avatarOf(profile);
+  const style = { "--cp": colorOf(profile), width: size, height: size } as CSSProperties;
+  return <span className={`avatar avatar-${current.kind}`} style={style} aria-hidden="true">
+    {current.kind === "upload" ? <img src={current.data} alt="" draggable={false} /> : <AvatarArt preset={current.id} />}
+  </span>;
 }
 
 /** First things to ask the default Dual, each one it can really do: an empty folder has nothing to read. */

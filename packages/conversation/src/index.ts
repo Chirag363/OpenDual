@@ -4,6 +4,7 @@ import { DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, typ
 import type { ConversationState } from "@opendual/protocol/companion";
 import { words } from "./text.ts";
 
+export * from "./avatar.ts";
 export * from "./counterpart.ts";
 export * from "./text.ts";
 

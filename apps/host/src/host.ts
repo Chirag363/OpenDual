@@ -90,6 +90,8 @@ interface Subscription {
 }
 
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
+/** A counterpart edit can carry an uploaded avatar, which is capped at 128 KB before JSON overhead. */
+const COUNTERPART_BYTES = 256 * 1024;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
@@ -517,7 +519,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "counterparts" && action === undefined) {
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
-        const input = await readJson(request, createCounterpartSchema);
+        const input = await readJson(request, createCounterpartSchema, COUNTERPART_BYTES);
         if (input.workspace && input.workspace.root !== folder) {
           throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
         }
@@ -540,7 +542,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id && idSchema.safeParse(id).success) {
         if (method === "GET") return respond(response, 200, found(store.getCounterpart(id)));
         if (method === "PUT") {
-          const changes = await readJson(request, updateCounterpartSchema);
+          const changes = await readJson(request, updateCounterpartSchema, COUNTERPART_BYTES);
           const current = found(store.getCounterpart(id));
           if (changes.workspace && (id === DEFAULT_COUNTERPART_ID || changes.workspace.root !== folder)) {
             throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");

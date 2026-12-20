@@ -15,7 +15,7 @@ const template: CounterpartTemplate = {
 const settings = { provider: "anthropic", model: "claude-test" } as Settings;
 const draft: Draft = {
   template, name: " Dev ", style: "Be concrete.", responsibilities: "Review code\n\n Find missing tests ",
-  access: "write", web: false, apps: [], servers: [], color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
+  access: "write", web: false, apps: [], servers: [], color: "sky", avatar: { kind: "preset", id: "sprout" }, traits: { tone: 80, detail: 60, initiative: 30 },
 };
 const id = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";
 
@@ -23,10 +23,15 @@ it("sends the granted folder, trimmed responsibilities and the default model", (
   expect(creationInput(id, draft, "/work")).toEqual({
     id, templateId: "senior-developer", templateVersion: 1, name: "Dev", role: "Senior Developer", style: "Be concrete.",
     responsibilities: ["Review code", "Find missing tests"], model: { kind: "inherit" }, workspace: { root: "/work", access: "write" },
-    color: "sky", traits: { tone: 80, detail: 60, initiative: 30 },
+    color: "sky", avatar: { kind: "preset", id: "sprout" }, traits: { tone: 80, detail: 60, initiative: 30 },
   });
   expect(creationInput(id, { ...draft, access: "none" }, "/work")?.workspace).toBeNull();
   expect(creationInput(id, draft, null)?.workspace).toBeNull();
+});
+
+it("carries an uploaded avatar into the new counterpart", () => {
+  const avatar = { kind: "upload" as const, data: "data:image/jpeg;base64,/9j/4AAQ" };
+  expect(creationInput(id, { ...draft, avatar }, "/work")?.avatar).toEqual(avatar);
 });
 
 it("sends only the apps, servers and web access that were turned on", () => {
@@ -95,11 +100,13 @@ it("lists waiting work before finished work in the Inbox, each under the counter
   expect(renderToStaticMarkup(<InboxPanel inbox={{ active: [], recent: [] }} profiles={[]} open={() => {}} close={() => {}} />)).toContain("Nothing waiting.");
 });
 
-it("offers only a name and colour for the default Dual, whose replies follow its own prompt", () => {
+it("offers only a name, colour and avatar for the default Dual, whose replies follow its own prompt", () => {
   const dual = { ...profile, id: DEFAULT_COUNTERPART_ID, templateId: "personal", name: "Dual" };
   const html = renderToStaticMarkup(<EditCounterpart api={{} as DesktopApi} profile={dual} working={false}
     dismiss={() => {}} saved={() => {}} reload={() => {}} />);
-  expect(html).toContain("Name and colour");
+  expect(html).toContain("Name, colour and avatar");
+  expect(html).toContain("Built-in · Sprout");
+  expect(html).toContain("Change");
   expect(html).not.toContain("type=\"range\"");
   expect(html).not.toContain("How it should communicate");
 });

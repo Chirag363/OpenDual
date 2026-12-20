@@ -100,6 +100,17 @@ it("creates profiles once, checks revisions and restores archived chat history a
   expect((await create({ ...input, name: "Other" })).status).toBe(409);
   expect(await app.json("/v1/counterparts", counterpartProfilesSchema)).toHaveLength(2);
   expect(await app.json(path, counterpartProfileSchema)).toMatchObject({ role: template.role, revision: 1 });
+  const preset = { kind: "preset", id: "spark" };
+  const upload = { kind: "upload", data: "data:image/png;base64,iVBORw0KGgo=" };
+  const withPreset = { ...input, id: randomUUID(), name: "Spark", avatar: preset };
+  expect(await app.json("/v1/counterparts", counterpartProfileSchema, "POST", withPreset)).toMatchObject({ avatar: preset });
+  const chosen = await app.json(`/v1/counterparts/${withPreset.id}`, counterpartProfileSchema, "PUT", { revision: 1, avatar: upload });
+  expect(chosen).toMatchObject({ avatar: upload, revision: 2 });
+  expect(await app.json(`/v1/counterparts/${withPreset.id}`, counterpartProfileSchema)).toMatchObject({ avatar: upload });
+  expect((await app.raw(`/v1/counterparts/${withPreset.id}`, "PUT", { revision: 2, avatar: { kind: "preset", id: "missing" } })).status).toBe(400);
+  expect((await app.raw(`/v1/counterparts/${withPreset.id}`, "PUT", { revision: 2, avatar: { kind: "upload", data: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" } })).status).toBe(400);
+  expect((await app.raw(`/v1/counterparts/${withPreset.id}`, "PUT", { revision: 2, avatar: { kind: "upload", data: "data:image/png;base64,AAAA" } })).status).toBe(400);
+  expect((await app.raw("/v1/counterparts", "POST", { ...withPreset, id: randomUUID(), name: "Too much", avatar: { kind: "upload", data: `data:image/png;base64,${"A".repeat(128 * 1024)}` } })).status).toBe(400);
   const legacy = await app.create();
   expect(legacy.counterpartId).toBe(DEFAULT_COUNTERPART_ID);
   const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: input.id });
@@ -121,6 +132,7 @@ it("creates profiles once, checks revisions and restores archived chat history a
   await app.host.close();
   const reopened = await fixture({ provider: scriptedProvider([]) }, app.dataDir);
   expect(await reopened.json(path, counterpartProfileSchema)).toMatchObject({ name: "Engineer", status: "archived", revision: 2 });
+  expect(await reopened.json(`/v1/counterparts/${withPreset.id}`, counterpartProfileSchema)).toMatchObject({ avatar: upload, revision: 2 });
   expect(await reopened.json(`/v1/conversations?counterpartId=${input.id}`, conversationsSchema)).toEqual([chat]);
   const restored = await reopened.json(path, counterpartProfileSchema, "PUT", { revision: 2, status: "active" });
   expect(restored).toMatchObject({ status: "active", revision: 3 });

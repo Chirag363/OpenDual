@@ -1,6 +1,9 @@
-import type { CSSProperties, ReactNode } from "react";
-import type { Traits } from "@opendual/protocol";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import type { CounterpartAvatar, Traits } from "@opendual/protocol";
 import { palette, type Color } from "@opendual/conversation";
+import { avatarPresetLabel } from "./avatar-art.tsx";
+import { AvatarPicker } from "./avatar-picker.tsx";
+import { Avatar } from "./identity.tsx";
 
 /** Who a counterpart is: what the wizard asks for and the edit dialog changes. */
 export interface Persona {
@@ -9,6 +12,7 @@ export interface Persona {
   /** One per line. */
   responsibilities: string;
   color: Color;
+  avatar: CounterpartAvatar;
   traits: Traits;
 }
 
@@ -51,22 +55,35 @@ export function PersonaFields({ persona, set, role, templateId, nameOnly, childr
   set: (change: Partial<Persona>) => void;
   role: string | undefined;
   templateId: string | undefined;
-  /** Only the name and colour: the default Dual's replies follow its own prompt, not these fields. */
+  /** Only the name, colour and avatar: the default Dual's replies follow its own prompt, not these fields. */
   nameOnly?: boolean;
   /** More fields, after the name. */
   children?: ReactNode;
 }) {
+  const [pickingAvatar, setPickingAvatar] = useState(false);
   const name = persona.name.trim() || "This counterpart";
+  const avatarProfile = { name: persona.name, color: persona.color, templateId };
+  const avatarText = persona.avatar.kind === "upload" ? "Uploaded image" : `Built-in · ${avatarPresetLabel(persona.avatar.id)}`;
   const nameAndColor = <>
     <label>Name<input value={persona.name} maxLength={80} autoFocus onChange={(event) => set({ name: event.target.value })} /></label>
     <div className="wizard-colors" role="radiogroup" aria-label="Signature colour">Signature colour
       <div>{(Object.keys(palette) as Color[]).map((color) => <button type="button" role="radio" key={color} aria-checked={persona.color === color}
         aria-label={color} className="swatch" style={{ "--cp": palette[color] } as CSSProperties} onClick={() => set({ color })} />)}</div>
     </div>
+    <div className="wizard-avatar wizard-wide">
+      <span className="wizard-avatar-caption">Avatar</span>
+      <button type="button" className="wizard-avatar-button" onClick={() => setPickingAvatar(true)}>
+        <Avatar profile={avatarProfile} avatar={persona.avatar} size={40} />
+        <span className="wizard-avatar-text"><strong>{avatarText}</strong><small>{persona.avatar.kind === "upload" ? "Custom picture" : "From the built-in pack"}</small></span>
+        <span className="wizard-avatar-change">Change</span>
+      </button>
+      {pickingAvatar && <AvatarPicker avatar={persona.avatar} profile={avatarProfile} close={() => setPickingAvatar(false)}
+        confirm={(avatar) => { set({ avatar }); setPickingAvatar(false); }} />}
+    </div>
   </>;
   if (nameOnly) {
     return <fieldset>
-      <legend>Name and colour</legend>
+      <legend>Name, colour and avatar</legend>
       <div className="settings-grid wizard-grid">{nameAndColor}</div>
     </fieldset>;
   }
@@ -91,7 +108,7 @@ export function PersonaFields({ persona, set, role, templateId, nameOnly, childr
     </fieldset>
     <aside className="wizard-preview" aria-label="Preview" style={{ "--cp": palette[persona.color] } as CSSProperties}>
       <div className="panel-identity">
-        <span className="avatar" style={{ width: 48, height: 48, fontSize: 20 }} aria-hidden="true">{(persona.name.trim() || "?").slice(0, 1).toUpperCase()}</span>
+        <Avatar profile={avatarProfile} avatar={persona.avatar} size={48} />
         <div><h3>{name}</h3>{role && <span className="role-chip">{role}</span>}</div>
       </div>
       <p className="wizard-sample">{sampleReply(templateId, persona.traits)}</p>
