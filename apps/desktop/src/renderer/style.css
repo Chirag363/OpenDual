@@ -448,7 +448,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .two-circles g, .two-circles circle { transition: transform 900ms var(--ease-out), fill 600ms var(--ease-out), stroke 600ms var(--ease-out); }
 .two-circles text { text-anchor: middle; fill: var(--text); }
 .circle-you { fill: none; stroke: var(--text); stroke-width: 1.5; }
-.circle-dual { fill: var(--bg-rail); stroke: var(--live); stroke-width: 1.5; stroke-dasharray: 3 5; }
+.circle-dual { fill: var(--bg-rail); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 5; }
 .two-circles[data-awake] .circle-dual { fill: var(--accent); stroke: var(--accent); stroke-dasharray: none; }
 .two-circles .circle-name { font: 400 20px/1 var(--font-display); }
 .two-circles .circle-fact { font-size: 11px; fill: var(--text-2); }
