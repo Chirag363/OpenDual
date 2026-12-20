@@ -23,3 +23,11 @@ describe("tool hooks for outside tools", () => {
     expect(decide(policy, "blocked", "read", true)).toBe("deny");
   });
 });
+
+it("asks for what only the owner can answer, even when everything else runs on its own", async () => {
+  const policy = { ...DEFAULT_POLICY, autoApprove: true, tools: { blocked: "deny" as const, open: "allow" as const } };
+  expect(decide(policy, "create", "write", true)).toBe("allow");
+  expect(decide(policy, "create", "write", "owner")).toBe("ask");
+  expect(decide(policy, "open", "read", "owner")).toBe("ask");
+  expect(decide(policy, "blocked", "write", "owner")).toBe("deny");
+});

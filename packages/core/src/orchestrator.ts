@@ -6,7 +6,7 @@ import type { HistoryRequest, RunResult } from "./loop.ts";
 import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { Tool } from "./tools.ts";
-import type { EventSink, MessageParam, Provider } from "./types.ts";
+import { DEFAULT_LIMITS, type EventSink, type MessageParam, type Provider } from "./types.ts";
 
 /** What the model and the owner read for a request the host could not finish. */
 export const INTERRUPTED_NOTE =
@@ -230,10 +230,15 @@ export class Orchestrator {
     if (active?.id === run.id) active.controller.abort();
   }
 
-  answer(approval: Approval, decision: ApprovalDecision): Approval | undefined {
+  /**
+   * Records the owner's answer and lets the run go on. `onApprove` runs first, only while the approval can still be
+   * answered, in the transaction that saves the answer. What it returns is saved with the approval; if it throws,
+   * nothing is saved and the approval stays pending.
+   */
+  answer(approval: Approval, decision: ApprovalDecision, onApprove?: () => Pick<Approval, "choice">): Approval | undefined {
     const waiter = this.waiting.get(approval.id);
     if (approval.status !== "pending" || !waiter || waiter.signal.aborted || this.now() >= approval.expiresAt) return;
-    const updated = this.updateApproval(approval, decision === "approve" ? "approved" : "rejected");
+    const updated = this.updateApproval(approval, decision === "approve" ? "approved" : "rejected", decision === "approve" ? onApprove : undefined);
     waiter.settle(updated.status === "approved");
     return updated;
   }
@@ -323,7 +328,7 @@ export class Orchestrator {
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approve: async (request) => {
-          const grant = unasked || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
+          const grant = unasked || request.alwaysAsk === "owner" || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
           return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace);
         },
         handOff: (task) => {
@@ -353,7 +358,9 @@ export class Orchestrator {
       } }),
       id: this.options.newId(), runId: run.id, conversationId: run.conversationId,
       tool: request.tool, actionClass: request.actionClass, input: request.input,
-      status: "pending", createdAt: at, expiresAt: at + timeout, resolvedAt: null,
+      status: "pending", createdAt: at, resolvedAt: null,
+      // The run's own deadline ends the wait too, so the owner is never shown more time than there is.
+      expiresAt: Math.min(at + timeout, (run.startedAt ?? at) + DEFAULT_LIMITS.deadlineMs),
     };
     return new Promise((resolve) => {
       const settle = (approved: boolean) => {
@@ -384,11 +391,12 @@ export class Orchestrator {
     });
   }
 
-  private updateApproval(approval: Approval, status: Approval["status"]): Approval {
-    const updated = { ...approval, status, resolvedAt: this.now() };
-    const event = this.store.transaction(() => {
+  private updateApproval(approval: Approval, status: Approval["status"], first?: () => Pick<Approval, "choice">): Approval {
+    const { updated, event } = this.store.transaction(() => {
+      const updated: Approval = { ...approval, ...first?.(), status, resolvedAt: this.now() };
       this.store.saveApproval(updated);
-      return this.append({ id: approval.runId, conversationId: approval.conversationId }, { type: "approval.updated", approval: updated });
+      const event = this.append({ id: approval.runId, conversationId: approval.conversationId }, { type: "approval.updated", approval: updated });
+      return { updated, event };
     });
     this.options.publish(event);
     return updated;

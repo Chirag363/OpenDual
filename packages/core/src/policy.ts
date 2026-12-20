@@ -6,7 +6,7 @@ export interface ApprovalRequest {
   actionClass: ActionClass;
   input: unknown;
   /** The tool asks before every call, whatever the policy allows. */
-  alwaysAsk?: boolean;
+  alwaysAsk?: boolean | "owner";
   signal: AbortSignal;
 }
 
@@ -17,7 +17,7 @@ export type Answer = boolean | { grant: string };
 export type Approver = (request: ApprovalRequest) => Promise<Answer>;
 
 export interface Policy {
-  /** Run every available tool without an approval prompt. */
+  /** Run every available tool without an approval prompt, except those only the owner can answer. */
   autoApprove?: boolean;
   classes: Record<ActionClass, Decision>;
   /** Per-tool decisions win over the class decision. */
@@ -32,8 +32,9 @@ export const DEFAULT_POLICY: Policy = {
   approvalTimeoutMs: 120_000,
 };
 
-export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk = false): Decision {
+export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk: boolean | "owner" = false): Decision {
   const decision = (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
+  if (alwaysAsk === "owner") return decision === "deny" ? "deny" : "ask";
   if (policy.autoApprove) return decision === "deny" ? "deny" : "allow";
   const asks = alwaysAsk || (policy.askBeyondRead === true && actionClass !== "read");
   return asks && decision === "allow" ? "ask" : decision;
