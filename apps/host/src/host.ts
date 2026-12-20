@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
+import { acceptProposal, counterpartTools, createProfile, requireRoom, type NewCounterpartOptions } from "./new-counterpart.ts";
+import { RequestError } from "./request-error.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { codexModels } from "@opendual/core/providers/codex";
 import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
@@ -18,9 +20,9 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
+  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
-  type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
@@ -95,16 +97,6 @@ const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
 /** How many actions one page of the audit list holds. */
 const AUDIT_PAGE = 50;
-
-class RequestError extends Error {
-  readonly status: number;
-  readonly code: ErrorCode | undefined;
-  constructor(status: number, message: string, code?: ErrorCode) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
 
 function validate<T>(schema: ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
@@ -266,9 +258,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
     redact: options.redactProviderError ?? secretRedactor(process.env),
   });
+  const folder = options.grantable?.workspace?.root;
+  const newCounterpart: NewCounterpartOptions = {
+    store, folder, now: () => options.scheduleClock.now(),
+    timeZone: () => settings().owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
   // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
   const tools = options.grantable
-    ? [...options.tools, ...self.tools.filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
+    ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
@@ -285,7 +282,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       facts: self.facts(counterpart, running),
     });
   };
-  const folder = options.grantable?.workspace?.root;
   const manager = runManager({
     grantable: options.grantable,
     standingGrant: (run, request) => {
@@ -467,7 +463,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           return respond(response, 202, found(store.getRun(event.runId)));
         }
         case "approval.answer": {
-          const approval = manager.answer(found(store.getApproval(event.approvalId)), event.decision);
+          const asked = found(store.getApproval(event.approvalId));
+          const proposed = asked.tool === PROPOSE_COUNTERPART;
+          if (event.counterpart && !proposed) throw new RequestError(400, "This approval does not create a counterpart.");
+          const approval = manager.answer(asked, event.decision, proposed ? () => acceptProposal(newCounterpart, asked, event.counterpart) : undefined);
           if (!approval) throw new RequestError(409, "This approval is no longer pending.", "approval-closed");
           return respond(response, 200, approval);
         }
@@ -518,24 +517,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema);
-        if (input.workspace && input.workspace.root !== folder) {
-          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
-        }
-        const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
-        if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
-        const profile = counterpartProfileSchema.parse({
-          role: template.role, style: template.style, responsibilities: template.responsibilities,
-          model: { kind: "inherit" }, mode: "copilot", status: "active", revision: 1, ...input,
-        });
-        const existing = store.getCounterpart(input.id);
-        if (existing) {
-          if (input.id !== DEFAULT_COUNTERPART_ID && isDeepStrictEqual(existing, profile)) {
-            return respond(response, 200, existing);
-          }
-          throw new RequestError(409, "This counterpart ID is already in use.");
-        }
-        store.createCounterpart(profile);
-        return respond(response, 201, profile);
+        const { profile, created } = createProfile({ store, folder }, input);
+        return respond(response, created ? 201 : 200, profile);
       }
       if (id && idSchema.safeParse(id).success) {
         if (method === "GET") return respond(response, 200, found(store.getCounterpart(id)));
@@ -551,6 +534,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
             throw new RequestError(409, "The default Dual must stay active.");
           }
+          if (current.status === "archived" && changes.status === "active") requireRoom(store);
           const updated = { ...current, ...changes, revision: changes.revision + 1 };
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");

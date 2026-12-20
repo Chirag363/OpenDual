@@ -30,6 +30,8 @@ They run only while OpenDual is open on this computer. Missed times run once, to
 
 A counterpart is another Dual with its own role, chats and memory. Choose **+** beside **Counterparts** in the sidebar, pick a role and choose what it may use. It can only use what you grant it.
 
+Or ask your Dual in a chat, for example "make me a Dual that tracks my invoices". It shows a card where you can change the name and role and turn on each access; everything is off until you do. Automations it suggests are created paused. Approving the card from your phone creates it with no access.
+
 Open its panel to change its name and personality, its **Abilities**, its model or its daily token limit, or to pause or archive it.
 
 ## Project folder
