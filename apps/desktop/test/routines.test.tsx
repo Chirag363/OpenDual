@@ -58,16 +58,16 @@ it("unwraps the stored instructions of one-off scheduled work", () => {
 it("shows the name, schedule, status, last result and row actions of an automation", () => {
   const html = renderToStaticMarkup(<RoutineRow item={{ ...entry, routine: { ...entry.routine, name: "Morning briefing", enabled: false } }}
     name="Sam" archived={false} busy={false} toggle={() => {}} run={() => {}} remove={() => {}} edit={() => {}} open={() => {}} />);
-  for (const text of ["Morning briefing", "Sam", "Every day · 08:00", "Paused", "done", "Drafts only", "Edit", "Run now", "Delete", 'role="switch"'])
+  for (const text of ["Morning briefing", "Sam", "Every day at", "Paused", "done", "Drafts only", 'aria-label="More actions for Morning briefing"', 'role="switch"'])
     expect(html).toContain(text);
   expect(html).not.toContain("checked");
 });
 
-it("shows a reminder's owner-facing text, due time and actions without a toggle", () => {
+it("shows a reminder's owner-facing text and due time without a toggle", () => {
   const item: OneOffEntry = { conversation: entry.conversation, last: null, upcoming: [],
     routine: { kind: "reminder", id: "r", conversationId: "chat", dueAt: today.getTime(),
       prompt: `Deliver this scheduled reminder to the owner.\n${JSON.stringify("Call the dentist")}` } };
   const html = renderToStaticMarkup(<OneOffRow item={item} name="Sam" busy={false} run={() => {}} remove={() => {}} open={() => {}} />);
-  for (const text of ["Reminder", "Call the dentist", "Runs once, scheduled for", "Run now", "Delete"]) expect(html).toContain(text);
+  for (const text of ["Reminder", "Call the dentist", "Runs once,", 'aria-label="More actions for Reminder"']) expect(html).toContain(text);
   expect(html).not.toContain('role="switch"');
 });
