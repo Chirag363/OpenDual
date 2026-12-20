@@ -133,7 +133,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
             <input ref={keyInput} type="password" aria-label="Composio API key" autoComplete="off" placeholder="Composio API key" value={key}
               maxLength={4096} disabled={!state.key.available || busy === "key"} onChange={(event) => setKey(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter" && key.trim()) saveKey(); }} />
-            <button type="button" className="button button-green" disabled={!key.trim() || !state.key.available || busy === "key"} onClick={saveKey}>
+            <button type="button" className="button button-primary" disabled={!key.trim() || !state.key.available || busy === "key"} onClick={saveKey}>
               {busy === "key" ? "Checking" : "Turn on"}
             </button>
           </div>
@@ -158,7 +158,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
             : <p className="key-state">No apps match that search.</p>)}
         </>}
         <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
-        {!state && !problem && <p className="key-state">Loading apps…</p>}
+        {!state && !problem && <p className="key-state">Loading appsâ€¦</p>}
 
         {state && hasKey && <details className="apps-advanced">
           <summary>Composio key</summary>

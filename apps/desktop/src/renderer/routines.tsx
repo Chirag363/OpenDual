@@ -30,10 +30,10 @@ export function describeCron(cron: string) {
   const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
   if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return cron;
   const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
-  if (dayOfMonth !== "*" || month !== "*") return `Custom · ${cron}`;
+  if (dayOfMonth !== "*" || month !== "*") return `Custom Â· ${cron}`;
   const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
     : /^[0-6]$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : cron;
-  return `${repeat} · ${clock}`;
+  return `${repeat} Â· ${clock}`;
 }
 
 /** The picker state for an existing cron schedule, or undefined when only a raw expression can show it. */
@@ -98,13 +98,13 @@ export function RoutineRow({ item, name, archived, busy, toggle, run, remove, ed
 }) {
   const { routine, conversation, last } = item;
   const enabled = routine.enabled !== false;
-  const status = archived ? "Archived" : !enabled ? "Paused" : `Next · ${date.format(routine.dueAt)} ${time.format(routine.dueAt)}`;
+  const status = archived ? "Archived" : !enabled ? "Paused" : `Next Â· ${date.format(routine.dueAt)} ${time.format(routine.dueAt)}`;
   const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
   return <article className="routine-row">
     <div>
-      <button type="button" className="link-button" onClick={open}>{routine.name ?? conversation.title} · {conversation.title}</button>
+      <button type="button" className="link-button" onClick={open}>{routine.name ?? conversation.title} Â· {conversation.title}</button>
       <p>{routine.prompt}</p>
-      <small>{name} · {describeCron(routine.cron)} ({routine.timeZone}) · {status} · Last · {last?.replaceAll("_", " ") ?? "No results yet"} · {routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed"}</small>
+      <small>{name} Â· {describeCron(routine.cron)} ({routine.timeZone}) Â· {status} Â· Last Â· {last?.replaceAll("_", " ") ?? "No results yet"} Â· {routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed"}</small>
       {routine.skipReason && <small>{skipped[routine.skipReason]}</small>}
       <Actions busy={busy || archived} run={run} remove={remove} extra={!archived && <button type="button" className="quiet-button" disabled={busy} onClick={edit}>Edit</button>} />
     </div>
@@ -120,9 +120,9 @@ export function OneOffRow({ item, name, busy, run, remove, open }: {
   const { label, text } = oneOffText(routine);
   return <article className="routine-row">
     <div>
-      <button type="button" className="link-button" onClick={open}>{label} · {conversation.title}</button>
+      <button type="button" className="link-button" onClick={open}>{label} Â· {conversation.title}</button>
       <p>{text}</p>
-      <small>{name} · Runs once, scheduled for {date.format(routine.dueAt)} {time.format(routine.dueAt)}</small>
+      <small>{name} Â· Runs once, scheduled for {date.format(routine.dueAt)} {time.format(routine.dueAt)}</small>
       <Actions busy={busy} run={run} remove={remove} />
     </div>
   </article>;
@@ -215,7 +215,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
           </label>
           <label>Deliver to
             <select required value={chat} onChange={(event) => setChat(event.target.value)}>
-              {!chats?.length && <option value="">{chats ? "Start a chat first" : "Loading chats…"}</option>}
+              {!chats?.length && <option value="">{chats ? "Start a chat first" : "Loading chatsâ€¦"}</option>}
               {chats?.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
             </select>
           </label>
@@ -234,9 +234,9 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
               if (!edited) setPrompt(accounts.find((entry) => entry.id === value)?.app === "gmail"
                 ? "Summarize the new mail and draft replies for my review." : "Draft a short briefing for each upcoming meeting.");
             }}>
-              <option value="">{connections ? "Choose an account" : "Loading accounts…"}</option>
+              <option value="">{connections ? "Choose an account" : "Loading accountsâ€¦"}</option>
               {accounts.map((entry) => <option key={entry.id} value={entry.id}>
-                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} · {entry.alias} [{entry.id}]
+                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} Â· {entry.alias} [{entry.id}]
               </option>)}
             </select>
             {connections && !accounts.length && "Connect Gmail or Google Calendar in Settings and allow the account in Abilities."}
@@ -248,7 +248,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
         {!event && <><label>Repeat<select value={repeat} onChange={(event) => setRepeat(event.target.value)}>
           <option value="*">Every day</option><option value="1-5">Weekdays</option>
           {days.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
-          <option value="custom">Custom schedule…</option>
+          <option value="custom">Custom scheduleâ€¦</option>
         </select></label>
           {repeat === "custom" ? <label>Cron expression
             <input required value={raw} placeholder="m h dom mon dow, e.g. */30 9-17 * * 1-5" onChange={(change) => setRaw(change.target.value)} />
@@ -258,7 +258,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
           </select></label></>}
       </div>
       {editing ? <p className="routine-note">The next run is recalculated from the new schedule when you save.</p>
-        : event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>
+        : event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chatâ€™s model. It drafts here and sends nothing.</p>
         : <>
           <label className="phone-toggle"><input type="checkbox" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} />Let it read and save project files</label>
           {!canSave && <p className="settings-note">Give {person?.name} read + write access to the project folder in Abilities first.</p>}
@@ -267,7 +267,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
         </>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="routine-bar"><button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
-        <button className="button button-green" disabled={editing ? !prompt.trim() || !cronLike(repeat, raw) : !chat || !prompt.trim() || (event && !source)}>
+        <button className="button button-primary" disabled={editing ? !prompt.trim() || !cronLike(repeat, raw) : !chat || !prompt.trim() || (event && !source)}>
           {editing ? "Save changes" : "Save automation"}</button></div>
     </fieldset>
   </form>;
@@ -351,11 +351,11 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
           <button type="button" aria-pressed={!week} onClick={() => setWeek(false)}>List</button>
           <button type="button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
         </div>
-        <button className="button button-green" onClick={() => setCreating(true)}>New automation</button>
+        <button className="button button-primary" onClick={() => setCreating(true)}>New automation</button>
       </div>
       <p className="routine-note">Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.</p>
       {(saveError || error) && <p className="inline-error" role="alert">{saveError || error}</p>}
-      {!items && !error && <p className="routine-note" role="status">Loading automations…</p>}
+      {!items && !error && <p className="routine-note" role="status">Loading automationsâ€¦</p>}
       {items && !rows.length && !triggers.length && <p className="routine-note">No automations yet. Try a daily briefing or a weekly summary.</p>}
       {!week && rows.map((item) => {
         const routine = item.routine;
@@ -379,8 +379,8 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
           <div>
             <button type="button" className="link-button" onClick={() => open(item.counterpartId, item.conversationId)}>{item.title}</button>
             <p>{item.prompt}</p>
-            <small>{person?.name} · {item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"} [{item.account}] · {archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"} · Drafts only</small>
-            <small>Last · {item.last?.replaceAll("_", " ") ?? "No results yet"}</small>
+            <small>{person?.name} Â· {item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"} [{item.account}] Â· {archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"} Â· Drafts only</small>
+            <small>Last Â· {item.last?.replaceAll("_", " ") ?? "No results yet"}</small>
             {item.skipped && <small>{skipped[item.skipped]}</small>}
           </div>
           <input type="checkbox" role="switch" className="switch" checked={item.enabled && !archived} aria-label={`Enable ${item.title}`}
@@ -394,8 +394,8 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
             <div>{events.length === 0 ? "Free" : events.map(({ item, at }) =>
               <button key={item.routine.id + at} onClick={() => show(item)}>
                 <time>{time.format(at)}</time> {item.routine.kind === "cron"
-                  ? `${item.routine.name ?? profile(item)?.name ?? "Automation"} · ${item.routine.prompt}`
-                  : `${oneOffText(item.routine).label} · ${oneOffText(item.routine).text}`}
+                  ? `${item.routine.name ?? profile(item)?.name ?? "Automation"} Â· ${item.routine.prompt}`
+                  : `${oneOffText(item.routine).label} Â· ${oneOffText(item.routine).text}`}
               </button>)}</div>
           </section>)}
         {rows.some((item) => item.upcoming.length === 100) && <p className="routine-note">Showing up to 100 times per automation.</p>}

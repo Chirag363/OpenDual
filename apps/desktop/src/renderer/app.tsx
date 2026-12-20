@@ -391,7 +391,7 @@ export function App({ api }: { api: DesktopApi }) {
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
                     allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
-                  {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
+                  {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is workingâ€¦</p>}
                   {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}
                 </Reply>
               </section>;
@@ -421,10 +421,10 @@ export function App({ api }: { api: DesktopApi }) {
           </div>}
           {archived && me ? <div className="archived-bar" role="status">
             <span><strong>{name} is archived.</strong> Its chats are read-only, and its automations are paused.</span>
-            <button type="button" className="button button-green" onClick={() => void bringBack(me, { status: "active" })}><RotateCcw aria-hidden="true" />Restore</button>
+            <button type="button" className="button button-primary" onClick={() => void bringBack(me, { status: "active" })}><RotateCcw aria-hidden="true" />Restore</button>
           </div> : me?.paused ? <div className="archived-bar" role="status">
             <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating automations skip.</span>
-            <button type="button" className="button button-green" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
+            <button type="button" className="button button-primary" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
           </div> : <form className="composer" onSubmit={(event) => void send(event)}>
             <textarea ref={composer} aria-label={`Message ${name}`} placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}

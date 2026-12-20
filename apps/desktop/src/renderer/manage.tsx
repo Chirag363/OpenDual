@@ -60,7 +60,7 @@ export function EditCounterpart({ api, profile, working, dismiss, saved, reload 
   return <Frame title={`Edit ${profile.name}`} dismiss={dismiss} wide={!isDefault} footer={<>
     {problem ? <p role="alert" className="inline-error">{problem}</p> : working && <p>Saving stops what {profile.name} is working on now.</p>}
     <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
-    <button type="button" className="button button-green" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
+    <button type="button" className="button button-primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
   </>}>
     <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} role={role.trim()} templateId={profile.templateId}
       nameOnly={isDefault}>

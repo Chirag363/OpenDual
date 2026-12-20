@@ -64,14 +64,14 @@ export function ApprovalCard({ approval, decide, allow, who }: {
       {approval.actionClass === "commitment" && <p className="settings-note">The commitment details are written by the assistant. Check that the arguments do what they describe.</p>}
       <pre dir="ltr" className={preview.kind === "diff" ? "approval-diff" : undefined}>
         {preview.lines.map((line, index) => <span key={index} data-added={preview.kind === "diff" && index > 0 ? "" : undefined}>{line}{"\n"}</span>)}
-        {preview.more > 0 && <span className="approval-more">… {preview.more} more lines</span>}
+        {preview.more > 0 && <span className="approval-more">â€¦ {preview.more} more lines</span>}
       </pre>
       {pending && <div className="approval-actions">
         <span className="timer">{seconds ? `Expires in ${countdown}` : "Expiring"}</span>
         <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => void answer("reject")}>Decline</button>
         {folder && <button type="button" className="button button-line" disabled={saving || !seconds} title={`For 30 days, up to 10 saves a day in ${folder}`}
           onClick={() => void always()}>Approve and always allow in {folder}</button>}
-        <button type="button" className="button button-green" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
+        <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
       </div>}
       {note && <p className="settings-note" role="status">{note}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}

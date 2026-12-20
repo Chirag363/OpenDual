@@ -42,7 +42,7 @@ async function start() {
   const window = new BrowserWindow({
     width: 1240, height: 820, minWidth: 760, minHeight: 590, show: false,
     title: "OpenDual", icon: join(__dirname, "icon.ico"),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#161614" : "#f7f6f2",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#121214" : "#f7f5f1",
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,

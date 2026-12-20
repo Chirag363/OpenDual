@@ -57,7 +57,7 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
   const shapeNames = { circle: "Round", squircle: "Tile", arch: "Arch", pebble: "Stone", diamond: "Cut" } as const;
   const label = choice.kind === "upload"
     ? "Uploaded image"
-    : `Built-in · ${avatarPresetLabel(choice.id)} · ${shapeNames[avatarPresetMeta(choice.id).shape]}`;
+    : `Built-in Â· ${avatarPresetLabel(choice.id)} Â· ${shapeNames[avatarPresetMeta(choice.id).shape]}`;
 
   return <dialog ref={dialog} className="settings avatar-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); close(); }}>
     <header className="settings-heading">
@@ -106,7 +106,7 @@ export function AvatarPicker({ avatar, profile, close, confirm }: {
     </div>
     <footer className="settings-footer">
       <button type="button" className="quiet-button" onClick={close}>Cancel</button>
-      <button type="button" className="button button-green" disabled={uploading} onClick={() => confirm(choice)}>Use avatar</button>
+      <button type="button" className="button button-primary" disabled={uploading} onClick={() => confirm(choice)}>Use avatar</button>
     </footer>
   </dialog>;
 }

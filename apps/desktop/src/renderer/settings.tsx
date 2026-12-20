@@ -97,7 +97,7 @@ function AppearanceSection() {
       <legend>Quiet hours</legend>
       <label className="phone-toggle"><input type="checkbox" checked={hours.enabled}
         onChange={(event) => change({ ...hours, enabled: event.target.checked })} />Hide unread dots for finished work</label>
-      <p className="settings-note">Uses this computer’s clock. Routines still run.</p>
+      <p className="settings-note">Uses this computerâ€™s clock. Routines still run.</p>
       {hours.enabled && <div className="settings-grid">
         {(["start", "end"] as const).map((key) => <label key={key}>{key === "start" ? "From" : "Until"}
           <input type="time" value={hours[key]} onChange={(event) => { if (event.target.value) change({ ...hours, [key]: event.target.value }); }} />
@@ -212,7 +212,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   async function testConnection() {
     if (!settings) return;
     const tested = ++tests.current;
-    setCheck({ ok: false, text: "Testing…", testing: true });
+    setCheck({ ok: false, text: "Testingâ€¦", testing: true });
     const outcome = await api.models(settings.provider, settings.baseUrl).then((models) => ({ models }),
       (error: unknown) => ({ error: errorText(error, "Could not reach the provider.") }));
     if (tested === tests.current) setCheck(checkConnection(settings, outcome));
@@ -430,12 +430,12 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                       if (event.target.value === "__other__") setTyping(true);
                       else setSettings({ ...settings, model: event.target.value });
                     }}>
-                      {!settings.model && <option value="" disabled>{models.loading ? "Loading models…" : "Choose a model"}</option>}
+                      {!settings.model && <option value="" disabled>{models.loading ? "Loading modelsâ€¦" : "Choose a model"}</option>}
                       {codexDefault && <option value="default">Automatic{standard ? ` (${standard.name ?? standard.id})` : ""}</option>}
                       {models.list.map((model) => <option key={model.id} value={model.id}>
-                        {model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}{model.isDefault && !codexDefault ? " (default)" : ""}
+                        {model.name && model.name !== model.id ? `${model.name} Â· ${model.id}` : model.id}{model.isDefault && !codexDefault ? " (default)" : ""}
                       </option>)}
-                      <option value={"__other__"}>Other model ID…</option>
+                      <option value={"__other__"}>Other model IDâ€¦</option>
                     </select></label>;
                   }
                   return <label>Model<input required maxLength={160} value={settings.model}
@@ -484,14 +484,14 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
             </fieldset>}
           </form>
-        ) : !feedback && <p className="key-state">Loading settings…</p>)}
+        ) : !feedback && <p className="key-state">Loading settingsâ€¦</p>)}
         {/* Without settings there is no form, but a key can still be fixed. */}
         {tab === "model" && !settings && keyBox}
       </div>
       </div>
       {saves && <footer className="settings-footer">
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "inline-error" : ""}>{feedback.text}</p>}
-        <button type="submit" className="button button-green" form="owner-settings" disabled={!settings || busy}>Save changes</button>
+        <button type="submit" className="button button-primary" form="owner-settings" disabled={!settings || busy}>Save changes</button>
       </footer>}
     </dialog>
   );

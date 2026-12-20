@@ -20,7 +20,7 @@ const dials = [
 const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
   if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
-  return `${count.format(messages)} ${messages === 1 ? "message" : "messages"} · ${count.format(inputTokens)} tokens read · ${count.format(outputTokens)} written`;
+  return `${count.format(messages)} ${messages === 1 ? "message" : "messages"} Â· ${count.format(inputTokens)} tokens read Â· ${count.format(outputTokens)} written`;
 }
 
 /** The model a chat runs on: its own, else the counterpart's, else the owner's default. */
@@ -127,7 +127,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
         <section>
           <h3>Last {typeof usage === "object" ? usage.days : 30} days</h3>
-          <p className="panel-note">{!usage ? "Loading…" : usage === "failed" ? "Could not load usage." : usageText(usage)}</p>
+          <p className="panel-note">{!usage ? "Loadingâ€¦" : usage === "failed" ? "Could not load usage." : usageText(usage)}</p>
           <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
         </section>
 
@@ -144,7 +144,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
         {scoped && <section className="panel-manage">
           {profile.status === "archived"
-            ? <button type="button" className="button button-green" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
+            ? <button type="button" className="button button-primary" onClick={restore}><RotateCcw aria-hidden="true" />Restore {profile.name}</button>
             : <button type="button" className="button button-line" onClick={archive}><Archive aria-hidden="true" />Archive {profile.name}</button>}
         </section>}
       </div>}
@@ -172,7 +172,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
       {tab === "memory" && <div className="panel-body">
         <p className="panel-note">{scoped ? "Private unless shared in Settings." : "Saved by the default Dual."}</p>
-        {!facts && <p className="panel-note" role="status">Loading…</p>}
+        {!facts && <p className="panel-note" role="status">Loadingâ€¦</p>}
         {facts?.length === 0 && <p className="panel-note">Nothing remembered yet.</p>}
         {!!facts?.length && <div className="facts">{facts.map((fact) => <div className="fact" key={fact.id}>
           <span>{fact.text} {fact.source === "learned" && <span className="action-tag">Learned</span>}</span>

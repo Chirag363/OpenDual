@@ -76,7 +76,7 @@ export function McpSection({ api }: { api: DesktopApi }) {
         <p className="settings-note">Give OpenDual tools from any server that speaks MCP. Adding one checks that it answers, then restarts the local host.</p>
         {servers && servers.length > 0 && <ul className="device-list">
           {servers.map((server) => <li key={server.name} className="connected">
-            <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.signedIn ? " · token saved" : ""}</small></span>
+            <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.signedIn ? " Â· token saved" : ""}</small></span>
             <button type="button" className="quiet-button" onClick={() => {
               setBusy(server.name);
               void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))
@@ -123,7 +123,7 @@ export function McpSection({ api }: { api: DesktopApi }) {
           <div className="mcp-actions">
             {tokenFor?.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(tokenFor.tokenUrl!)}>Create a {tokenFor.title} token</button>}
             {tokenFor && <button type="button" className="quiet-button" onClick={() => { setTokenFor(undefined); setForm({ name: "", url: "", token: "", command: "" }); }}>Cancel</button>}
-            <button type="submit" className="button button-green">{busy && !presets.some((preset) => preset.name === busy && preset.token === "none") ? "Checking" : "Add server"}</button>
+            <button type="submit" className="button button-primary">{busy && !presets.some((preset) => preset.name === busy && preset.token === "none") ? "Checking" : "Add server"}</button>
           </div>
         </form>
         {kind === "command" && <p className="settings-note">Put a part that contains spaces in double quotes.</p>}
