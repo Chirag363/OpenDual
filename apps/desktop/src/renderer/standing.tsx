@@ -16,7 +16,7 @@ export function folderOf(input: unknown): string | undefined {
 }
 
 export function grantDetail({ expiresAt, perDay, usedToday }: StandingGrant): string {
-  return `${expiresAt === null ? "Until you remove it" : `Until ${day.format(expiresAt)}`} Â· ${usedToday} of ${perDay} saves used in the last 24 hours`;
+  return `${expiresAt === null ? "Until you remove it" : `Until ${day.format(expiresAt)}`} · ${usedToday} of ${perDay} saves used in the last 24 hours`;
 }
 
 /** The folders a counterpart may save in without asking: what, where, until when, and a way to take it back. */
@@ -71,7 +71,7 @@ export function AlwaysAllowed({ api, id, name, writes, working, paused }: {
     <h3 id="always-allowed">Always allowed</h3>
     <p className="panel-note">Folders {name} can save files in without asking, when you or your routine asked for the work. Promises, sending, and work an app event started still ask every time. Any kind of file counts, scripts included, so choose a folder that only holds results.</p>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
-    {!grants && !problem && <p className="panel-note" role="status">Loadingâ€¦</p>}
+    {!grants && !problem && <p className="panel-note" role="status">Loading…</p>}
     {grants?.length === 0 && <p className="panel-note">No folders yet.</p>}
     {grants?.map((grant) => <Ability key={grant.id} icon={FolderCheck} name={`Save files in ${grant.folder}`} detail={grantDetail(grant)}>
       <button type="button" className="button button-line" disabled={busy} aria-label={`Stop always allowing ${grant.folder}`}

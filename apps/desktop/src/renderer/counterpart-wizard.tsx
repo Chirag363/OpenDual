@@ -118,7 +118,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
         {step === "role" && <fieldset>
           <legend>Choose a role</legend>
           <p className="settings-note">Each counterpart has its own chats and memory. It can only use what you grant it.</p>
-          {!templates && !problem && <p role="status">Loadingâ€¦</p>}
+          {!templates && !problem && <p role="status">Loading…</p>}
           <div className="setup-tasks">
             {templates?.map((template) => <button type="button" key={template.id} aria-pressed={draft.template?.id === template.id} onClick={() => choose(template)}>
               <strong>{template.role}</strong>
@@ -142,7 +142,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
         {step === "review" && <fieldset>
           <legend>Review</legend>
           <dl className="wizard-review">
-            <dt>Name</dt><dd>{name} Â· {draft.template?.role}</dd>
+            <dt>Name</dt><dd>{name} · {draft.template?.role}</dd>
             <dt>Handles</dt><dd>{draft.responsibilities.split("\n").filter((line) => line.trim()).join(", ") || "Nothing listed yet"}</dd>
             <dt>Files</dt><dd>{input?.workspace ? `${input.workspace.access === "write" ? "Read and write" : "Read only"} in ${input.workspace.root}` : "No access"}</dd>
             <dt>Web pages</dt><dd>{draft.web ? "Can open them" : "No access"}</dd>

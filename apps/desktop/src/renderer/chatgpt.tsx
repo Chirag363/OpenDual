@@ -60,7 +60,7 @@ export function useChatGpt(api: DesktopApi, on = true) {
 export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: ReturnType<typeof useChatGpt> }) {
   const { status, busy, problem, recheck, connect, cancel, disconnect } = chatGpt;
   return <div className="chatgpt" role="status">
-    {!status ? <p>Checking ChatGPTâ€¦</p>
+    {!status ? <p>Checking ChatGPT…</p>
       : !status.found ? <>
         <p>ChatGPT sign-in goes through OpenAI's Codex app, which isn't on this computer yet. Install it, then check again.</p>
         <button type="button" className="button button-line" onClick={() => void api.openLink(CODEX_PAGE).catch(() => {})}>Get Codex</button>
@@ -75,7 +75,7 @@ export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: 
         <button type="button" className="quiet-button" disabled={busy} onClick={disconnect}>Disconnect</button>
       </> : <>
         <p>Use the ChatGPT plan you already pay for. You sign in on OpenAI's own page, so OpenDual never sees your password.</p>
-        <button type="button" className="button button-primary" disabled={busy} onClick={connect}>{busy ? "Openingâ€¦" : "Connect ChatGPT"}</button>
+        <button type="button" className="button button-primary" disabled={busy} onClick={connect}>{busy ? "Opening…" : "Connect ChatGPT"}</button>
       </>}
     {problem && !status?.signingIn && <p className="inline-error">{problem}</p>}
     {status?.found && <p className="settings-note">This sign-in is only for OpenDual. Codex in your terminal keeps its own.</p>}

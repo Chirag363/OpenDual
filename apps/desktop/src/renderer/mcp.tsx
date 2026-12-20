@@ -76,7 +76,7 @@ export function McpSection({ api }: { api: DesktopApi }) {
         <p className="settings-note">Give OpenDual tools from any server that speaks MCP. Adding one checks that it answers, then restarts the local host.</p>
         {servers && servers.length > 0 && <ul className="device-list">
           {servers.map((server) => <li key={server.name} className="connected">
-            <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.signedIn ? " Â· token saved" : ""}</small></span>
+            <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.signedIn ? " · token saved" : ""}</small></span>
             <button type="button" className="quiet-button" onClick={() => {
               setBusy(server.name);
               void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))

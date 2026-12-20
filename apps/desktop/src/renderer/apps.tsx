@@ -158,7 +158,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
             : <p className="key-state">No apps match that search.</p>)}
         </>}
         <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
-        {!state && !problem && <p className="key-state">Loading appsâ€¦</p>}
+        {!state && !problem && <p className="key-state">Loading apps…</p>}
 
         {state && hasKey && <details className="apps-advanced">
           <summary>Composio key</summary>

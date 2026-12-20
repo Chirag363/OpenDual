@@ -89,7 +89,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
       <main className="setup-main" ref={main}>
         <header className="setup-top">
           <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
-          <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> Â· </span><span>{stepNames[step]}</span></p>
+          <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
         </header>
         {step === "profile" && <Profile settings={settings} busy={busy} typed={setOwner} save={(owner) => void save({ owner }).then((saved) => { if (saved) go("model"); })} />}
         {step === "model" && <Model name={name} api={api} settings={settings} saving={busy} back={() => go("profile")}
@@ -276,7 +276,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
       {kind === "local" && <p className="settings-note">Open {preset.name.replace(" (on this computer)", "")} and download a model in it first.</p>}
       {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}
     </fieldset>
-    <p role="status" className={check && !check.ok ? "inline-error" : "key-state"}>{connecting ? "Connectingâ€¦" : check && <>{check.text}{check.next && <><br />{check.next}</>}</>}</p>
+    <p role="status" className={check && !check.ok ? "inline-error" : "key-state"}>{connecting ? "Connecting…" : check && <>{check.text}{check.next && <><br />{check.next}</>}</>}</p>
     <div className="setup-actions">
       <button type="button" className="quiet-button" disabled={busy} onClick={back}>Back</button>
       {/* Offline, or no key yet: setup must not trap anyone, and Settings is the way back. */}
