@@ -107,7 +107,7 @@ async function start() {
     const before = host.servers.active;
     const result = await change(...args);
     if (host.servers.active === before) return result; // the same host as before: nothing on screen is stale
-    setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 600);
+    setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 150);
     return result;
   };
   const handlers: Record<string, (...args: unknown[]) => unknown> = {

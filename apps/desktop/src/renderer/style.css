@@ -640,6 +640,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .work-steps li[data-state="done"] svg { color: var(--text-3); }
 .work-steps li[data-state="asking"] svg, .work-steps li[data-state="declined"] svg, .work-steps li[data-state="failed"] svg { color: var(--warn); }
 .work-steps li em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--warn); }
+.switching { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; gap: 10px; background: color-mix(in srgb, var(--bg, #f7f6f2) 82%, transparent); backdrop-filter: blur(2px); color: var(--text); font-size: 14px; font-weight: 500; }
+.switching svg { height: 18px; width: 18px; color: var(--text-3); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .approval-heading { align-items: center; justify-content: flex-start; }
