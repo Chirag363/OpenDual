@@ -104,7 +104,9 @@ async function start() {
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
   // Every list on screen came from the other host: reload the page once the switch is done.
   const switched = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A) => {
+    const before = host.servers.active;
     const result = await change(...args);
+    if (host.servers.active === before) return result; // the same host as before: nothing on screen is stale
     setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 600);
     return result;
   };
@@ -144,7 +146,7 @@ async function start() {
     [channels.pairPhone]: () => phone.pair(),
     [channels.revokePhone]: (deviceId) => phone.revoke(deviceIdSchema.parse(deviceId)),
     [channels.cancelPairing]: (deviceId) => phone.cancelPairing(deviceIdSchema.parse(deviceId)),
-    [channels.remote]: service.remote, [channels.connectRemote]: switched(service.connectRemote), [channels.disconnectRemote]: switched(service.disconnectRemote),
+    [channels.remote]: service.remote, [channels.connectRemote]: switched(service.connectRemote), [channels.switchComputer]: switched(service.switchComputer), [channels.removeRemote]: switched(service.removeRemote),
     [channels.status]: status,
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
     [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },

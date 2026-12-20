@@ -57,17 +57,24 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return { key: state, connections: [], error: error instanceof Error ? error.message : "Could not reach Composio." };
     }
   };
-  const remote = () => ({ connected: Boolean(supervisor.remote), name: supervisor.remote?.name ?? null, target: supervisor.remote?.target ?? null });
   return {
-    remote,
+    remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
       const { name, target, token } = remoteInputSchema.parse(input);
-      await supervisor.useRemote({ name, target, token: token ?? await RemoteHost.fetchToken(target) });
-      return remote();
+      const saved = token ?? await RemoteHost.fetchToken(target);
+      await supervisor.useRemote((remote) => remote.add({ name, target, token: saved }));
+      return supervisor.servers;
     },
-    async disconnectRemote() {
-      await supervisor.useRemote(null);
-      return remote();
+    /** A saved server by id, or null for this computer. */
+    async switchComputer(id: unknown) {
+      const next = z.string().min(1).max(100).nullable().parse(id);
+      await supervisor.useRemote((remote) => remote.use(next));
+      return supervisor.servers;
+    },
+    async removeRemote(id: unknown) {
+      const gone = z.string().min(1).max(100).parse(id);
+      await supervisor.useRemote((remote) => remote.remove(gone));
+      return supervisor.servers;
     },
     async list(counterpartId?: unknown) {
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;

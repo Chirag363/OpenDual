@@ -58,8 +58,9 @@ export interface McpServerInfo {
 }
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
 
-/** Another computer's host this desktop uses over SSH, or null fields when it uses its own. */
-export interface RemoteState { connected: boolean; name: string | null; target: string | null }
+export interface ComputerEntry { id: string; name: string; target: string }
+/** The servers saved here, and the one in use (null: this computer's own host). */
+export interface RemoteState { active: string | null; servers: ComputerEntry[] }
 
 /** The local host as the desktop sees it, for the Status screen. */
 export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
@@ -151,7 +152,9 @@ export interface DesktopApi {
   remote(): Promise<RemoteState>;
   /** Uses the host on another computer, over SSH. Without a token, reads it from the server with passwordless sudo. */
   connectRemote(input: { name: string; target: string; token?: string }): Promise<RemoteState>;
-  disconnectRemote(): Promise<RemoteState>;
+  /** Switches to a saved server, or with null to this computer. The window reloads onto it. */
+  switchComputer(id: string | null): Promise<RemoteState>;
+  removeRemote(id: string): Promise<RemoteState>;
   status(): Promise<HostStatus>;
   restartHost(): Promise<HostStatus>;
   openDataFolder(): Promise<void>;
@@ -222,7 +225,7 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
-  remote: "opendual:remote", connectRemote: "opendual:connect-remote", disconnectRemote: "opendual:disconnect-remote",
+  remote: "opendual:remote", connectRemote: "opendual:connect-remote", switchComputer: "opendual:switch-computer", removeRemote: "opendual:remove-remote",
   status: "opendual:status",
   restartHost: "opendual:restart-host",
   openDataFolder: "opendual:open-data-folder",

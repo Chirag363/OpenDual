@@ -181,6 +181,12 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .conversation-link time { color: var(--text-3); font: 400 12px var(--font-sans); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .conversation-link:focus-visible { outline-offset: -2px; }
 .sidebar-footer { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
+.computer-switch { display: flex; gap: 4px; padding: 0 4px 4px; }
+.computer-switch button { height: 32px; width: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--text-3); border: 1px solid transparent; transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
+.computer-switch button:hover { background: var(--rail-hover); color: var(--text); }
+.computer-switch button[aria-pressed="true"] { background: var(--raised); color: var(--text); border-color: var(--line-strong); }
+.computer-switch svg { height: 16px; width: 16px; }
+.computer-add { margin-left: auto; }
 .host-status { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; padding: 8px 8px 0; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12px; line-height: 16px; }
 .dot { height: 8px; width: 8px; border-radius: 50%; background: var(--warn-dot); display: inline-block; flex: none; }
 .dot-green { background: var(--success); }
