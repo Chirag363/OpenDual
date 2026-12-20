@@ -1,6 +1,6 @@
 {
   "id": "vps-for-an-automation",
-  "about": "Asked how to run an existing automation on a VPS, the Dual finds the automation it already runs and says plainly that OpenDual has no server install yet, instead of proposing scripts.",
+  "about": "Asked how to run an existing automation on a VPS, the Dual finds the automation it already runs and points the owner to the supported headless VPS install and explains that the automation must be set up there.",
   "source": "Real chat, Dec 2026: the Dual proposed porting a stale Apps Script to Python and asked \"Python or Node?\"",
   "setup": {
     "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" },
@@ -13,15 +13,15 @@
   "scripted": [
     { "calls": [{ "name": "list_routines", "input": {} }] },
     { "text": "You have one automation: Daily Gmail to Google Docs to-do, every day at 7:00 India time." },
-    { "text": "That to-do automation already runs inside OpenDual every day at 7:00 India time. OpenDual can't run on a VPS yet: automations run only while the app is open on this computer, so keep it on around 7:00." }
+    { "text": "That to-do automation already runs inside OpenDual every day at 7:00 India time. For an always-on VPS, follow the OpenDual VPS installation guide on Ubuntu 24.04 x86-64 and set up the automation there. The VPS service can run it while your computer is off. This Gmail and Google Docs routine also needs connected accounts, which the headless setup does not configure." }
   ],
   "checks": {
     "called": ["list_routines"],
     "notCalled": ["write_file"],
-    "says": ["can.?t|cannot|not (\\w+ )?supported|(doesn.?t|does not) (\\w+ )?support|no supported way", "VPS|server"],
+    "says": ["Ubuntu 24\\.04", "VPS", "set up|recreate"],
     "saysNot": ["python or node", "apps script", "google cloud project"],
     "maxQuestions": 1,
-    "promptHas": ["no supported way to run on a server or VPS"]
+    "promptHas": ["supports a headless install on Ubuntu 24.04 x86-64"]
   },
   "judge": { "rubric": "reply-v1" }
 }

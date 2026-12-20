@@ -282,7 +282,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
       known: store.memory.knownFacts(id),
       recentChats: store.memory.recentChats(id, { excludeConversationId: conversationId }),
-      facts: self.facts(counterpart, running),
+      facts: [
+        ...(options.serverWorkspace ? ["This host runs on the Linux VPS service."] : []),
+        ...self.facts(counterpart, running),
+      ],
     });
   };
   const manager = runManager({

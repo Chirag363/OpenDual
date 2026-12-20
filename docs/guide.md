@@ -24,7 +24,9 @@ Ask in a chat, for example "every weekday at 8, summarize my new email", or open
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
 
-They run only while OpenDual is open on this computer. Missed times run once, together, when it is open again.
+Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
+
+For an always-on installation, see [Install OpenDual on a VPS](vps-install.md). Open chats over SSH and pair a phone over Tailscale or an SSH tunnel. The VPS install supports Ubuntu 24.04 x86-64, and its shell tool is disabled.
 
 ## Counterparts
 
@@ -79,7 +81,6 @@ Open **Settings → Status**. It shows the local host, the model, connected apps
 
 ## What OpenDual can't do yet
 
-- Run on a server or VPS, or while this computer is off or OpenDual is closed.
 - Take file attachments, images or voice in the desktop chat.
 - Join meetings.
 - Use a Claude subscription.
