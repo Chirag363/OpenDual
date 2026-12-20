@@ -58,6 +58,9 @@ export interface McpServerInfo {
 }
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
 
+/** Another computer's host this desktop uses over SSH, or null fields when it uses its own. */
+export interface RemoteState { connected: boolean; name: string | null; target: string | null }
+
 /** The local host as the desktop sees it, for the Status screen. */
 export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
 
@@ -145,6 +148,10 @@ export interface DesktopApi {
   pairPhone(): Promise<PairingView>;
   revokePhone(deviceId: string): Promise<PhoneState>;
   cancelPairing(deviceId: string): Promise<void>;
+  remote(): Promise<RemoteState>;
+  /** Uses the host on another computer, over SSH. Without a token, reads it from the server with passwordless sudo. */
+  connectRemote(input: { name: string; target: string; token?: string }): Promise<RemoteState>;
+  disconnectRemote(): Promise<RemoteState>;
   status(): Promise<HostStatus>;
   restartHost(): Promise<HostStatus>;
   openDataFolder(): Promise<void>;
@@ -215,6 +222,7 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
+  remote: "opendual:remote", connectRemote: "opendual:connect-remote", disconnectRemote: "opendual:disconnect-remote",
   status: "opendual:status",
   restartHost: "opendual:restart-host",
   openDataFolder: "opendual:open-data-folder",

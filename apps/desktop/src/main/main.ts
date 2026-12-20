@@ -11,6 +11,7 @@ import { webLink } from "../shared/web-link.ts";
 import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";
+import { RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
@@ -59,7 +60,9 @@ async function start() {
   const credentials = new Credentials({
     anthropic: credentialPath, "openai-compatible": join(data, "openai-compatible-key.bin"), composio: join(data, "composio-key.bin"),
   });
-  const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke);
+  const remote = new RemoteHost(join(data, "remote-host.json"), join(data, "remote-host-token.bin"));
+  if (!smoke) await remote.load();
+  const host = new Supervisor(join(data, "host-data"), join(__dirname, "host.cjs"), credentials, smoke, remote);
   const phone = new PhoneAccess(join(data, "phone-access.json"), join(__dirname, "companion.cjs"), join(data, "companion-data"), host, smoke);
   // Only what the Dual may tell the owner: no device names, addresses or ids.
   host.phone = async () => {
@@ -95,6 +98,12 @@ async function start() {
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
     !window.isDestroyed() && event.sender === window.webContents
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === mainUrl;
+  // Every list on screen came from the other host: reload the page once the switch is done.
+  const switched = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A) => {
+    const result = await change(...args);
+    setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 600);
+    return result;
+  };
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
     [channels.list]: service.list, [channels.create]: service.create,
     [channels.appRoutines]: service.appRoutines, [channels.createAppRoutine]: service.createAppRoutine,
@@ -131,6 +140,7 @@ async function start() {
     [channels.pairPhone]: () => phone.pair(),
     [channels.revokePhone]: (deviceId) => phone.revoke(deviceIdSchema.parse(deviceId)),
     [channels.cancelPairing]: (deviceId) => phone.cancelPairing(deviceIdSchema.parse(deviceId)),
+    [channels.remote]: service.remote, [channels.connectRemote]: switched(service.connectRemote), [channels.disconnectRemote]: switched(service.disconnectRemote),
     [channels.status]: status,
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
     [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },
@@ -190,7 +200,7 @@ async function start() {
     return;
   }
   void host.client().catch(() => {});
-  if (phone.enabled) void phone.start().catch(() => {}); // a failure shows in Settings
+  if (phone.enabled && !host.remote) void phone.start().catch(() => {}); // a failure shows in Settings
   await window.loadFile(mainFile);
 }
 

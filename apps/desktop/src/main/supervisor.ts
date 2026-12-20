@@ -1,10 +1,12 @@
 import { once } from "node:events";
 import { app, utilityProcess, type UtilityProcess } from "electron";
-import { readToken, LOOPBACK } from "@opendual/host/config";
+import { readToken, LOOPBACK, DEFAULT_PORT } from "@opendual/host/config";
 import { hostClient, type HostClient } from "@opendual/host-client";
 import type { PhoneFacts } from "@opendual/host/self";
+import { settingsSchema } from "@opendual/protocol";
 import { z } from "zod";
 import type { Credentials } from "./credentials.ts";
+import type { RemoteConfig, RemoteHost } from "./remote.ts";
 import { loadMcpCredentials, type McpCredential } from "./tools-config.ts";
 
 const workerMessage = z.discriminatedUnion("type", [
@@ -18,6 +20,7 @@ export class Supervisor {
   private readonly worker: string;
   private readonly credentials: Credentials;
   private readonly smoke: boolean;
+  private readonly remoteHost: RemoteHost;
   private child?: UtilityProcess;
   private opening?: Promise<HostClient>;
   private restartInProgress?: Promise<HostClient>;
@@ -26,11 +29,31 @@ export class Supervisor {
   /** How phone access is, for the host to ask. Set once phone access exists: it needs this host first. */
   phone?: () => Promise<PhoneFacts>;
 
-  constructor(directory: string, worker: string, credentials: Credentials, smoke: boolean) {
+  constructor(directory: string, worker: string, credentials: Credentials, smoke: boolean, remote: RemoteHost) {
     this.directory = directory;
     this.worker = worker;
     this.credentials = credentials;
     this.smoke = smoke;
+    this.remoteHost = remote;
+  }
+
+  /** Whether this desktop is using another computer's host, over SSH, instead of its own. */
+  get remote(): RemoteConfig | null {
+    return this.remoteHost.current();
+  }
+
+  /** Switches to a remote host, or with null back to this computer's own. A host that cannot be reached changes nothing. */
+  async useRemote(next: RemoteConfig | null): Promise<void> {
+    const previous = this.remoteHost.current();
+    this.remoteHost.use(next);
+    try {
+      await this.restart();
+      await this.remoteHost.persist(next);
+    } catch (error) {
+      this.remoteHost.use(previous);
+      await this.restart().catch(() => {});
+      throw error;
+    }
   }
 
   client(): Promise<HostClient> {
@@ -69,6 +92,8 @@ export class Supervisor {
   }
 
   private async launch(): Promise<HostClient> {
+    const remote = this.remoteHost.current();
+    if (remote) return this.launchRemote(remote);
     const args = [this.directory, `--app-version=${app.getVersion()}`, ...(this.smoke ? ["--smoke-test"] : [])];
     let child: UtilityProcess;
     let mcpCredentials: McpCredential[];
@@ -131,8 +156,28 @@ export class Supervisor {
     });
   }
 
+  private async launchRemote(remote: RemoteConfig): Promise<HostClient> {
+    try {
+      const port = await this.remoteHost.open();
+      const client = hostClient(port, remote.token, `Could not verify OpenDual on ${remote.name}. Check the host token and that opendual-host is running.`, DEFAULT_PORT);
+      this.ports.set(client, port);
+      await client.request("/v1/settings", settingsSchema);
+      this.remoteHost.onLost(() => { this.opening = undefined; });
+      return client;
+    } catch (error) {
+      this.remoteHost.close();
+      await Promise.resolve();
+      this.opening = undefined;
+      throw error;
+    }
+  }
+
   private async stopWorker(): Promise<void> {
-    if (!this.child) await this.opening?.catch(() => {});
+    this.remoteHost.close();
+    if (!this.child) {
+      await this.opening?.catch(() => {});
+      this.opening = undefined; // a remote connection has no child to clear it when it ends
+    }
     const child = this.child;
     if (!child) return;
     const exited = once(child, "exit", { signal: AbortSignal.timeout(5000) }).catch(() => {
