@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Monitor, Moon, Palette, Plug, Search, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -12,13 +12,14 @@ import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
+import { RemoteSection } from "./remote.tsx";
 import { SpendingSection } from "./spending.tsx";
 import { StatusSection } from "./status.tsx";
 import { EvalsSection } from "./evals.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "spending" | "status" | "evals" | "appearance";
+export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -38,6 +39,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "memory", label: "Memory", icon: Brain, keywords: "facts share forget remember" },
   ] },
   { label: "This app", sections: [
+    { id: "remote", label: "Server", icon: Server, keywords: "remote vps ssh host another computer connect tailscale" },
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
   ] },
 ];
@@ -359,6 +361,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           </fieldset>}
         </>}
         {tab === "mcp" && <McpSection api={api} />}
+        {tab === "remote" && <RemoteSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} />}
         {tab === "spending" && <SpendingSection api={api} />}
         {tab === "status" && <StatusSection api={api} />}
