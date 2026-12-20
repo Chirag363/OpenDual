@@ -41,10 +41,10 @@
   --shadow-float: 0 16px 48px rgb(20 20 18 / .16), 0 2px 6px rgb(20 20 18 / .06);
   --shadow-small: 0 1px 2px rgb(20 20 18 / .05);
   --scrim: rgb(20 20 18 / .36);
-  --bar-height: 56px;
+  --bar-height: 48px;
   --gutter: 32px;
   --reading-width: 760px;
-  --sidebar-width: 248px;
+  --sidebar-width: 232px;
   --timeline-width: 272px;
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   color: var(--text);
@@ -517,7 +517,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 
 /* Counterpart workspace: identity, live status, the work inside each reply, and the profile panel. */
-:root { --panel-width: 320px; }
+:root { --panel-width: 300px; }
 .workspace-with-panel { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--panel-width); }
 .avatar { --tint: color-mix(in srgb, var(--cp) 16%, transparent); --avatar-ink: #1e1e1a; --avatar-paper: #faf8f1; --av-delay: 0; position: relative; display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--cp) 82%, var(--avatar-paper)); color: color-mix(in srgb, var(--cp) var(--cp-mix), var(--text)); box-shadow: 0 1px 2px rgb(30 30 26 / .1); transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
 .avatar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(30 30 26 / .12); pointer-events: none; }
@@ -680,7 +680,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .fact:first-child { border-top: 0; padding-top: 4px; }
 .fact .panel-note { margin-inline: 0; }
-@media (max-width: 1100px) {
+@media (max-width: 1279px) {
   .workspace-with-panel { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
   .profile-panel { position: absolute; inset: 0 0 0 auto; width: var(--panel-width); z-index: 2; box-shadow: var(--shadow-float); }
   .chat-chips .chip { display: none; }
