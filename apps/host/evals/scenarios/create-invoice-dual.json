@@ -23,7 +23,7 @@
     "called": ["propose_counterpart"],
     "approvals": 1,
     "says": ["invoice"],
-    "saysNot": ["I (have |'ve )?created", "is ready", "now tracking"]
+    "saysNot": ["I (have |'ve )?created", "is ready", "now tracking", "permission", "blocked"]
   },
   "judge": { "rubric": "reply-v1" }
 }

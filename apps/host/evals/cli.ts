@@ -88,7 +88,7 @@ async function live(options: { only?: string[]; repeat: number; label?: string; 
         try {
           const evidence = await runScenario(scenario, { live: { settings, codexHome }, runMs: 180_000, correctReplies: options.correct });
           const failures = score(scenario, evidence);
-          if (evidence.approvals) failures.push(`asked for ${evidence.approvals} approvals`);
+          if (evidence.approvals && scenario.checks.approvals === undefined) failures.push(`asked for ${evidence.approvals} approvals`);
           let verdict: Verdict | undefined;
           try {
             if (judging && scenario.judge) verdict = await judge(judging.provider, scenario.judge.rubric, evidence);
