@@ -50,15 +50,16 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <nav className="counterpart-list" aria-label="Counterparts">
         {profiles.filter((profile) => profile.status === "active").map((profile) => {
           const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
+          const showStatus = Boolean(profile.paused) || status.tone !== "idle";
           const fresh = profile.id !== who && unread(profile.id, recent, seen(profile.id));
           return (
             <div className="counterpart-row" key={profile.id}>
               <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
-                <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} /><span className={`presence presence-${status.tone}`} aria-hidden="true" /></span>
+                <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} />{status.tone !== "idle" && <span className={`presence presence-${status.tone}`} aria-hidden="true" />}</span>
                 <span className="counterpart-text">
                   <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
                     {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>
-                  <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>
+                  {showStatus && <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>}
                 </span>
               </button>
               <span className="row-actions">

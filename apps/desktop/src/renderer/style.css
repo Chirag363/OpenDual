@@ -174,11 +174,11 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .conversation-list { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 .conversation-link { min-width: 0; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; text-align: left; border-radius: 8px; color: var(--text-2); font-size: 13px; line-height: 20px; }
 .conversation-link:hover { background: var(--rail-hover); color: var(--text); }
-.conversation-link[aria-current] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.conversation-link[aria-current] { background: var(--raised); color: var(--text); }
 .conversation-link > svg { flex: none; margin-inline: 6px; color: var(--text-3); }
 .conversation-link > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-link[aria-current] > span { font-weight: 500; }
-.conversation-link time { color: var(--text-3); font: 400 12px var(--font-mono); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
+.conversation-link time { color: var(--text-3); font: 400 12px var(--font-sans); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .conversation-link:focus-visible { outline-offset: -2px; }
 .sidebar-footer { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
 .host-status { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; padding: 8px 8px 0; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12px; line-height: 16px; }
@@ -584,7 +584,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .counterpart-list { display: flex; flex-direction: column; gap: 2px; }
 .counterpart-link { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px; border-radius: 8px; text-align: left; color: var(--text); min-width: 0; }
 .counterpart-link:hover { background: var(--rail-hover); }
-.counterpart-link[aria-current] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.counterpart-link[aria-current] { background: color-mix(in srgb, var(--raised) 55%, transparent); }
 .counterpart-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .counterpart-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .counterpart-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
@@ -780,7 +780,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 /* Inbox: a sidebar entry and a right panel listing what waits on the owner and what finished. */
 .inbox-link { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text); text-align: left; }
 .inbox-link:hover { background: var(--rail-hover); }
-.inbox-link[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.inbox-link[aria-pressed="true"] { background: var(--raised); }
 .inbox-link > svg { color: var(--text-3); margin-inline: 6px; }
 .inbox-link .needs-count { margin-left: auto; }
 .inbox-link-on .needs-count { color: var(--warn); }
