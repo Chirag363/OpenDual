@@ -1336,3 +1336,22 @@ it("honors an explicit denial while automatic execution is enabled", async () =>
   expect(existsSync(join(root, "blocked.md"))).toBe(false);
   expect(await app.json(`/v1/conversations/${chat.id}/approvals`, approvalsSchema)).toEqual([]);
 });
+
+it("omits the shell and uses the chosen workspace in VPS mode", async () => {
+  const workspace = await directory();
+  const observed: string[] = [];
+  const scripted = scriptedProvider([say("Server chat completed.")]);
+  const provider = { id: scripted.id, turn: (request: Parameters<typeof scripted.turn>[0]) => {
+    observed.push(...request.tools.map((tool) => tool.name));
+    return scripted.turn(request);
+  } };
+  const app = await fixture({ provider, serverWorkspace: workspace });
+  const conversation = await app.create();
+  const run = await app.send(conversation.id, "Check my workspace.");
+  await app.stream(conversation.id).until((event) => event.data.type === "run.updated" &&
+    event.data.run.id === run.id && event.data.run.status === "finished");
+  expect(observed).toContain("read_file");
+  expect(observed).not.toContain("run_shell");
+  expect((await app.json(`/v1/conversations/${conversation.id}/messages`, messagesSchema)).map(({ text }) => text))
+    .toContain("Server chat completed.");
+});

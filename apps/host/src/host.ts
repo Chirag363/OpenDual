@@ -59,6 +59,7 @@ export interface HostOptions {
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
+  serverWorkspace?: string;
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
@@ -177,6 +178,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     if (!tools) {
       const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
+        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
       });
@@ -212,6 +214,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Settings saved before first-run setup existed, or conversations without saved settings, mean an owner already set up.
   const settings = () => {
     const saved = store.getSettings();
+    if (options.serverWorkspace && options.initialSettings) return settingsSchema.parse({ ...saved, ...options.initialSettings, setupDone: true });
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
@@ -279,7 +282,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
       known: store.memory.knownFacts(id),
       recentChats: store.memory.recentChats(id, { excludeConversationId: conversationId }),
-      facts: self.facts(counterpart, running),
+      facts: [
+        ...(options.serverWorkspace ? ["This host runs on the Linux VPS service."] : []),
+        ...self.facts(counterpart, running),
+      ],
     });
   };
   const manager = runManager({

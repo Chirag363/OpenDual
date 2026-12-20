@@ -18,7 +18,9 @@ If an account stops working, choose **Reconnect** in **Settings → Status**. Ap
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
 
-They run only while OpenDual is open on this computer. Missed times run once, together, when it is open again.` },
+Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
+
+For an always-on installation, see [Install OpenDual on a VPS](vps-install.md). Open chats over SSH and pair a phone over Tailscale or an SSH tunnel. The VPS install supports Ubuntu 24.04 x86-64, and its shell tool is disabled.` },
   { id: "counterparts", title: "Counterparts", text: `A counterpart is another Dual with its own role, chats and memory. Choose **+** beside **Counterparts** in the sidebar, pick a role and choose what it may use. It can only use what you grant it.
 
 Or ask your Dual in a chat, for example "make me a Dual that tracks my invoices". It shows a card where you can change the name and role and turn on each access; everything is off until you do. Automations it suggests are created paused. Approving the card from your phone creates it with no access.
@@ -46,8 +48,7 @@ Add more tools in **Settings → MCP servers**. Adding one restarts the local ho
   { id: "problems", title: "When something is wrong", text: `Open **Settings → Status**. It shows the local host, the model, connected apps and phone access, with **Test connection**, **Reconnect** and **Restart host**. Restarting stops work in progress.
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.` },
-  { id: "limits", title: "What OpenDual can't do yet", text: `- Run on a server or VPS, or while this computer is off or OpenDual is closed.
-- Take file attachments, images or voice in the desktop chat.
+  { id: "limits", title: "What OpenDual can't do yet", text: `- Take file attachments, images or voice in the desktop chat.
 - Join meetings.
 - Use a Claude subscription.` },
 ];

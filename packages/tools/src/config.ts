@@ -130,12 +130,14 @@ export interface LoadedTools {
  * With a Composio key, the owner's connected apps come as one more server, "apps".
  */
 export async function loadTools(dataDir: string, options: {
+  restrictedServer?: boolean;
+  workspace?: string;
   connectTimeoutMs?: number;
   reserved?: readonly string[];
   composioKey?: string;
   mcpToken?: McpTokenResolver;
 } = {}): Promise<LoadedTools> {
-  const config = await readToolsConfig(dataDir);
+  const config = options.restrictedServer ? toolsConfigSchema.parse({ workspace: options.workspace }) : await readToolsConfig(dataDir);
   const problems: string[] = [];
   let workspace = resolve(dataDir, config.workspace ?? "workspace");
   let unavailable: string | undefined;
@@ -151,7 +153,7 @@ export async function loadTools(dataDir: string, options: {
   if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
     throw new Error(`${TOOLS_CONFIG_FILE}: the workspace may not be the OpenDual data directory or a folder that contains it.`);
   }
-  const builtIn = [...workspaceTools(workspace), gitChangesTool(workspace), webFetchTool(), shellTool(workspace)];
+  const builtIn = [...workspaceTools(workspace), gitChangesTool(workspace), webFetchTool(), ...(options.restrictedServer ? [] : [shellTool(workspace)])];
   const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
   const clients: McpClient[] = [];
   const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
