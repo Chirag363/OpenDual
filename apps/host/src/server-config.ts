@@ -1,16 +1,26 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { settingsSchema } from "@opendual/protocol";
+import { OPENCODE_BASE_URL } from "@opendual/core/providers/openai";
 import type { Provider } from "@opendual/core/types";
 import { defaultSettings } from "./host.ts";
 
 export function serverSettings(name: string, timeZone: string, provider: string, model: string) {
-  if (provider !== "anthropic" && provider !== "openai") throw new Error("Choose anthropic or openai.");
+  if (provider !== "anthropic" && provider !== "openai" && provider !== "opencode") throw new Error("Choose anthropic, openai or opencode.");
   new Intl.DateTimeFormat("en", { timeZone });
   return settingsSchema.parse({
-    ...defaultSettings({ OPENDUAL_PROVIDER: provider === "openai" ? "openai-compatible" : provider, OPENDUAL_MODEL: model }),
+    ...defaultSettings({
+      OPENDUAL_PROVIDER: provider === "anthropic" ? provider : "openai-compatible", OPENDUAL_MODEL: model,
+      ...(provider === "opencode" && { OPENDUAL_BASE_URL: OPENCODE_BASE_URL }),
+    }),
     setupDone: true, owner: { name, timeZone },
   });
+}
+
+/** The environment variables that give the host its key, and tie an OpenAI-compatible key to the server it belongs to. */
+export function keyEnvironment(settings: ReturnType<typeof serverSettings>, key: string): Record<string, string> {
+  if (settings.provider === "anthropic") return { ANTHROPIC_API_KEY: key };
+  return { OPENAI_API_KEY: key, ...(settings.baseUrl && { OPENDUAL_OPENAI_KEY_ORIGIN: settings.baseUrl }) };
 }
 
 export function readServerConfig(directory: string) {

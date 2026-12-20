@@ -169,7 +169,7 @@ case "$operation" in
     setup)
         read -r -p 'Owner name: ' name
         read -r -p 'Time zone (e.g. Europe/London): ' zone
-        read -r -p 'Provider (anthropic or openai): ' provider
+        read -r -p 'Provider (anthropic, openai or opencode): ' provider
         read -r -p 'Model ID: ' model
         read -r -p 'Project folder under /srv/opendual [/srv/opendual]: ' project
         project=$(realpath -e "${project:-/srv/opendual}")
