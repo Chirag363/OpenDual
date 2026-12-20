@@ -159,13 +159,10 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .workspace { position: relative; display: grid; height: 100%; min-height: 0; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); overflow: hidden; }
 .workspace-with-timeline { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--timeline-width); }
 
-/* Sidebar: flat rows on one 34px icon column, one lime signal for live things only, and the dual-presence mark. */
+/* Sidebar: flat rows on one 34px icon column, lavender accent for live things, and the interlocking OD mark. */
 .sidebar { display: flex; flex-direction: column; min-height: 0; background: var(--bg-rail); border-inline-end: 1px solid var(--line); padding: 0 12px 12px; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: var(--bar-height); padding-inline: 8px; font-size: 16px; font-weight: 600; letter-spacing: 0; }
-.brand-mark { --disc: 12px; --gap: 4px; display: inline-flex; align-items: center; gap: var(--gap); flex: none; height: var(--disc); color: var(--text); }
-.brand-mark::before, .brand-mark::after { content: ""; width: var(--disc); height: var(--disc); flex: none; border-radius: 50%; box-sizing: border-box; }
-.brand-mark::before { border: 1.5px solid currentColor; }
-.brand-mark::after { background: var(--accent); }
+.opendual-mark { display: block; height: 22px; width: auto; flex: none; }
 .new-chat, .settings-button { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: 8px; text-align: left; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text); }
 .new-chat { margin-bottom: 4px; }
 .new-chat:hover, .settings-button:hover { background: var(--rail-hover); }
@@ -192,7 +189,6 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .chat-heading h1 { font-size: 14px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 .transcript { min-height: 0; overflow: auto; }
 .empty-view { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; max-width: var(--reading-width); margin: 0 auto; padding: 32px var(--gutter) 48px; }
-.empty-mark { --disc: 20px; --gap: 8px; margin-bottom: 20px; }
 .empty-view h2 { max-width: 14ch; font: 400 clamp(44px, 5vw, 60px)/1.04 var(--font-display); letter-spacing: -.02em; text-wrap: balance; margin: 0; }
 .empty-view p { margin: 12px 0 0; color: var(--text-2); font-size: 15px; line-height: 1.5; max-width: 44ch; }
 .starters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
@@ -205,7 +201,6 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .message { min-width: 0; overflow-wrap: anywhere; }
 .message-user { align-self: flex-end; background: var(--user-bubble); padding: 10px 14px; border-radius: 14px 14px 4px 14px; max-width: 80%; }
 .message-author { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--text-3); }
-.reply-mark { --disc: 8px; --gap: 4px; }
 .message-actions-wrap { margin-top: 8px; }
 .message-actions { display: flex; align-items: center; gap: 2px; }
 .message-actions .icon-button { width: 32px; height: 32px; color: var(--text-3); }

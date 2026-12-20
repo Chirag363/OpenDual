@@ -2,6 +2,7 @@ import { Archive, CalendarClock, Inbox, MessageSquare, Pencil, Plus, Settings as
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
+import { OpenDualMark } from "./brand-mark.tsx";
 import { Avatar } from "./identity.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -37,7 +38,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   const current = profiles.find(({ id }) => id === who);
   return (
     <aside className="sidebar" aria-label="Counterparts and conversations">
-      <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
+      <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
 
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
         <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>

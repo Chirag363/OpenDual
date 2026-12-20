@@ -4,6 +4,7 @@ import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { OpenDualMark } from "./brand-mark.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
 import { TwoCircles } from "./two-circles.tsx";
@@ -87,7 +88,7 @@ export function Setup({ api, initial, finish }: { api: DesktopApi; initial: Sett
     <div className="setup">
       <main className="setup-main" ref={main}>
         <header className="setup-top">
-          <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>OpenDual</span></div>
+          <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
           <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> Â· </span><span>{stepNames[step]}</span></p>
         </header>
         {step === "profile" && <Profile settings={settings} busy={busy} typed={setOwner} save={(owner) => void save({ owner }).then((saved) => { if (saved) go("model"); })} />}
