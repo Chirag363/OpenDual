@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -64,6 +64,19 @@ it("still refuses a directory that holds someone else's files", async () => {
     await writeFile(join(directory, "report.docx"), "Not OpenDual's");
     expect(() => prepareDataDirectory(directory)).toThrow("dedicated OpenDual data directory");
     expect(existsSync(join(directory, ".opendual-data"))).toBe(false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("adopts a data directory that already holds Codex's folder, as a server's setup leaves it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "opendual-codex-folder-"));
+  try {
+    await mkdir(join(directory, "codex"));
+    expect(() => prepareDataDirectory(directory)).not.toThrow();
+    await mkdir(join(directory, "other"));
+    await rm(join(directory, ".opendual-data"));
+    expect(() => prepareDataDirectory(directory)).toThrow("dedicated OpenDual data directory");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
