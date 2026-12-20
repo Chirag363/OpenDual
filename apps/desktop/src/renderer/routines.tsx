@@ -347,8 +347,10 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
           <option value="">All counterparts</option>
           {profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
-        <button className="quiet-button" aria-pressed={!week} onClick={() => setWeek(false)}>List</button>
-        <button className="quiet-button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
+        <div className="segmented" role="group" aria-label="View">
+          <button type="button" aria-pressed={!week} onClick={() => setWeek(false)}>List</button>
+          <button type="button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
+        </div>
         <button className="button button-green" onClick={() => setCreating(true)}>New automation</button>
       </div>
       <p className="routine-note">Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.</p>

@@ -122,7 +122,7 @@ button svg, a svg, .settings-nav svg { width: 16px; height: 16px; flex: none; st
 .icon-button:hover, .icon-button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
 .quiet-button { color: var(--text-2); font-size: 12px; font-weight: 500; border-radius: 4px; }
 .quiet-button:hover { color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
-.button, .icon-button, .quiet-button, .inbox-link, .counterpart-link, .new-chat, .conversation-link, .settings-button, .panel-tabs [role="tab"], .panel-switch button, .inbox-row, .starters button, .composer, .settings-nav button, .segmented label, select, input {
+.button, .icon-button, .quiet-button, .inbox-link, .counterpart-link, .new-chat, .conversation-link, .settings-button, .panel-tabs [role="tab"], .panel-switch button, .inbox-row, .starters button, .composer, .settings-nav button, .segmented label, .segmented button, select, input {
   transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 150ms var(--ease-out), transform 120ms var(--ease-out);
 }
 
@@ -345,11 +345,11 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .settings fieldset > :not(legend) + :not(legend) { margin-top: 8px; }
 
 .segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; margin-top: 12px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--field); }
-.segmented label { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 0 16px; border-radius: 8px; color: var(--text-2); font-size: 13px; cursor: pointer; }
-.segmented label svg { width: 16px; height: 16px; stroke-width: 1.5; color: var(--text-3); }
-.segmented label:hover { color: var(--text); }
+.segmented :is(label, button) { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 0 16px; border-radius: 8px; color: var(--text-2); font-size: 13px; cursor: pointer; }
+.segmented :is(label, button) svg { width: 16px; height: 16px; stroke-width: 1.5; color: var(--text-3); }
+.segmented :is(label, button):hover { color: var(--text); }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented label:has(input:checked) { background: var(--raised); color: var(--text); font-weight: 500; box-shadow: var(--shadow-small); }
+.segmented label:has(input:checked), .segmented button[aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 500; box-shadow: var(--shadow-small); }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: 1px; }
 
 .phone-toggle { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; font-size: 13px; font-weight: 500; }
@@ -804,7 +804,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 .routine-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .routine-bar select { max-width: 45%; width: auto; margin-right: auto; }
-.routine-bar [aria-pressed="true"] { background: var(--raised); color: var(--accent-ink); }
+.routine-bar .segmented { margin-top: 0; }
 .routine-bar .button { margin-left: auto; }
 .routine-row, .routine-day { display: grid; align-items: center; gap: 18px; border-top: 1px solid var(--line); padding: 16px 0; grid-template-columns: minmax(0, 1fr) auto; }
 
