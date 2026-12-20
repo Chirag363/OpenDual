@@ -29,7 +29,10 @@ it("caps saved facts and forgets one by its exact text", async () => {
   store.memory.remember("Prefers tea");
   expect(store.memory.forget("prefers   TEA")).toBe(true);
   expect(store.memory.recall("tea")).toEqual([]);
-  for (let index = 0; index < MAX_FACTS; index++) store.memory.remember(`fact ${index}`);
+  // One commit: a thousand of them can outlast the time limit on a busy disk.
+  store.transaction(() => {
+    for (let index = 0; index < MAX_FACTS; index++) store.memory.remember(`fact ${index}`);
+  });
   expect(() => store.memory.remember("one more")).toThrow(/Forget some/);
 });
 
