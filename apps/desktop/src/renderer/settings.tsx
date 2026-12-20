@@ -8,8 +8,7 @@ import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
-import { ProviderPicker } from "./provider-picker.tsx";
-import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check } from "../shared/model-setup.ts";
+import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { SpendingSection } from "./spending.tsx";
@@ -133,6 +132,23 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   /** The notes shared with every counterpart, once the You section has loaded them, and as last saved. */
   const [notes, setNotes] = useState<{ text: string; saved: string }>();
   const saves = tab === "model" || tab === "you";
+  const dirty = Boolean(
+    settings && saved && (
+      tab === "model"
+        ? (settings.provider !== saved.provider
+          || (settings.baseUrl ?? "") !== (saved.baseUrl ?? "")
+          || settings.model !== saved.model
+          || (settings.fastModel ?? "") !== (saved.fastModel ?? "")
+          || settings.effort !== saved.effort
+          || (settings.embeddings?.baseUrl ?? "") !== (saved.embeddings?.baseUrl ?? "")
+          || (settings.embeddings?.model ?? "") !== (saved.embeddings?.model ?? ""))
+        : tab === "you"
+          ? ((settings.owner?.name ?? "") !== (saved.owner?.name ?? "")
+            || (settings.owner?.timeZone ?? "") !== (saved.owner?.timeZone ?? "")
+            || Boolean(notes && notes.text !== notes.saved))
+          : false
+    ),
+  );
   const [evals, setEvals] = useState(false);
   const found = matching(query, evals);
 
@@ -390,29 +406,47 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
               <legend>Model and provider</legend>
-              <div className="model-setup">
-              <ProviderPicker value={custom ? "custom" : presetOf(settings).id} press={(id) => { if (id === "codex" && !busy) chatGpt.choose(); }} pick={(id) => {
-                const preset = presets.find((item) => item.id === id)!;
-                const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
-                setCustom(preset.id === "custom");
-                setKey(""); // a key typed for one server is never saved for another
-                // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
-                const model = preset.provider === "codex" ? "default" : "";
-                if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
-                else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
-              }} />
-              <div className="model-details">
-              <h4>{custom ? "Another server" : presetOf(settings).name}</h4>
-              <div className="settings-grid">
-                {(custom || presetOf(settings).id === "custom") && <label>Server URL
-                  <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
-                    onChange={(event) => {
-                      setKey("");
-                      const { baseUrl: _, ...rest } = settings;
-                      setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
-                    }} />
-                </label>}
-              </div>
+              <div className="model-setup-compact">
+                <div className="settings-grid">
+                  <label>Provider
+                    <select aria-label="Provider" value={custom ? "custom" : presetOf(settings).id} onChange={(event) => {
+                      const id = event.target.value;
+                      if (id === "codex" && !busy) chatGpt.choose();
+                      const preset = presets.find((item) => item.id === id)!;
+                      const { baseUrl: _, fastModel: _fastModel, ...rest } = settings;
+                      setCustom(preset.id === "custom");
+                      setKey(""); // a key typed for one server is never saved for another
+                      // A model name belongs to one provider, so switching asks for a new one instead of sending the old.
+                      const model = preset.provider === "codex" ? "default" : "";
+                      if (preset.id === "custom") setSettings({ ...rest, baseUrl: settings.baseUrl, provider: "openai-compatible", model });
+                      else setSettings({ ...rest, provider: preset.provider, model, ...(preset.baseUrl ? { baseUrl: preset.baseUrl } : {}) });
+                    }}>
+                      {([
+                        { id: "subscription", label: "Subscriptions" },
+                        { id: "key", label: "API keys" },
+                        { id: "local", label: "On this computer" },
+                      ] as { id: PresetGroup; label: string }[]).map((group) => (
+                        <optgroup key={group.id} label={group.label}>
+                          {presets.filter((preset) => groupOf(preset) === group.id).map((preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.name.replace(" (on this computer)", "").replace("Other OpenAI-compatible server", "Another server")}
+                            </option>
+                          ))}
+                          {group.id === "subscription" && <option disabled>Claude subscription (not allowed by Anthropic)</option>}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                  {(custom || presetOf(settings).id === "custom") && <label>Server URL
+                    <input type="url" required maxLength={2048} placeholder="https://example.com/v1" value={settings.baseUrl ?? ""}
+                      onChange={(event) => {
+                        setKey("");
+                        const { baseUrl: _, ...rest } = settings;
+                        setSettings(event.target.value ? { ...rest, baseUrl: event.target.value } : rest);
+                      }} />
+                  </label>}
+                </div>
+                <div className="model-details">
               {keyBox}
               {settings.provider === "codex" && <>
                 <ChatGptConnection api={api} chatGpt={chatGpt} />
@@ -489,9 +523,9 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "model" && !settings && keyBox}
       </div>
       </div>
-      {saves && <footer className="settings-footer">
+      {saves && (dirty || feedback) && <footer className="settings-footer">
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "inline-error" : ""}>{feedback.text}</p>}
-        <button type="submit" className="button button-primary" form="owner-settings" disabled={!settings || busy}>Save changes</button>
+        {dirty && <button type="submit" className="button button-primary" form="owner-settings" disabled={!settings || busy}>Save changes</button>}
       </footer>}
     </dialog>
   );
