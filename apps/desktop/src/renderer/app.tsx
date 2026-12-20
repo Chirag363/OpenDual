@@ -338,7 +338,7 @@ export function App({ api }: { api: DesktopApi }) {
 
       <main className="chat">
         <header className="chat-heading">
-          <Avatar profile={me} size={38} />
+          <Avatar profile={me} size={28} />
           <div className="chat-who">
             <div><h1>{name}</h1>{me && <span className="role-chip">{me.role}</span>}</div>
             <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>
@@ -357,7 +357,7 @@ export function App({ api }: { api: DesktopApi }) {
           following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
         }}>
           {empty ? <div className="empty-view">
-            <Avatar profile={me} size={56} />
+            <Avatar profile={me} size={48} />
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer and remembers what matters."}</p>
             {!archived && <div className="starters">
