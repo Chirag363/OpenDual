@@ -1,8 +1,14 @@
 import { localConfig } from "./config.ts";
+import { keyEnvironment, readServerConfig } from "./server-config.ts";
 import { startHost } from "./host.ts";
 
 try {
-  const host = await startHost(localConfig());
+  const directory = process.env.CREDENTIALS_DIRECTORY;
+  const server = process.env.OPENDUAL_VPS === "1" ? readServerConfig(directory ?? "/etc/opendual") : undefined;
+  if (server) Object.assign(process.env, keyEnvironment(server.settings, server.key));
+  const host = await startHost({
+    ...localConfig(), ...(server && { initialSettings: server.settings, serverWorkspace: server.workspace }),
+  });
   console.log(`OpenDual host is listening at ${host.url}`);
   const shutdown = () => { void host.close().catch(() => { process.exitCode = 1; }); };
   process.once("SIGINT", shutdown);

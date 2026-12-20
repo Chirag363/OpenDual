@@ -8,9 +8,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
+import { acceptProposal, counterpartTools, createProfile, requireRoom, type NewCounterpartOptions } from "./new-counterpart.ts";
+import { RequestError } from "./request-error.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { codexModels } from "@opendual/core/providers/codex";
-import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
+import { DEFAULT_OPENAI_BASE_URL, OPENCODE_BASE_URL, embed, listModels, openCodeModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
@@ -18,9 +20,9 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID,
+  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
-  type Activity, type ErrorCode, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
+  type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
@@ -57,6 +59,7 @@ export interface HostOptions {
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
+  serverWorkspace?: string;
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
@@ -97,16 +100,6 @@ const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
 /** How many actions one page of the audit list holds. */
 const AUDIT_PAGE = 50;
-
-class RequestError extends Error {
-  readonly status: number;
-  readonly code: ErrorCode | undefined;
-  constructor(status: number, message: string, code?: ErrorCode) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
 
 function validate<T>(schema: ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
@@ -187,6 +180,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     if (!tools) {
       const builtIn = [...assistantTools(options.dataDir), ...memoryTools(store.memory, () => embedderFor(store?.getSettings())), ...chatSearchTools(store.chats, DEFAULT_COUNTERPART_ID), ...schedulingTools(store, scheduleClock)];
       loaded = await loadTools(options.dataDir, {
+        ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
         mcpToken: options.mcpToken,
       });
@@ -222,6 +216,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Settings saved before first-run setup existed, or conversations without saved settings, mean an owner already set up.
   const settings = () => {
     const saved = store.getSettings();
+    if (options.serverWorkspace && options.initialSettings) return settingsSchema.parse({ ...saved, ...options.initialSettings, setupDone: true });
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));
@@ -268,9 +263,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     version: options.version, phone: options.phone, now: () => options.scheduleClock.now(),
     redact: options.redactProviderError ?? secretRedactor(process.env),
   });
+  const folder = options.grantable?.workspace?.root;
+  const newCounterpart: NewCounterpartOptions = {
+    store, folder, now: () => options.scheduleClock.now(),
+    timeZone: () => settings().owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
   // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
   const tools = options.grantable
-    ? [...options.tools, ...self.tools.filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
+    ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
@@ -284,10 +284,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
       known: store.memory.knownFacts(id),
       recentChats: store.memory.recentChats(id, { excludeConversationId: conversationId }),
-      facts: self.facts(counterpart, running),
+      facts: [
+        ...(options.serverWorkspace ? ["This host runs on the Linux VPS service."] : []),
+        ...self.facts(counterpart, running),
+      ],
     });
   };
-  const folder = options.grantable?.workspace?.root;
   const manager = runManager({
     grantable: options.grantable,
     standingGrant: (run, request) => {
@@ -469,7 +471,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           return respond(response, 202, found(store.getRun(event.runId)));
         }
         case "approval.answer": {
-          const approval = manager.answer(found(store.getApproval(event.approvalId)), event.decision);
+          const asked = found(store.getApproval(event.approvalId));
+          const proposed = asked.tool === PROPOSE_COUNTERPART;
+          if (event.counterpart && !proposed) throw new RequestError(400, "This approval does not create a counterpart.");
+          const approval = manager.answer(asked, event.decision, proposed ? () => acceptProposal(newCounterpart, asked, event.counterpart) : undefined);
           if (!approval) throw new RequestError(409, "This approval is no longer pending.", "approval-closed");
           return respond(response, 200, approval);
         }
@@ -520,24 +525,8 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
         const input = await readJson(request, createCounterpartSchema, COUNTERPART_BYTES);
-        if (input.workspace && input.workspace.root !== folder) {
-          throw new RequestError(400, "Choose the configured workspace for a scoped counterpart.", "workspace-not-allowed");
-        }
-        const template = found(counterpartTemplates.find((item) => item.id === input.templateId));
-        if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
-        const profile = counterpartProfileSchema.parse({
-          role: template.role, style: template.style, responsibilities: template.responsibilities,
-          model: { kind: "inherit" }, mode: "copilot", status: "active", revision: 1, ...input,
-        });
-        const existing = store.getCounterpart(input.id);
-        if (existing) {
-          if (input.id !== DEFAULT_COUNTERPART_ID && isDeepStrictEqual(existing, profile)) {
-            return respond(response, 200, existing);
-          }
-          throw new RequestError(409, "This counterpart ID is already in use.");
-        }
-        store.createCounterpart(profile);
-        return respond(response, 201, profile);
+        const { profile, created } = createProfile({ store, folder }, input);
+        return respond(response, created ? 201 : 200, profile);
       }
       if (id && idSchema.safeParse(id).success) {
         if (method === "GET") return respond(response, 200, found(store.getCounterpart(id)));
@@ -553,6 +542,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           if (id === DEFAULT_COUNTERPART_ID && changes.status === "archived") {
             throw new RequestError(409, "The default Dual must stay active.");
           }
+          if (current.status === "archived" && changes.status === "active") requireRoom(store);
           const updated = { ...current, ...changes, revision: changes.revision + 1 };
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");
@@ -936,7 +926,19 @@ export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessE
 /** The API model provider the owner chose. Codex needs the owner's program, which the host starts (codexEngine). */
 export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
   if (settings.provider === "openai-compatible") {
-    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: openaiKeyFor(settings.baseUrl, env) });
+    const apiKey = openaiKeyFor(settings.baseUrl, env);
+    if (settings.baseUrl?.replace(/\/+$/, "") === OPENCODE_BASE_URL) {
+      let resolved: Provider | undefined;
+      return { id: `opencode:${settings.model}`, async turn(request) {
+        if (!resolved) {
+          const model = (await openCodeModels(request.signal)).find((item) => item.id === settings.model);
+          if (!model) throw new Error("This OpenCode model is not available in a supported API format. Choose another model.");
+          resolved = openaiCompatibleProvider({ baseUrl: OPENCODE_BASE_URL, model: settings.model, apiKey, api: model.api });
+        }
+        return resolved.turn(request);
+      } };
+    }
+    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey });
   }
   if (settings.provider === "codex") throw new Error("Codex is started by the host, not reached over an API.");
   return anthropicProvider({ model: settings.model, effort: settings.effort });
@@ -945,6 +947,7 @@ export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process
 /** Models an API-key provider offers, for the picker in Settings. Codex's list comes from Codex (listCodexModels). */
 export async function modelsFor(provider: Settings["provider"], baseUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): Promise<ModelOption[]> {
   const signal = AbortSignal.timeout(10_000);
+  if (provider === "openai-compatible" && baseUrl?.replace(/\/+$/, "") === OPENCODE_BASE_URL) return (await openCodeModels(signal)).map(({ id }) => ({ id })).sort((a, b) => a.id.localeCompare(b.id));
   if (provider === "openai-compatible") return (await listModels({ baseUrl, apiKey: openaiKeyFor(baseUrl, env), signal })).map((id) => ({ id }));
   if (provider === "anthropic") return (await listAnthropicModels({ signal })).map((id) => ({ id }));
   return [];

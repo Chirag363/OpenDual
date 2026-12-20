@@ -40,7 +40,7 @@ Every local presence currently shares the one host token, so a capability is a d
 |---|---|---|---|
 | `owner.message` | `conversationId`, `text` | yes | `202` with the queued run |
 | `owner.speech` | `conversationId`, `text` (a final transcript; interim segments stay in the presence) | yes | `202` with the queued run, in the real-time lane |
-| `approval.answer` | `approvalId`, `decision` (`approve` or `reject`) | yes | `200` with the approval; `409` if it is no longer pending |
+| `approval.answer` | `approvalId`, `decision` (`approve` or `reject`), `counterpart?` (see [Proposed counterparts](#proposed-counterparts)) | yes | `200` with the approval; `409` if it is no longer pending |
 | `run.stop` | `runId` | yes | `202` with the run |
 | `meeting.started` | `conversationId`, `meetingId`, `title?`, `participants` | no | `501` for now |
 | `meeting.ended` | `conversationId`, `meetingId` | no | `501` for now |
@@ -49,6 +49,14 @@ Every local presence currently shares the one host token, so a capability is a d
 Meeting events are part of the contract, so Claude Meet can build against them. The host answers `501` until the Claude Meet integration exists.
 
 Other answers: `400` for a body that does not match the contract (including a meeting presence that declares `owner`), `403` for an owner event from a presence without `owner`, `404` for an unknown conversation, run or approval, and `503` when the host is shutting down.
+
+### Proposed counterparts
+
+When the owner asks for a new Dual in chat, the approval's `tool` is `propose_counterpart` and its `input` is a `CounterpartProposal` (`counterpartProposalSchema` in `packages/protocol`): `templateId`, `name`, `role`, `style`, `responsibilities`, `traits?`, `access` (`files`, `web`, `apps` by name), `routines` and `firstTask`. All of it is a suggestion and grants nothing.
+
+To approve, send the owner's choice as `counterpart`: `name`, `role`, and only the access the owner turned on (`workspace`, `web`, `apps` by connected account, `servers`), in the shapes `POST /v1/counterparts` takes. Without `counterpart`, the new Dual gets the proposed name and role and no access, so a presence that cannot show the choices should say so. `counterpart` on any other approval is refused with `400`. If the choice cannot be used (an unknown folder, or too many counterparts), the host answers `400` or `409` and the approval stays pending.
+
+Once approved, the counterpart's id is the approval's id, the approval carries the `choice`, and its first chat exists. Suggested routines are in that chat, paused.
 
 The host turns owner messages and speech into triggers for the orchestrator in `packages/core`, and passes stops and approval answers to it.
 

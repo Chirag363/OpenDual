@@ -271,7 +271,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         : tool.actionClass;
       const actionClass = ACTION_CLASSES.has(classified) ? classified : tool.actionClass;
       const gated = await gate(policy, options.approver, {
-        tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: true } : {}),
+        tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: tool.alwaysAsk } : {}),
       }, signal);
       emit({ type: "policy.decision", callId: call.id, tool: tool.name, actionClass, decision: gated.decision, result: gated.result,
         ...(gated.grant && { grant: gated.grant }) });
@@ -281,7 +281,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       }
       if (gated.result !== "allowed" && gated.result !== "approved") {
         // The owner's answer, not a tool failure: it neither counts toward nor resets the error streak.
-        notRun(call, index, `${gated.result} by the owner's policy. Do not retry it; continue without it or ask the owner`, started);
+        notRun(call, index, NOT_ALLOWED[gated.result], started);
         continue;
       }
       entry.changes = actionClass !== "read";
@@ -315,6 +315,13 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     }
   }
 }
+
+/** Why a call did not run, so the reply can say it as it was: an owner's no is not a missing permission. */
+const NOT_ALLOWED = {
+  denied: "denied. The owner's settings do not allow this. Do not retry it; continue without it or ask the owner",
+  rejected: "rejected. The owner was asked and declined. Nothing is wrong with their permissions or settings. Do not retry it; continue without it, or ask what they would change",
+  expired: "expired. The owner was asked and did not answer in time. Do not retry it now; say it is waiting for them to ask again",
+};
 
 const textOf = (content: ReadonlyArray<{ type: string }>): string =>
   content.flatMap((block) => (block.type === "text" && "text" in block ? [String(block.text)] : [])).join("");

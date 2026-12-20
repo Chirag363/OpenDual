@@ -2,7 +2,7 @@ import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
-  inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
+  inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
@@ -16,6 +16,7 @@ import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.t
 import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
 import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
+import { RemoteHost, remoteInputSchema } from "./remote.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
@@ -29,6 +30,8 @@ export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can
 export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>) {
   let pendingUpdate: Promise<unknown> = Promise.resolve();
   function updateHost<T>(change: () => T | Promise<T>): Promise<T> {
+    // These settings live in this computer's own host; a restart would not carry them to the server.
+    if (supervisor.remote) return Promise.reject(new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`));
     const update = pendingUpdate.then(async () => {
       const result = await change();
       await supervisor.restart();
@@ -54,7 +57,18 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return { key: state, connections: [], error: error instanceof Error ? error.message : "Could not reach Composio." };
     }
   };
+  const remote = () => ({ connected: Boolean(supervisor.remote), name: supervisor.remote?.name ?? null, target: supervisor.remote?.target ?? null });
   return {
+    remote,
+    async connectRemote(input: unknown) {
+      const { name, target, token } = remoteInputSchema.parse(input);
+      await supervisor.useRemote({ name, target, token: token ?? await RemoteHost.fetchToken(target) });
+      return remote();
+    },
+    async disconnectRemote() {
+      await supervisor.useRemote(null);
+      return remote();
+    },
     async list(counterpartId?: unknown) {
       const query = counterpartId === undefined ? "" : `?counterpartId=${idSchema.parse(counterpartId)}`;
       return (await supervisor.client()).request(`/v1/conversations${query}`, conversationsSchema);
@@ -114,8 +128,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async stop(id: unknown) {
       return (await supervisor.client()).send(desktopPresence, { type: "run.stop", runId: idSchema.parse(id) });
     },
-    async decide(id: unknown, decision: unknown) {
-      const event = { type: "approval.answer", approvalId: idSchema.parse(id), ...approvalDecisionSchema.parse({ decision }) } as const;
+    async decide(id: unknown, decision: unknown, choice?: unknown) {
+      const event = { type: "approval.answer", approvalId: idSchema.parse(id), ...approvalDecisionSchema.parse({ decision }),
+        ...(choice !== undefined && { counterpart: counterpartChoiceSchema.parse(choice) }) } as const;
       return (await supervisor.client()).send(desktopPresence, event);
     },
     async settings() {

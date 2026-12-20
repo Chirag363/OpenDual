@@ -1,0 +1,33 @@
+[Unit]
+Description=OpenDual phone companion
+After=opendual-host.service tailscaled.service
+Requires=opendual-host.service
+PartOf=opendual-host.service
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=opendual
+Group=opendual
+WorkingDirectory=/opt/opendual/current
+Environment=OPENDUAL_DATA_DIR=/var/lib/opendual/host
+Environment=OPENDUAL_COMPANION_DIR=/var/lib/opendual/phone
+Environment=OPENDUAL_COMPANION_SOCKET=/run/opendual-phone/admin.sock
+RuntimeDirectory=opendual-phone
+RuntimeDirectoryMode=0700
+ExecStart=/opt/opendual/current/deploy/vps/phone
+ExecStartPost=/opt/opendual/current/deploy/vps/health phone
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/opendual
+
+[Install]
+WantedBy=multi-user.target

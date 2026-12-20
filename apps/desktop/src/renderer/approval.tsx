@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
 import { approvalPreview, approvalTitle, words } from "@opendual/conversation";
-import type { Approval, ApprovalDecision } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, CounterpartChoice, CounterpartProfile } from "@opendual/protocol";
+import type { DesktopApi } from "../shared/bridge.ts";
+import { ProposalBody, proposalOf } from "./proposal.tsx";
 import { folderOf } from "./standing.tsx";
 
-export function ApprovalCard({ approval, decide, allow, who }: {
+export function ApprovalCard({ approval, decide, allow, who, creating }: {
   approval: Approval;
   /** Names the asker when the approval predates counterpart names. */
   who?: string;
-  decide: (id: string, decision: ApprovalDecision) => Promise<void>;
+  decide: (id: string, decision: ApprovalDecision, choice?: CounterpartChoice) => Promise<void>;
   /** Lets the asker save in a folder without asking from now on. */
   allow?: (counterpartId: string, folder: string) => Promise<void>;
+  /** What a card that proposes a new Dual needs: what can be granted, and how to open the Dual once it exists. */
+  creating?: { api: DesktopApi; folder: string | null; others: CounterpartProfile[]; open: (id: string, firstTask: string) => void };
 }) {
   const [now, setNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
@@ -25,6 +29,7 @@ export function ApprovalCard({ approval, decide, allow, who }: {
   const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const preview = approvalPreview(approval);
 
+  const proposal = creating && proposalOf(approval);
   const asker = approval.counterpart;
   const folder = allow && asker && approval.tool === "write_file" ? folderOf(approval.input) : undefined;
 
@@ -39,11 +44,11 @@ export function ApprovalCard({ approval, decide, allow, who }: {
     }
   }
 
-  async function answer(decision: ApprovalDecision): Promise<boolean> {
+  async function answer(decision: ApprovalDecision, choice?: CounterpartChoice): Promise<boolean> {
     setSaving(true);
     setError("");
     try {
-      await decide(approval.id, decision);
+      await decide(approval.id, decision, choice);
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The decision could not be saved.");
@@ -59,10 +64,11 @@ export function ApprovalCard({ approval, decide, allow, who }: {
         {pending && <span className="dot" aria-hidden="true" />}
         <h3>{pending ? approvalTitle(approval, who) : `${words(approval.status)}: ${approvalTitle(approval, who).replace(" wants to ", " asked to ")}`}</h3>
         {approval.tool === "write_file" && approval.counterpart?.workspace && <span className="approval-place" title={approval.counterpart.workspace}>{approval.counterpart.workspace}</span>}
-        <span className="action-tag">{words(approval.actionClass)}</span>
+        {proposal ? pending && <span className="timer">{seconds ? `Expires in ${countdown}` : "Expiring"}</span> : <span className="action-tag">{words(approval.actionClass)}</span>}
       </div>
       {approval.actionClass === "commitment" && <p className="settings-note">The commitment details are written by the assistant. Check that the arguments do what they describe.</p>}
-      <pre dir="ltr" className={preview.kind === "diff" ? "approval-diff" : undefined}>
+      {proposal && creating ? <ProposalBody api={creating.api} proposal={proposal} pending={pending} choice={approval.choice} folder={creating.folder} others={creating.others}
+        saving={saving} expired={!seconds} answer={(decision, choice) => void answer(decision, choice)} open={() => creating.open(approval.id, proposal.firstTask)} /> : <><pre dir="ltr" className={preview.kind === "diff" ? "approval-diff" : undefined}>
         {preview.lines.map((line, index) => <span key={index} data-added={preview.kind === "diff" && index > 0 ? "" : undefined}>{line}{"\n"}</span>)}
         {preview.more > 0 && <span className="approval-more">… {preview.more} more lines</span>}
       </pre>
@@ -72,7 +78,7 @@ export function ApprovalCard({ approval, decide, allow, who }: {
         {folder && <button type="button" className="button button-line" disabled={saving || !seconds} title={`For 30 days, up to 10 saves a day in ${folder}`}
           onClick={() => void always()}>Approve and always allow in {folder}</button>}
         <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
-      </div>}
+      </div>}</>}
       {note && <p className="settings-note" role="status">{note}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
     </section>

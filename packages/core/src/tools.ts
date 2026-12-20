@@ -18,8 +18,11 @@ export interface Tool<I = unknown> {
    * for some calls and sends something for others. `actionClass` is used when this is absent or fails.
    */
   classify?(input: I, context: ToolContext): ActionClass | Promise<ActionClass>;
-  /** Ask the owner before every call, whatever the policy says for the class. A `deny` still wins. */
-  alwaysAsk?: boolean;
+  /**
+   * Ask the owner before every call, whatever the policy says for the class. A `deny` still wins. With "owner", only
+   * the owner can answer: neither `autoApprove` nor a standing permission skips the question.
+   */
+  alwaysAsk?: boolean | "owner";
   run(input: I, context: ToolContext): Promise<string> | string;
 }
 

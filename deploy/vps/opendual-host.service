@@ -1,0 +1,31 @@
+[Unit]
+Description=OpenDual headless host
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=opendual
+Group=opendual
+WorkingDirectory=/opt/opendual/current
+Environment=OPENDUAL_VPS=1
+Environment=OPENDUAL_CODEX_PATH=/opt/opendual/codex/node_modules/.bin/codex
+Environment=OPENDUAL_DATA_DIR=/var/lib/opendual/host
+LoadCredential=server.json:/etc/opendual/server.json
+ExecStart=/usr/bin/env node apps/host/src/main.ts
+ExecStartPost=/opt/opendual/current/deploy/vps/health host
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/opendual /srv/opendual
+
+[Install]
+WantedBy=multi-user.target

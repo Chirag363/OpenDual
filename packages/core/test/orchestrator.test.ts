@@ -54,6 +54,25 @@ it("picks the runner from the run's origin", async () => {
   expect(agent).toHaveBeenCalledWith(expect.objectContaining({ kind: "reminder", system: "System prompt" }));
 });
 
+it("keeps an approval open when what it should do fails, and saves what it did otherwise", async () => {
+  const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
+  const app = setup({ agent });
+  const run = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Save a note." })!;
+  const pending = await vi.waitFor(() => {
+    const event = app.published.find((next) => next.data.type === "approval.updated");
+    if (event?.data.type !== "approval.updated") throw new Error("No approval yet.");
+    return event.data.approval;
+  });
+  expect(() => app.orchestrator.answer(pending, "approve", () => { throw new Error("No room."); })).toThrow("No room.");
+  expect(save).not.toHaveBeenCalled();
+  const choice = { name: "Ivy", role: "Books" };
+  expect(app.orchestrator.answer(pending, "approve", () => ({ choice }))).toMatchObject({ status: "approved", choice });
+  await app.finished(run.id);
+  const again = vi.fn(() => ({ choice }));
+  expect(app.orchestrator.answer(pending, "approve", again)).toBeUndefined();
+  expect(again).not.toHaveBeenCalled();
+});
+
 it("asks the owner through an approval and continues the run with the answer, once", async () => {
   const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
   const app = setup({ agent });

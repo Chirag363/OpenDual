@@ -1,0 +1,362 @@
+[
+  {
+    "profile": "OpenDual",
+    "repeat": 1,
+    "readiness_seconds": 5.65,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.04%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "5b367a35935c",
+        "MemPerc": "6.97%",
+        "MemUsage": "71.35MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "872B / 126B",
+        "PIDs": "11"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.04%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "5b367a35935c",
+        "MemPerc": "6.96%",
+        "MemUsage": "71.23MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "872B / 126B",
+        "PIDs": "11"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.03%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "5b367a35935c",
+        "MemPerc": "6.96%",
+        "MemUsage": "71.23MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "872B / 126B",
+        "PIDs": "11"
+      }
+    ]
+  },
+  {
+    "profile": "OpenMausBot",
+    "repeat": 1,
+    "readiness_seconds": 5.48,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.18%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "db7e64e09d21",
+        "MemPerc": "19.82%",
+        "MemUsage": "203MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.3kB / 3.31kB",
+        "PIDs": "19"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.36%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "db7e64e09d21",
+        "MemPerc": "19.83%",
+        "MemUsage": "203.1MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.3kB / 3.31kB",
+        "PIDs": "19"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.23%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "db7e64e09d21",
+        "MemPerc": "19.83%",
+        "MemUsage": "203MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.3kB / 3.31kB",
+        "PIDs": "19"
+      }
+    ]
+  },
+  {
+    "profile": "Hermes",
+    "repeat": 1,
+    "readiness_seconds": 36.3,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.56%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "29.78%",
+        "MemUsage": "304.9MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 612B",
+        "PIDs": "31"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "2.18%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "29.78%",
+        "MemUsage": "304.9MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 834B",
+        "PIDs": "31"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "100.59%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "32.79%",
+        "MemUsage": "335.8MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.13kB",
+        "PIDs": "32"
+      }
+    ]
+  },
+  {
+    "profile": "OpenDual",
+    "repeat": 2,
+    "readiness_seconds": 3.17,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.04%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "afb584d6f3c3",
+        "MemPerc": "6.23%",
+        "MemUsage": "63.8MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "1.65kB / 168B",
+        "PIDs": "11"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.03%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "afb584d6f3c3",
+        "MemPerc": "6.23%",
+        "MemUsage": "63.8MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "1.65kB / 168B",
+        "PIDs": "11"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.03%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "afb584d6f3c3",
+        "MemPerc": "6.23%",
+        "MemUsage": "63.8MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "1.65kB / 168B",
+        "PIDs": "11"
+      }
+    ]
+  },
+  {
+    "profile": "OpenMausBot",
+    "repeat": 2,
+    "readiness_seconds": 12.17,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.30%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "daa0875b0bf6",
+        "MemPerc": "18.74%",
+        "MemUsage": "191.9MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.8kB / 3.6kB",
+        "PIDs": "19"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.14%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "daa0875b0bf6",
+        "MemPerc": "18.74%",
+        "MemUsage": "191.9MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.8kB / 3.6kB",
+        "PIDs": "19"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.18%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "daa0875b0bf6",
+        "MemPerc": "18.74%",
+        "MemUsage": "191.9MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.8kB / 3.6kB",
+        "PIDs": "19"
+      }
+    ]
+  },
+  {
+    "profile": "Hermes",
+    "repeat": 2,
+    "readiness_seconds": 36.77,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "30.29%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "31.12%",
+        "MemUsage": "318.7MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.06kB",
+        "PIDs": "31"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "99.73%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "35.47%",
+        "MemUsage": "363.2MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.06kB",
+        "PIDs": "32"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "101.62%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "39.75%",
+        "MemUsage": "407MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.06kB",
+        "PIDs": "38"
+      }
+    ]
+  },
+  {
+    "profile": "OpenDual",
+    "repeat": 3,
+    "readiness_seconds": 3.26,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.03%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "7b647fc28985",
+        "MemPerc": "6.11%",
+        "MemUsage": "62.52MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "1.32kB / 168B",
+        "PIDs": "11"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.04%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "7b647fc28985",
+        "MemPerc": "6.12%",
+        "MemUsage": "62.64MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "1.32kB / 168B",
+        "PIDs": "11"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.04%",
+        "Container": "opendual-bench-run-opendual",
+        "ID": "7b647fc28985",
+        "MemPerc": "6.11%",
+        "MemUsage": "62.52MiB / 1GiB",
+        "Name": "opendual-bench-run-opendual",
+        "NetIO": "1.32kB / 168B",
+        "PIDs": "11"
+      }
+    ]
+  },
+  {
+    "profile": "OpenMausBot",
+    "repeat": 3,
+    "readiness_seconds": 5.37,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "16.55%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "14fb5d2f78ae",
+        "MemPerc": "18.96%",
+        "MemUsage": "194.1MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.2kB / 3.25kB",
+        "PIDs": "19"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.36%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "14fb5d2f78ae",
+        "MemPerc": "18.95%",
+        "MemUsage": "194.1MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.2kB / 3.25kB",
+        "PIDs": "19"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "0.23%",
+        "Container": "opendual-bench-run-openmausbot",
+        "ID": "14fb5d2f78ae",
+        "MemPerc": "18.96%",
+        "MemUsage": "194.1MiB / 1GiB",
+        "Name": "opendual-bench-run-openmausbot",
+        "NetIO": "11.2kB / 3.25kB",
+        "PIDs": "19"
+      }
+    ]
+  },
+  {
+    "profile": "Hermes",
+    "repeat": 3,
+    "readiness_seconds": 34.15,
+    "stats": [
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "100.95%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "30.49%",
+        "MemUsage": "312.2MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.06kB",
+        "PIDs": "32"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "99.73%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "36.10%",
+        "MemUsage": "369.7MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.06kB",
+        "PIDs": "32"
+      },
+      {
+        "BlockIO": "0B / 0B",
+        "CPUPerc": "100.35%",
+        "Container": "opendual-bench-hermes-smoke",
+        "ID": "2c4eb517c634",
+        "MemPerc": "39.74%",
+        "MemUsage": "406.9MiB / 1GiB",
+        "Name": "opendual-bench-hermes-smoke",
+        "NetIO": "1.26kB / 1.06kB",
+        "PIDs": "38"
+      }
+    ]
+  }
+]

@@ -67,7 +67,9 @@ export class SqliteStore implements Store {
     this.db.close();
   }
 
+  /** Saves everything `write` does, or nothing. Inside another transaction it is part of that one. */
   transaction<T>(write: () => T): T {
+    if (this.db.isTransaction) return write();
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = write();

@@ -42,6 +42,16 @@ function nextOccurrence(routine: Pick<Recurring, "cron" | "timeZone">, after: nu
   return CronExpressionParser.parse(routine.cron, { tz, currentDate: after }).next().getTime();
 }
 
+/** Whether a schedule can be saved: a five-field cron expression in a time zone this computer knows. */
+export function validSchedule(routine: Pick<Recurring, "cron" | "timeZone">, now: number): boolean {
+  try {
+    nextOccurrence(routine, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class ScheduleStore {
   private readonly db: DatabaseSync;
 

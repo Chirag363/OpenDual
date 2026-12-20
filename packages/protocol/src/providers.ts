@@ -8,6 +8,7 @@ export const presets: Preset[] = [
   { id: "anthropic", name: "Anthropic (Claude)", provider: "anthropic", hint: CLAUDE_PLANS, keys: "https://console.anthropic.com/settings/keys" },
   { id: "codex", name: "ChatGPT subscription", provider: "codex" },
   { id: "openai", name: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", keys: "https://platform.openai.com/api-keys" },
+  { id: "opencode", name: "OpenCode Console", provider: "openai-compatible", baseUrl: "https://opencode.ai/inference/openai/v1", hint: "Choose a chat or Responses model. Your first message checks the API key.", keys: "https://opencode.ai/auth" },
   { id: "openrouter", name: "OpenRouter", provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1", keys: "https://openrouter.ai/keys" },
   { id: "gemini", name: "Google Gemini", provider: "openai-compatible", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keys: "https://aistudio.google.com/apikey" },
   { id: "groq", name: "Groq", provider: "openai-compatible", baseUrl: "https://api.groq.com/openai/v1" },

@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -58,6 +58,9 @@ export interface McpServerInfo {
 }
 export interface McpServerInput { name: string; url?: string; token?: string; command?: string }
 
+/** Another computer's host this desktop uses over SSH, or null fields when it uses its own. */
+export interface RemoteState { connected: boolean; name: string | null; target: string | null }
+
 /** The local host as the desktop sees it, for the Status screen. */
 export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
 
@@ -83,7 +86,8 @@ export interface DesktopApi {
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
   stop(id: string): Promise<Run>;
-  decide(id: string, decision: ApprovalDecision): Promise<Approval>;
+  /** `choice` answers a proposed Dual: its name, role and what it may use. */
+  decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice): Promise<Approval>;
   openLink(url: string): Promise<void>;
   copyMessage(text: string): Promise<void>;
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */
@@ -144,6 +148,10 @@ export interface DesktopApi {
   pairPhone(): Promise<PairingView>;
   revokePhone(deviceId: string): Promise<PhoneState>;
   cancelPairing(deviceId: string): Promise<void>;
+  remote(): Promise<RemoteState>;
+  /** Uses the host on another computer, over SSH. Without a token, reads it from the server with passwordless sudo. */
+  connectRemote(input: { name: string; target: string; token?: string }): Promise<RemoteState>;
+  disconnectRemote(): Promise<RemoteState>;
   status(): Promise<HostStatus>;
   restartHost(): Promise<HostStatus>;
   openDataFolder(): Promise<void>;
@@ -214,6 +222,7 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
+  remote: "opendual:remote", connectRemote: "opendual:connect-remote", disconnectRemote: "opendual:disconnect-remote",
   status: "opendual:status",
   restartHost: "opendual:restart-host",
   openDataFolder: "opendual:open-data-folder",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
@@ -149,6 +149,8 @@ export function App({ api }: { api: DesktopApi }) {
     const unsubscribe = api.onEvent((event) => {
       if (event.conversationId !== selected) return;
       setThread((state) => receiveEvent(state, event));
+      // A new Dual joined the sidebar, approved here or on the phone.
+      if (event.data.type === "approval.updated" && event.data.approval.choice) void api.counterparts().then((items) => { if (current) setProfiles(items); }).catch(() => {});
       if (event.data.type === "run.updated" && event.data.run.status !== "running") {
         clearTimeout(refresh);
         refresh = setTimeout(() => { void load(); }, 90);
@@ -282,13 +284,35 @@ export function App({ api }: { api: DesktopApi }) {
     }
   }
 
-  async function decide(id: string, decision: ApprovalDecision) {
+  async function decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice) {
     try {
-      const approval = await api.decide(id, decision);
+      const approval = await api.decide(id, decision, choice);
       setThread((state) => recordApproval(state, approval));
       void api.inbox().then(setInbox).catch(() => {});
     } catch (error) {
       throw new Error(errorMessage(error));
+    }
+  }
+
+  /** Opens a new Dual's first chat with a suggested message ready to send. */
+  function openNew(conversation: Conversation, firstTask: string) {
+    retry((count) => count + 1); // picks up the new profile
+    setConversations([conversation]);
+    setWho(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
+    setDrafts((items) => ({ ...items, [conversation.id]: items[conversation.id] ?? firstTask }));
+    select(conversation.id);
+    setProblem("");
+  }
+
+  async function openProposed(id: string, firstTask: string) {
+    try {
+      const chats = await api.list(id);
+      const first = chats.at(-1);
+      // Suggest the first task only in the chat made with it, while nothing was said there.
+      if (chats.length === 1 && first && !(await api.conversation(first.id)).messages.length) openNew(first, firstTask);
+      else switchTo(id);
+    } catch (error) {
+      setProblem(errorMessage(error));
     }
   }
 
@@ -393,6 +417,7 @@ export function App({ api }: { api: DesktopApi }) {
                   </div>)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
+                    creating={{ api, folder: workspace?.path ?? null, others: profiles, open: (id, firstTask) => void openProposed(id, firstTask) }}
                     allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
@@ -471,13 +496,8 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
       {creating && <CounterpartWizard api={api} dismiss={() => { setCreating(false); reload(); /* the folder may have changed */ }} finish={(conversation, firstTask) => {
         setCreating(false);
-        retry((count) => count + 1); // picks up the new profile
-        const id = conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;
-        setSuggestFor(id);
-        setConversations([conversation]);
-        setWho(id);
-        setDrafts((items) => ({ ...items, [conversation.id]: firstTask }));
-        select(conversation.id);
+        setSuggestFor(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
+        openNew(conversation, firstTask);
       }} />}
     </div>
   );

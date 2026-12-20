@@ -1,4 +1,4 @@
-import { appGrantSchema, activitySchema, configuredModelSchema } from "./counterparts.ts";
+import { appGrantSchema, activitySchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./counterparts.ts";
 export * from "./grants.ts";
@@ -156,6 +156,8 @@ export const approvalSchema = z.object({
   tool: z.string(), actionClass: actionClassSchema, input: z.unknown(),
   status: z.enum(["pending", "approved", "rejected", "expired", "cancelled"]),
   createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
+  /** What the owner chose when they approved a proposed counterpart, whose id is this approval's id. */
+  choice: counterpartChoiceSchema.optional(),
 });
 /** Codex is the owner's ChatGPT plan as a model, through their own Codex program and its sign-in, so it takes no API key here. */
 export const providerKinds = ["anthropic", "openai-compatible", "codex"] as const;

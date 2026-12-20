@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+root=/opt/opendual
+config=/etc/opendual
+data=/var/lib/opendual
+backups=/var/backups/opendual
+units=(opendual-host.service opendual-phone.service)
+operation=${1:-}
+fail() { echo "$*" >&2; exit 1; }
+
+[[ $EUID == 0 ]] || fail "Run this command with sudo."
+exec 9>/run/lock/opendual-vps.lock
+flock -n 9 || fail "Another OpenDual maintenance command is running."
+
+preflight() {
+    source /etc/os-release
+    [[ $ID == ubuntu && $VERSION_ID == 24.04 && $(uname -m) == x86_64 ]] || fail "Requires Ubuntu 24.04 x86-64."
+    [[ $(cat /proc/1/comm) == systemd ]] || fail "systemd must be PID 1."
+    for tool in git node corepack curl tar ip runuser flock; do
+        command -v "$tool" >/dev/null || fail "Install $tool first."
+    done
+    [[ $(node -p 'process.versions.node.split(".")[0]') == 24 ]] || fail "Install Node.js 24."
+    [[ $(df -Pk /opt | awk 'NR==2 {print $4}') -ge 1048576 ]] || fail "At least 1 GiB free disk is required in /opt."
+}
+
+switch_release() {
+    [[ $1 =~ ^[a-f0-9]{40}$ && -d $root/releases/$1 ]] || fail "Release is missing."
+    ln -sfn "releases/$1" "$root/current.new"
+    mv -Tf "$root/current.new" "$root/current"
+    install -m 0644 "$root/current/deploy/vps/"*.service /etc/systemd/system/
+    systemctl daemon-reload
+}
+
+start_services() {
+    # Maintenance starts are explicit. Automatic crash retries remain rate-limited.
+    systemctl reset-failed "${units[@]}" 2>/dev/null || true
+    systemctl start "${units[@]}"
+}
+stop_services() { systemctl stop "${units[@]}"; }
+active_release() { basename "$(readlink "$root/current")"; }
+
+activate() {
+    local next=$1 old=
+    if [[ -L $root/current ]]; then old=$(active_release); fi
+    if [[ $old == "$next" ]]; then return; fi
+    if [[ -f $config/server.json ]] && [[ -n $old ]]; then
+        snapshot stopped >/dev/null
+    fi
+    stop_services_if_installed
+    switch_release "$next"
+    if [[ -f $config/server.json ]] && ! start_services; then
+        stop_services
+        if [[ -n $old ]]; then
+            switch_release "$old"
+            restore_snapshot "$last_snapshot"
+        fi
+        fail "New release failed its health check."
+    fi
+    if [[ -n $old ]]; then
+        printf '%s\n' "$old" > "$root/previous"
+        printf '%s\n' "${last_snapshot:-}" > "$root/previous-backup"
+    fi
+}
+
+stop_services_if_installed() {
+    if [[ -f /etc/systemd/system/opendual-host.service ]]; then stop_services; fi
+}
+
+snapshot() {
+    local staging
+    install -d -m 0700 "$backups"
+    staging=$(mktemp -d "$backups/backup.XXXXXXXX")
+    stop_services
+    if ! runuser -u opendual -- tar -C "$data" -cf - host phone > "$staging/state.tar" ||
+       ! install -m 0600 "$config/server.json" "$staging/server.json" ||
+       ! install -m 0600 "$config/phone-mode" "$staging/phone-mode"; then
+        start_services
+        fail "Backup failed."
+    fi
+    active_release > "$staging/release"
+    last_snapshot=$staging
+    if [[ ${1:-} != stopped ]]; then start_services; fi
+    printf '%s\n' "$staging"
+}
+
+restore_snapshot() {
+    local source=$1 target=${2:-} staging old previous
+    previous=$(active_release)
+    [[ $source =~ ^/var/backups/opendual/backup\.[A-Za-z0-9]+$ && -f $source/state.tar && -f $source/server.json && -f $source/phone-mode ]] ||
+        fail "Use a backup directory issued by opendual backup."
+    staging=$(mktemp -d "$data/restore.XXXXXXXX")
+    chown opendual:opendual "$staging"
+    # Extract as the service user into an empty directory. The root-owned archive is supplied on stdin.
+    runuser -u opendual -- tar -xf - --no-same-owner --no-same-permissions -C "$staging" < "$source/state.tar"
+    [[ -d $staging/host && ! -L $staging/host && -d $staging/phone && ! -L $staging/phone ]] || fail "Backup state is incomplete."
+    old=$(mktemp -d "$backups/pre-restore.XXXXXXXX")
+    stop_services
+    mv "$data/host" "$data/phone" "$old/"
+    if [[ -f $config/server.json ]]; then install -m 0600 "$config/server.json" "$old/"; fi
+    install -m 0600 "$config/phone-mode" "$old/"
+    mv "$staging/host" "$staging/phone" "$data/"
+    rmdir "$staging"
+    install -m 0600 "$source/server.json" "$config/server.json"
+    install -m 0644 "$source/phone-mode" "$config/phone-mode"
+    if [[ -n $target ]]; then switch_release "$target"; fi
+    if ! start_services; then
+        stop_services
+        mv "$data/host" "$old/failed-host"
+        mv "$data/phone" "$old/failed-phone"
+        mv "$old/host" "$old/phone" "$data/"
+        if [[ -f $old/server.json ]]; then
+            install -m 0600 "$old/server.json" "$config/server.json"
+        else
+            rm -f "$config/server.json"
+        fi
+        install -m 0644 "$old/phone-mode" "$config/phone-mode"
+        switch_release "$previous"
+        if [[ -f $config/server.json ]]; then start_services || true; fi
+        fail "Restore failed its health check. Original files were put back."
+    fi
+    systemctl enable "${units[@]}"
+    printf 'Restored %s. Original state saved in %s.\n' "$source" "$old"
+}
+
+# Codex runs the owner's ChatGPT plan as the model. It is installed apart from the OpenDual release, pinned, and
+# signs in to a folder only the opendual account can read.
+codex_version=0.179.0
+codex_bin=$root/codex/node_modules/.bin/codex
+codex_as_opendual() {
+    (cd "$root/current" && runuser -u opendual -- env -i PATH="$PATH" HOME="$data/host" CODEX_HOME="$data/host/codex" \
+        OPENDUAL_CODEX_PATH="$codex_bin" "$@")
+}
+codex_signin() {
+    if [[ ! -x $codex_bin ]]; then
+        install -d -m 0755 "$root/codex"
+        npm install --prefix "$root/codex" --no-audit --no-fund --ignore-scripts --no-save "@openai/codex@$codex_version" ||
+            fail "Could not install Codex."
+        [[ -x $codex_bin ]] || fail "Codex did not install."
+    fi
+    install -d -m 0700 -o opendual -g opendual "$data/host/codex"
+    if ! codex_as_opendual "$codex_bin" login status >/dev/null 2>&1; then
+        echo "Sign in to ChatGPT: open the page it shows on any device and enter the code."
+        codex_as_opendual "$codex_bin" login --device-auth || fail "ChatGPT sign-in did not finish."
+    fi
+    echo "Models your plan offers:"
+    codex_as_opendual node "$root/current/apps/host/src/server-codex.ts" || fail "Could not read your ChatGPT plan's models."
+}
+codex_check() { codex_as_opendual node "$root/current/apps/host/src/server-codex.ts" "$1" || fail "Setup was not saved."; }
+
+case "$operation" in
+    install|update)
+        preflight
+        revision=${2:-}
+        [[ $revision =~ ^[a-f0-9]{40}$ ]] || fail "Pass the full OpenDual commit ID."
+        source_git=(git --no-replace-objects)
+        if [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
+            source_git=(runuser -u "$SUDO_USER" -- git --no-replace-objects)
+        fi
+        [[ -d $root/releases/$revision || $("${source_git[@]}" rev-parse --verify "$revision^{commit}") == "$revision" ]] ||
+            fail "Run from an OpenDual checkout containing the pinned commit."
+        if ! getent passwd opendual >/dev/null; then
+            useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin opendual
+        fi
+        [[ $(id -nG opendual) == opendual && $(id -u opendual) != 0 &&
+            $(getent passwd opendual | cut -d: -f7) == /usr/sbin/nologin ]] || fail "Existing opendual account is not dedicated."
+        install -d -m 0755 "$root" "$root/releases" "$config"
+        install -d -m 0750 -o root -g opendual "$data"
+        install -d -m 0700 -o opendual -g opendual "$data/host" "$data/phone" /srv/opendual
+        if [[ ! -f $config/phone-mode ]]; then
+            printf 'ssh\n' > "$config/phone-mode"
+            chmod 0644 "$config/phone-mode"
+        fi
+        if [[ ! -d $root/releases/$revision ]]; then
+            stage=$(mktemp -d "$root/releases/stage.XXXXXXXX")
+            trap 'rm -rf -- "$stage"' EXIT
+            "${source_git[@]}" archive --format=tar "$revision" | tar -x -C "$stage" --no-same-owner
+            (cd "$stage"; corepack pnpm --filter @opendual/cli... --filter @opendual/companion... install --prod --frozen-lockfile --ignore-scripts)
+            chmod -R a+rX "$stage"
+            chmod 0755 "$stage" "$stage/deploy/vps/"{phone,health,manage}
+            mv "$stage" "$root/releases/$revision"
+            trap - EXIT
+        fi
+        ln -sfn "$root/current/deploy/vps/manage" /usr/local/bin/opendual
+        activate "$revision"
+        if [[ -f $config/server.json ]]; then
+            systemctl enable --now "${units[@]}"
+        else
+            echo "Run sudo opendual setup to configure and start the services."
+        fi
+        ;;
+    setup)
+        read -r -p 'Owner name: ' name
+        zone_default=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+        read -r -p "Time zone [${zone_default:-Europe/London}]: " zone
+        zone=${zone:-${zone_default:-Europe/London}}
+        read -r -p 'Provider (anthropic, openai, opencode or codex for your ChatGPT plan): ' provider
+        key=
+        if [[ $provider == codex ]]; then
+            codex_signin
+            read -r -p 'Model ID from the list above: ' model
+            codex_check "$model"
+        else
+            read -r -p 'Model ID: ' model
+        fi
+        read -r -p 'Project folder under /srv/opendual [/srv/opendual]: ' project
+        project=$(realpath -e "${project:-/srv/opendual}")
+        [[ $project == /srv/opendual || $project == /srv/opendual/* ]] || fail "Project folder must be under /srv/opendual."
+        runuser -u opendual -- test -w "$project" || fail "The opendual user must be able to write the project folder."
+        [[ -t 0 ]] || fail "Setup requires a terminal."
+        if [[ $provider != codex ]]; then
+            read -r -s -p 'API key: ' key
+            printf '\n'
+        fi
+        printf '%s\n' "$name" "$zone" "$provider" "$model" "$project" "$key" | env -i PATH="$PATH" node "$root/current/apps/host/src/server-setup.ts"
+        unset key
+        systemctl enable "${units[@]}"
+        stop_services
+        start_services
+        ;;
+    chat)
+        shift
+        # Always use the host-backed CLI on an installed server.
+        for flag in "$@"; do [[ $flag != --direct ]] || fail "Direct mode is unavailable on a VPS."; done
+        exec 9>&-
+        exec runuser -u opendual -- env OPENDUAL_DATA_DIR="$data/host" node "$root/current/apps/cli/src/cli.ts" "$@"
+        ;;
+    pair|devices|revoke)
+        exec 9>&-
+        exec runuser -u opendual -- env OPENDUAL_COMPANION_SOCKET=/run/opendual-phone/admin.sock node "$root/current/apps/companion/src/main.ts" "$@"
+        ;;
+    phone-access)
+        [[ ${2:-} == ssh || ${2:-} == tailscale ]] || fail "Choose ssh or tailscale."
+        printf '%s\n' "$2" > "$config/phone-mode"
+        systemctl restart opendual-phone.service
+        ;;
+    health)
+        "$root/current/deploy/vps/health" host
+        "$root/current/deploy/vps/health" phone
+        ;;
+    backup) snapshot ;;
+    restore)
+        [[ ${2:-} =~ ^/var/backups/opendual/backup\.[A-Za-z0-9]+$ && -f $2/release && $(cat "$2/release") == "$(active_release)" ]] || fail "Restore a backup from the active release."
+        restore_snapshot "$2"
+        ;;
+    rollback)
+        [[ -s $root/previous && -s $root/previous-backup ]] || fail "No previous release backup."
+        previous=$(cat "$root/previous")
+        last_snapshot=$(cat "$root/previous-backup")
+        restore_snapshot "$last_snapshot" "$previous"
+        rm "$root/previous" "$root/previous-backup"
+        ;;
+    uninstall)
+        if [[ -f /etc/systemd/system/opendual-host.service ]]; then
+            systemctl disable --now "${units[@]}"
+            rm /etc/systemd/system/opendual-{host,phone}.service
+            systemctl daemon-reload
+        fi
+        rm -f /usr/local/bin/opendual
+        rm -rf -- "$root"
+        echo "Uninstalled. State, project files, configuration and backups were preserved."
+        ;;
+    *) fail "Use install <commit>, setup, chat, pair, devices, revoke, phone-access, health, backup, restore, update <commit>, rollback, or uninstall." ;;
+esac

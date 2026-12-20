@@ -4,8 +4,9 @@ import { localConfig, readToken } from "@opendual/host/config";
 import { HostError, hostClient } from "@opendual/host-client";
 import { statusOf } from "@opendual/conversation";
 import {
-  activitySchema, approvalSchema, conversationSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, streamEventSchema,
+  activitySchema, approvalSchema, conversationSchema, conversationsSchema, idSchema, messagesSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, streamEventSchema,
   type CounterpartProfile, type Run,
+  PROPOSE_COUNTERPART,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { terminalText, type Terminal } from "./terminal.ts";
@@ -45,12 +46,28 @@ export async function listCounterparts(): Promise<void> {
   }
 }
 
-export async function hostChat(terminal: Terminal, counterpart?: string): Promise<void> {
+export async function listChats(counterpart?: string): Promise<void> {
+  const client = connect();
+  const id = counterpart === undefined ? DEFAULT_COUNTERPART_ID : pickCounterpart(await activeCounterparts(client), counterpart).id;
+  const chats = await client.request(`/v1/conversations?counterpartId=${encodeURIComponent(id)}`, conversationsSchema);
+  for (const chat of chats) stdout.write(terminalText(`${chat.id}  ${chat.title ?? "(untitled)"}
+`));
+}
+
+export async function hostChat(terminal: Terminal, counterpart?: string, resume?: string): Promise<void> {
   const client = connect();
   // Checked before the first message, so a mistyped name never reaches someone else.
   const chosen = counterpart === undefined ? undefined : pickCounterpart(await activeCounterparts(client), counterpart);
   const name = chosen?.name ?? "dual";
-  let conversationId: string | undefined;
+  let conversationId = resume === undefined ? undefined : idSchema.parse(resume);
+  if (conversationId) {
+    const path = `/v1/conversations/${encodeURIComponent(conversationId)}`;
+    await client.request(path, conversationSchema);
+    for (const { role, text } of await client.request(`${path}/messages`, messagesSchema)) {
+      stdout.write(terminalText(`${role} › ${text}
+`));
+    }
+  }
   for (;;) {
     const text = (await terminal.ask("you › "))?.trim();
     if (text === undefined) return;
@@ -98,6 +115,7 @@ async function watchRun(client: ReturnType<typeof hostClient>, terminal: Termina
               const { name, workspace } = current.counterpart;
               stdout.write(`\n  ${name}${workspace ? " · " + JSON.stringify(workspace) : ""}`);
             }
+            if (current.tool === PROPOSE_COUNTERPART) stdout.write("\n  Allowing this here creates it with no access. Choose what it may use in the desktop app.");
             const answer = await terminal.ask(`\n  allow ${current.tool} (${current.actionClass}) ${JSON.stringify(current.input)}? [y/N] `, {
               signal: controller.signal, fresh: true,
             });

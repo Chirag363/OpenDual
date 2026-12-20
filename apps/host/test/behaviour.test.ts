@@ -12,7 +12,7 @@ describe("behaviour scenarios, scripted", () => {
   it.each(scenarios.map((scenario) => [scenario.id, scenario] as const))("%s", async (_, scenario) => {
     const evidence = await runScenario(scenario, { runMs: 10_000 });
     expect(score(scenario, evidence)).toEqual([]);
-    expect(evidence.approvals).toBe(0);
+    expect(evidence.approvals).toBe(scenario.checks.approvals ?? 0);
   }, 20_000);
 });
 

@@ -1,5 +1,5 @@
 // How a counterpart and what it asks for read in words and colour, the same on the desktop and the phone.
-import type { Activity, Approval, CounterpartProfile } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile } from "@opendual/protocol";
 import { approvalInput, words } from "./text.ts";
 
 export type Color = NonNullable<CounterpartProfile["color"]>;
@@ -61,15 +61,28 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   if (approval.tool === "forget") return `${who} wants to forget a fact`;
   if (approval.tool === "act_in_app" || approval.tool === "read_from_app") return `${who} wants to ${appAction(approval.input)}`;
   if (approval.tool === "web_fetch") return `${who} wants to open a page on ${siteOf(approval.input)}`;
+  if (approval.tool === PROPOSE_COUNTERPART) {
+    const proposed = approval.choice?.name ?? (approval.input as { name?: unknown } | null)?.name;
+    return `${who} wants to create a new Dual${typeof proposed === "string" ? `, ${visible(proposed)}` : ""}`;
+  }
   return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
 }
 
-/** A file write reads as the lines it adds; anything else as its full input. */
-export function approvalPreview(approval: Approval): { kind: "diff" | "json"; lines: string[]; more: number } {
+/** A file write reads as the lines it adds, a proposed Dual in words, and anything else as its full input. */
+export function approvalPreview(approval: Approval): { kind: "diff" | "text" | "json"; lines: string[]; more: number } {
   const input = approval.input as { path?: unknown; content?: unknown } | null;
   if (approval.tool === "write_file" && typeof input?.path === "string" && typeof input.content === "string") {
     const lines = visible(input.content).split("\n");
     return { kind: "diff", lines: [`+++ ${visible(input.path)}`, ...lines.slice(0, PREVIEW_LINES).map((line) => `+ ${line}`)], more: Math.max(0, lines.length - PREVIEW_LINES) };
+  }
+  const proposal = approval.tool === PROPOSE_COUNTERPART ? counterpartProposalSchema.safeParse(approval.input).data : undefined;
+  if (proposal) {
+    const lines = [
+      `Role: ${proposal.role}`, `Style: ${[proposal.style, ...traitLines(proposal.traits)].join(" ")}`, "Handles:", ...proposal.responsibilities.map((item) => `- ${item}`),
+      ...(proposal.routines.length ? ["Automations, created paused:", ...proposal.routines.map(({ name, cron, prompt }) => `- ${name} (schedule ${cron}): ${prompt}`)] : []),
+      ...(approval.status === "pending" ? ["", "Approving here creates it with no access to apps, files or the web. To choose what it may use, answer in the desktop app, or turn things on later in its Abilities."] : []),
+    ];
+    return { kind: "text", lines: lines.flatMap((line) => visible(line).split("\n")), more: 0 };
   }
   return { kind: "json", lines: approvalInput(approval.input).split("\n"), more: 0 };
 }

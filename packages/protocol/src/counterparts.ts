@@ -206,6 +206,42 @@ export const createCounterpartSchema = editable.extend({
   ...grants,
 });
 export type CreateCounterpart = z.input<typeof createCounterpartSchema>;
+
+/** The tool a Dual proposes another Dual with. Its approval's `input` is a `CounterpartProposal`. */
+export const PROPOSE_COUNTERPART = "propose_counterpart";
+
+/**
+ * Text the owner can see all of. It becomes the new Dual's instructions, so invisible and direction-control characters
+ * are refused; line breaks, and the joiners some scripts and emoji need, are not.
+ */
+const shown = (text: z.ZodString) => text.regex(/^(?:[^\p{Cc}\p{Cf}]|[\t\r\n]|\u200c|\u200d)*$/u, "Leave out invisible characters.");
+
+/** A Dual suggested in chat. Everything in it is a suggestion: what it may use is only what the owner's choice says. */
+export const counterpartProposalSchema = z.strictObject({
+  templateId: templateId.describe("The closest starting role: personal, senior-developer, researcher, or custom when none fits"),
+  name: label.describe("A short name, such as Invoice Tracker"),
+  role: label.describe("Its job in a few words"),
+  style: shown(description).describe("How it should communicate"),
+  responsibilities: z.array(shown(description)).min(1).max(10).describe("What it handles, one duty each"),
+  traits: traitsSchema.optional().describe("0 to 100 each. tone: gentle to direct. detail: brief to thorough. initiative: asks first to proposes and acts"),
+  access: z.strictObject({
+    files: z.enum(["none", "read", "write"]).describe("The project folder"),
+    web: z.boolean().describe("Public web pages"),
+    apps: z.array(appGrantSchema.shape.app).max(10).describe("App names in lower case without spaces, such as gmail or googlecalendar"),
+  }).describe("Only what the job needs. The owner decides on each one"),
+  routines: z.array(z.strictObject({
+    name: label, cron: z.string().trim().min(1).max(120).describe("Five-field cron expression in the owner's time zone"),
+    prompt: shown(z.string().trim().min(1).max(2_000)).describe("The task to do each time"),
+  })).max(3).default([]).describe("Suggested automations. They are created paused"),
+  firstTask: shown(description).describe("A first message the owner could send it"),
+  newAnyway: z.boolean().optional().describe("Set only when the owner was told who already has this role and still wants a new Dual"),
+});
+export type CounterpartProposal = z.infer<typeof counterpartProposalSchema>;
+
+/** The owner's answer to a proposal: its name and role, and exactly what it may use. Left out means no access. */
+export const counterpartChoiceSchema = z.strictObject({ name: label, role: label, ...grants });
+export type CounterpartChoice = z.infer<typeof counterpartChoiceSchema>;
+
 export const updateCounterpartSchema = editable.extend({
   ...grants,
   revision: version,

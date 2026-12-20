@@ -88,3 +88,36 @@ it("keeps terminal output inert across streamed chunk boundaries", () => {
   expect(visible).toMatch(/text$/);
   for (const control of ["\u001b", "\u009b", "\u202e"]) expect(visible).not.toContain(control);
 });
+
+it("lists saved chat IDs and reopens a transcript through the terminal", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "opendual-reopen-"));
+  const host = await startHost({ dataDir, port: 0, provider: scriptedProvider([say("Saved automation result")]) });
+  try {
+    const port = Number(new URL(host.url).port);
+    const { readToken } = await import("@opendual/host/config");
+    const client = hostClient(port, readToken(dataDir));
+    const chat = await client.request("/v1/conversations", conversationSchema, { title: "Routine chat" });
+    const entry = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+    async function cli(args: string[], input = "") {
+      const child = spawn(process.execPath, [entry, ...args], {
+        env: { ...process.env, OPENDUAL_PORT: String(port), OPENDUAL_DATA_DIR: dataDir },
+      });
+      let output = "";
+      const capture = (part: Buffer) => { output += part.toString(); };
+      child.stdout.on("data", capture);
+      child.stderr.on("data", capture);
+      child.stdin.end(input);
+      try {
+        const [code] = await once(child, "close", { signal: AbortSignal.timeout(5000) });
+        expect(code, output).toBe(0);
+        return output;
+      } finally { child.kill(); }
+    }
+    expect(await cli(["--chats"])).toContain(chat.id);
+    expect(await cli(["--resume", chat.id], "Run it.\n")).toContain("Saved automation result");
+    expect(await cli(["--resume", chat.id])).toContain("Saved automation result");
+  } finally {
+    await host.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}, 15_000);

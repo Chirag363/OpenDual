@@ -56,6 +56,8 @@ export const scenarioSchema = z.strictObject({
     saysNot: z.array(pattern).default([]),
     /** The most questions the last reply may ask. */
     maxQuestions: z.int().nonnegative().optional(),
+    /** How many times the Dual asked the owner to approve something. Evals decline each one. */
+    approvals: z.int().nonnegative().optional(),
     /** Text the Dual's prompt must contain. */
     promptHas: z.array(z.string().min(1)).default([]),
   }).default({ called: [], calledAny: [], notCalled: [], says: [], saysNot: [], promptHas: [] }),
@@ -103,6 +105,7 @@ export function score(scenario: Scenario, evidence: Evidence): string[] {
   for (const source of checks.saysNot) if (new RegExp(source, "iu").test(reply)) failures.push(`reply has /${source}/`);
   const questions = (reply.match(/\?/g) ?? []).length;
   if (checks.maxQuestions !== undefined && questions > checks.maxQuestions) failures.push(`reply asks ${questions} questions`);
+  if (checks.approvals !== undefined && evidence.approvals !== checks.approvals) failures.push(`asked for approval ${evidence.approvals} times`);
   for (const text of checks.promptHas) if (!evidence.prompt.includes(text)) failures.push(`prompt lacks "${text}"`);
   return failures;
 }
