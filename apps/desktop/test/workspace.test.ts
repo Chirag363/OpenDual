@@ -6,7 +6,7 @@ import { accessSummary, appRows, appSlug, withApp } from "../src/renderer/abilit
 import { modelOf, usageText } from "../src/renderer/profile-panel.tsx";
 import { unread } from "../src/renderer/rail.tsx";
 import { matching } from "../src/renderer/settings.tsx";
-import { workSteps } from "../src/renderer/work-steps.tsx";
+import { groupSteps, workSteps } from "../src/renderer/work-steps.tsx";
 
 const harness = (seq: number, event: Record<string, unknown>): StreamEvent => ({
   seq, runId: "r1", conversationId: "c1", at: seq,
@@ -115,4 +115,17 @@ it("finds settings by name or keyword, within their group", () => {
   expect(matching("nothing like this")).toEqual([]);
   expect(matching("evals")).toEqual([]);
   expect(matching("evals", true).flatMap(({ sections }) => sections.map(({ id }) => id))).toEqual(["evals"]);
+});
+
+it("groups repeated work steps and hides internal account aliases from the label", () => {
+  const grouped = groupSteps([
+    { id: "1", label: "Searched Gmail in gmail_alex-demo", state: "done" },
+    { id: "2", label: "Searched Gmail in gmail_alex-demo", state: "done" },
+    { id: "3", label: "Searched Gmail in gmail_alex-demo", state: "done" },
+    { id: "4", label: "Read src/app.ts", state: "done" },
+  ]);
+  expect(grouped.map(({ label, count }) => [label, count])).toEqual([
+    ["Searched Gmail", 3],
+    ["Read src/app.ts", 1],
+  ]);
 });

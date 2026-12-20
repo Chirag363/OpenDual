@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
 import { appAction, siteOf, words } from "@opendual/conversation";
@@ -8,6 +8,44 @@ export interface Step {
   label: string;
   detail?: string;
   state: "running" | "done" | "failed" | "asking" | "declined";
+}
+
+export interface GroupedStep {
+  id: string;
+  label: string;
+  rawLabel: string;
+  count: number;
+  detail?: string;
+  state: Step["state"];
+}
+
+/** Hide internal connector account aliases (such as `gmail_name-name`) in the compact step list. */
+export function compactStepLabel(label: string): string {
+  return label
+    .replace(/\s+\[[a-z0-9]+_[a-z0-9-]+\]/gi, "")
+    .replace(/\s+in\s+[a-z0-9]+_[a-z0-9-]+/gi, "")
+    .replace(/\s+\([a-z0-9]+_[a-z0-9-]+\)/gi, "")
+    .trim();
+}
+
+/** Extract an internal account alias (`gmail_name-name`) when details are opened. */
+function stepAlias(label: string): string | undefined {
+  return label.match(/(?:\[|\(|\bin\s+)([a-z0-9]+_[a-z0-9-]+)(?:\]|\)|\b)/i)?.[1];
+}
+
+/** Group identical repeated steps: "Searched Gmail, 3 times". */
+export function groupSteps(steps: readonly Step[]): GroupedStep[] {
+  const groups: GroupedStep[] = [];
+  for (const step of steps) {
+    const label = compactStepLabel(step.label);
+    const existing = groups.find((g) => g.label === label && g.state === step.state && g.detail === step.detail);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      groups.push({ id: step.id, label, rawLabel: step.label, count: 1, detail: step.detail, state: step.state });
+    }
+  }
+  return groups;
 }
 
 function pathOf(input: unknown): string | undefined {
@@ -79,21 +117,28 @@ const icons = { running: LoaderCircle, done: CircleCheck, failed: CircleAlert, a
 
 export function WorkSteps({ events, runId, live, waiting }: { events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean }) {
   const steps = workSteps(events, runId, waiting);
+  const grouped = groupSteps(steps);
   const [open, setOpen] = useState(live);
+  useEffect(() => {
+    if (!live) setOpen(false);
+  }, [live]);
   if (!steps.length) return null;
   return (
     <section className="work-steps" aria-label="Work steps">
-      <button type="button" className="work-summary" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="work-summary" data-live={live ? "true" : undefined} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {live ? <LoaderCircle className="spin" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
         <span>{live ? "Working" : "Worked through"} {summary(steps)}</span>
         <ChevronDown className={open ? "flip" : undefined} aria-hidden="true" />
       </button>
       {open && <ol>
-        {steps.map((step) => {
+        {grouped.map((step) => {
           const Icon = icons[step.state];
+          const text = step.count > 1 ? `${step.label}, ${step.count} times` : step.label;
+          const alias = stepAlias(step.rawLabel);
           return <li key={step.id} data-state={step.state}>
             <Icon className={step.state === "running" ? "spin" : undefined} aria-hidden="true" />
-            <span>{step.label}</span>{step.detail && <em>{step.detail}</em>}
+            <span>{text}{alias && <small className="step-alias"> · {alias}</small>}</span>
+            {step.detail && <em>{step.detail}</em>}
           </li>;
         })}
       </ol>}
