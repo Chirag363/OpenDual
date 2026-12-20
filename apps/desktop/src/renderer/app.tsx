@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
@@ -440,8 +440,7 @@ export function App({ api }: { api: DesktopApi }) {
               }} />
             <div className="composer-toolbar">
               <div className="composer-tools">
-                <span role="img" className="multimodal-placeholder" title="File attachments coming soon" aria-label="File attachments coming soon"><FilePlus2 aria-hidden="true" /></span>
-                <span role="img" className="multimodal-placeholder" title="Images coming soon" aria-label="Images coming soon"><ImagePlus aria-hidden="true" /></span>
+                <AttachMenu />
                 <span role="img" className="multimodal-placeholder" title="Voice input coming soon" aria-label="Voice input coming soon"><Mic aria-hidden="true" /></span>
                 {me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
                   pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
@@ -450,7 +449,7 @@ export function App({ api }: { api: DesktopApi }) {
               </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
-                <button type="submit" className="button send-button" disabled={!draft.trim() || sending}>{sending ? "Sending" : "Send"}<ArrowUp aria-hidden="true" /></button>
+                <button type="submit" className="icon-button send-button" aria-label="Send message" title="Send message" disabled={!draft.trim() || sending}><ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
           </form>}
@@ -485,6 +484,30 @@ export function App({ api }: { api: DesktopApi }) {
 }
 
 /** Chat display choices and the way to the run history. */
+function AttachMenu() {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); } };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return <div className="attach-wrap" ref={root}>
+    <button ref={trigger} type="button" className="icon-button" aria-label="Add attachment" title="Add attachment"
+      aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <Plus aria-hidden="true" />
+    </button>
+    {open && <div className="menu attach-menu" role="menu" aria-label="Attachments">
+      <button type="button" role="menuitem" disabled title="Text file attachments coming soon"><FilePlus2 aria-hidden="true" />Text files<small className="menu-soon">Soon</small></button>
+      <button type="button" role="menuitem" disabled title="Pictures coming soon"><ImagePlus aria-hidden="true" />Pictures<small className="menu-soon">Soon</small></button>
+    </div>}
+  </div>;
+}
+
 function ActivityMenu({ showSteps, toggleSteps, history }: { showSteps: boolean; toggleSteps: () => void; history: () => void }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
