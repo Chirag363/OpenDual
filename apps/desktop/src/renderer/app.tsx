@@ -340,11 +340,15 @@ export function App({ api }: { api: DesktopApi }) {
         <header className="chat-heading">
           <Avatar profile={me} size={28} />
           <div className="chat-who">
-            <div><h1>{name}</h1>{me && <span className="role-chip">{me.role}</span>}</div>
-            <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>
+            <h1>{name}</h1>
+            {selectedTitle !== name && <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>}
           </div>
           <div className="chat-chips">
-            {me?.workspace && <span className="chip mono" title={me.workspace.root}><FolderOpen aria-hidden="true" />{me.workspace.access === "write" ? "read + write" : "read only"}</span>}
+            {me?.workspace && <span className="icon-badge" role="img"
+              title={me.workspace.access === "write" ? "Can read and change files" : "Can read files"}
+              aria-label={me.workspace.access === "write" ? "Can read and change files" : "Can read files"}>
+              <FolderOpen aria-hidden="true" />
+            </span>}
             <ActivityMenu showSteps={showSteps} toggleSteps={() => setShowSteps((shown) => !shown)} history={() => openPanel("activity")} />
             <button type="button" className="icon-button" aria-label="Counterpart panel" title="Profile, abilities, activity and memory" aria-pressed={panel === "profile"}
               aria-controls={panel === "profile" ? "profile-panel" : undefined} onClick={() => setPanel((open) => open === "profile" ? null : "profile")}>

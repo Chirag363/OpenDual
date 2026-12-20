@@ -595,7 +595,9 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .chat-who h1 { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chat-who p { margin: 0; color: var(--text-3); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .role-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; background: color-mix(in srgb, var(--cp) 14%, transparent); color: color-mix(in srgb, var(--cp) var(--cp-mix), var(--text)); }
-.chat-chips { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.chat-chips { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.icon-badge { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; color: var(--text-3); }
+.icon-badge svg { width: 16px; height: 16px; stroke-width: 1.5; }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--text-2); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chip svg { width: 13px; height: 13px; flex: none; }
 .mono { font-family: var(--font-mono); }
