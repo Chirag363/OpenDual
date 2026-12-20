@@ -504,6 +504,11 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .wizard-review { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 16px; margin: 12px 0; font-size: 13px; }
 .wizard-review dt { color: var(--text-3); }
 .wizard-review dd { margin: 0; overflow-wrap: anywhere; }
+.wizard-review ul { margin: 0; padding-left: 16px; }
+.proposal h4 { margin: 16px 0 4px; font-size: 13px; font-weight: 500; }
+.proposal-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 12px; }
+.proposal-fields label { display: grid; gap: 4px; color: var(--text-3); font-size: 12px; }
+.proposal .approval-actions { justify-content: flex-end; }
 
 
 /* Counterpart workspace: identity, live status, the work inside each reply, and the profile panel. */

@@ -2,7 +2,7 @@ import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
-  inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, createCounterpartSchema, updateCounterpartSchema,
+  inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
@@ -114,8 +114,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async stop(id: unknown) {
       return (await supervisor.client()).send(desktopPresence, { type: "run.stop", runId: idSchema.parse(id) });
     },
-    async decide(id: unknown, decision: unknown) {
-      const event = { type: "approval.answer", approvalId: idSchema.parse(id), ...approvalDecisionSchema.parse({ decision }) } as const;
+    async decide(id: unknown, decision: unknown, choice?: unknown) {
+      const event = { type: "approval.answer", approvalId: idSchema.parse(id), ...approvalDecisionSchema.parse({ decision }),
+        ...(choice !== undefined && { counterpart: counterpartChoiceSchema.parse(choice) }) } as const;
       return (await supervisor.client()).send(desktopPresence, event);
     },
     async settings() {

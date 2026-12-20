@@ -1,5 +1,5 @@
 import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
 
@@ -83,7 +83,8 @@ export interface DesktopApi {
   conversation(id: string): Promise<ConversationState>;
   send(id: string, text: string): Promise<Run>;
   stop(id: string): Promise<Run>;
-  decide(id: string, decision: ApprovalDecision): Promise<Approval>;
+  /** `choice` answers a proposed Dual: its name, role and what it may use. */
+  decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice): Promise<Approval>;
   openLink(url: string): Promise<void>;
   copyMessage(text: string): Promise<void>;
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */

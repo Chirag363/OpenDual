@@ -6,6 +6,7 @@ import { statusOf } from "@opendual/conversation";
 import {
   activitySchema, approvalSchema, conversationSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, streamEventSchema,
   type CounterpartProfile, type Run,
+  PROPOSE_COUNTERPART,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { terminalText, type Terminal } from "./terminal.ts";
@@ -98,6 +99,7 @@ async function watchRun(client: ReturnType<typeof hostClient>, terminal: Termina
               const { name, workspace } = current.counterpart;
               stdout.write(`\n  ${name}${workspace ? " · " + JSON.stringify(workspace) : ""}`);
             }
+            if (current.tool === PROPOSE_COUNTERPART) stdout.write("\n  Allowing this here creates it with no access. Choose what it may use in the desktop app.");
             const answer = await terminal.ask(`\n  allow ${current.tool} (${current.actionClass}) ${JSON.stringify(current.input)}? [y/N] `, {
               signal: controller.signal, fresh: true,
             });
