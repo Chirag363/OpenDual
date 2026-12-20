@@ -141,7 +141,7 @@ select:hover, :is(.settings, .setup) input:not([type="checkbox"], [type="radio"]
 select:focus-visible, :is(.settings, .setup) input:focus-visible { outline: 0; border-color: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 22%, transparent); }
 select option { background: var(--surface); color: var(--text); }
 input::placeholder, textarea::placeholder { color: var(--text-3); }
-input[type="checkbox"], input[type="radio"] { accent-color: var(--live); width: 16px; height: 16px; }
+input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--live); width: 16px; height: 16px; }
 
 /* Shell */
 .workspace { position: relative; display: grid; height: 100%; min-height: 0; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); overflow: hidden; }
