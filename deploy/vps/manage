@@ -95,7 +95,8 @@ restore_snapshot() {
     old=$(mktemp -d "$backups/pre-restore.XXXXXXXX")
     stop_services
     mv "$data/host" "$data/phone" "$old/"
-    install -m 0600 "$config/server.json" "$config/phone-mode" "$old/"
+    if [[ -f $config/server.json ]]; then install -m 0600 "$config/server.json" "$old/"; fi
+    install -m 0600 "$config/phone-mode" "$old/"
     mv "$staging/host" "$staging/phone" "$data/"
     rmdir "$staging"
     install -m 0600 "$source/server.json" "$config/server.json"
@@ -106,12 +107,17 @@ restore_snapshot() {
         mv "$data/host" "$old/failed-host"
         mv "$data/phone" "$old/failed-phone"
         mv "$old/host" "$old/phone" "$data/"
-        install -m 0600 "$old/server.json" "$config/server.json"
+        if [[ -f $old/server.json ]]; then
+            install -m 0600 "$old/server.json" "$config/server.json"
+        else
+            rm -f "$config/server.json"
+        fi
         install -m 0644 "$old/phone-mode" "$config/phone-mode"
         switch_release "$previous"
-        start_services || true
+        if [[ -f $config/server.json ]]; then start_services || true; fi
         fail "Restore failed its health check. Original files were put back."
     fi
+    systemctl enable "${units[@]}"
     printf 'Restored %s. Original state saved in %s.\n' "$source" "$old"
 }
 
