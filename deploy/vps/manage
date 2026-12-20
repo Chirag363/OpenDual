@@ -34,7 +34,11 @@ switch_release() {
     systemctl daemon-reload
 }
 
-start_services() { systemctl start "${units[@]}"; }
+start_services() {
+    # Maintenance starts are explicit. Automatic crash retries remain rate-limited.
+    systemctl reset-failed "${units[@]}" 2>/dev/null || true
+    systemctl start "${units[@]}"
+}
 stop_services() { systemctl stop "${units[@]}"; }
 active_release() { basename "$(readlink "$root/current")"; }
 
@@ -43,7 +47,7 @@ activate() {
     if [[ -L $root/current ]]; then old=$(active_release); fi
     if [[ $old == "$next" ]]; then return; fi
     if [[ -f $config/server.json ]] && [[ -n $old ]]; then
-        snapshot >/dev/null
+        snapshot stopped >/dev/null
     fi
     stop_services_if_installed
     switch_release "$next"
@@ -78,7 +82,7 @@ snapshot() {
     fi
     active_release > "$staging/release"
     last_snapshot=$staging
-    start_services
+    if [[ ${1:-} != stopped ]]; then start_services; fi
     printf '%s\n' "$staging"
 }
 
@@ -177,7 +181,8 @@ case "$operation" in
         printf '%s\n' "$name" "$zone" "$provider" "$model" "$project" "$key" | env -i PATH="$PATH" node "$root/current/apps/host/src/server-setup.ts"
         unset key
         systemctl enable "${units[@]}"
-        systemctl restart "${units[@]}"
+        stop_services
+        start_services
         ;;
     chat)
         shift
