@@ -8,8 +8,8 @@ class SetupError extends Error {}
 try {
   const [name, timeZone, provider, model, folder, key] = (await text(process.stdin)).split("\n").map((line) => line.trim());
   const empty = Object.entries({ "owner name": name, "time zone": timeZone, provider, "model ID": model, "project folder": folder, "API key": key })
-    .filter(([, value]) => !value).map(([label]) => label);
-  if (empty.length || !name || !timeZone || !provider || !model || !folder || !key) throw new SetupError(`Missing: ${empty.join(", ")}.`);
+    .filter(([label, value]) => !value && !(provider === "codex" && label === "API key")).map(([label]) => label); // Codex signs in with ChatGPT, not a key
+  if (empty.length || !name || !timeZone || !provider || !model || !folder || (!key && provider !== "codex")) throw new SetupError(`Missing: ${empty.join(", ")}.`);
   const workspace = realpathSync(folder);
   if (!statSync(workspace).isDirectory()) throw new SetupError("The project folder is not a directory.");
   let settings;
@@ -18,12 +18,15 @@ try {
   } catch {
     throw new SetupError(`Unknown provider or time zone. Provider must be anthropic, openai or opencode; the time zone looks like Europe/London.`);
   }
-  const environment = keyEnvironment(settings, key);
+  const environment = keyEnvironment(settings, key ?? "");
   Object.assign(process.env, environment);
-  try {
-    await testServerModel(providerFor(settings, environment));
-  } catch {
-    throw new SetupError("The model did not answer. Check that the model ID exists for this provider and the key is valid.");
+  // Codex was checked already, as the opendual user who will run it (server-codex.ts).
+  if (provider !== "codex") {
+    try {
+      await testServerModel(providerFor(settings, environment));
+    } catch {
+      throw new SetupError("The model did not answer. Check that the model ID exists for this provider and the key is valid.");
+    }
   }
   const staged = "/etc/opendual/server.json.new";
   writeFileSync(staged, JSON.stringify({ name, timeZone, provider, model, workspace, key }), { mode: 0o600, flag: "wx" });

@@ -125,6 +125,31 @@ restore_snapshot() {
     printf 'Restored %s. Original state saved in %s.\n' "$source" "$old"
 }
 
+# Codex runs the owner's ChatGPT plan as the model. It is installed apart from the OpenDual release, pinned, and
+# signs in to a folder only the opendual account can read.
+codex_version=0.179.0
+codex_bin=$root/codex/node_modules/.bin/codex
+codex_as_opendual() {
+    (cd "$root/current" && runuser -u opendual -- env -i PATH="$PATH" HOME="$data/host" CODEX_HOME="$data/host/codex" \
+        OPENDUAL_CODEX_PATH="$codex_bin" "$@")
+}
+codex_signin() {
+    if [[ ! -x $codex_bin ]]; then
+        install -d -m 0755 "$root/codex"
+        npm install --prefix "$root/codex" --no-audit --no-fund --ignore-scripts --no-save "@openai/codex@$codex_version" ||
+            fail "Could not install Codex."
+        [[ -x $codex_bin ]] || fail "Codex did not install."
+    fi
+    install -d -m 0700 -o opendual -g opendual "$data/host/codex"
+    if ! codex_as_opendual "$codex_bin" login status >/dev/null 2>&1; then
+        echo "Sign in to ChatGPT: open the page it shows on any device and enter the code."
+        codex_as_opendual "$codex_bin" login --device-auth || fail "ChatGPT sign-in did not finish."
+    fi
+    echo "Models your plan offers:"
+    codex_as_opendual node "$root/current/apps/host/src/server-codex.ts" || fail "Could not read your ChatGPT plan's models."
+}
+codex_check() { codex_as_opendual node "$root/current/apps/host/src/server-codex.ts" "$1" || fail "Setup was not saved."; }
+
 case "$operation" in
     install|update)
         preflight
@@ -171,15 +196,24 @@ case "$operation" in
         zone_default=$(timedatectl show -p Timezone --value 2>/dev/null || true)
         read -r -p "Time zone [${zone_default:-Europe/London}]: " zone
         zone=${zone:-${zone_default:-Europe/London}}
-        read -r -p 'Provider (anthropic, openai or opencode): ' provider
-        read -r -p 'Model ID: ' model
+        read -r -p 'Provider (anthropic, openai, opencode or codex for your ChatGPT plan): ' provider
+        key=
+        if [[ $provider == codex ]]; then
+            codex_signin
+            read -r -p 'Model ID from the list above: ' model
+            codex_check "$model"
+        else
+            read -r -p 'Model ID: ' model
+        fi
         read -r -p 'Project folder under /srv/opendual [/srv/opendual]: ' project
         project=$(realpath -e "${project:-/srv/opendual}")
         [[ $project == /srv/opendual || $project == /srv/opendual/* ]] || fail "Project folder must be under /srv/opendual."
         runuser -u opendual -- test -w "$project" || fail "The opendual user must be able to write the project folder."
         [[ -t 0 ]] || fail "Setup requires a terminal."
-        read -r -s -p 'API key: ' key
-        printf '\n'
+        if [[ $provider != codex ]]; then
+            read -r -s -p 'API key: ' key
+            printf '\n'
+        fi
         printf '%s\n' "$name" "$zone" "$provider" "$model" "$project" "$key" | env -i PATH="$PATH" node "$root/current/apps/host/src/server-setup.ts"
         unset key
         systemctl enable "${units[@]}"

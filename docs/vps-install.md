@@ -15,6 +15,8 @@ sudo opendual health
 
 Install uses the given full commit ID and the repository's frozen pnpm lockfile. It installs production dependencies for the host, terminal, companion and their workspace packages. Application files live in `/opt/opendual`. The dedicated `opendual` account has a nologin shell and no administrative group. Run the owner commands from your usual account over SSH with sudo.
 
+To use your ChatGPT plan instead of an API key, choose `codex`. Setup installs a pinned Codex under `/opt/opendual/codex`, prints a page and a code to approve on any device, lists the models your plan offers, and asks for one. No API key is stored; the sign-in stays in a folder only the `opendual` account can read.
+
 Setup asks for your name, IANA time zone, OpenAI, Anthropic or OpenCode Console provider, model ID, project folder and API key. It makes one small model call and saves the configuration after the call succeeds. The key is entered with echo disabled and stored in a root-owned mode-0600 file. systemd makes a private runtime copy available to the host. Change the key by running setup again. The project folder must live under `/srv/opendual` and be writable by the dedicated account. The built-in shell and configured MCP servers are disabled in this server mode.
 
 ## Chat and schedules
