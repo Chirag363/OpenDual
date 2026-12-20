@@ -471,6 +471,22 @@ async function readCapped(response: Response, limit: number): Promise<string> {
 }
 
 /** The model ids a server offers (`GET /models`), as suggestions for the owner. Same key rules as a turn. */
+export const OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1";
+
+/** OpenCode publishes the correct wire protocol for each model in its model catalog. */
+export async function openCodeModels(signal?: AbortSignal, fetcher: typeof fetch = globalThis.fetch): Promise<Array<{ id: string; api: "responses" | "chat" }>> {
+  const response = await fetcher(`${OPENCODE_BASE_URL}/models`, { signal, redirect: "manual" });
+  if (!response.ok) throw new Error("Could not load OpenCode's model catalog.");
+  const body: unknown = JSON.parse(await readCapped(response, 8 * 1024 * 1024));
+  if (!body || typeof body !== "object" || !("data" in body) || !Array.isArray(body.data)) throw new Error("Invalid OpenCode model catalog.");
+  return body.data.flatMap((item: unknown) => {
+    if (!item || typeof item !== "object" || !("id" in item) || !("recommended_api" in item)) return [];
+    if (typeof item.id !== "string" || !item.id || item.id.length > 200) return [];
+    const api = item.recommended_api === "responses" ? "responses" : item.recommended_api === "chat-completions" ? "chat" : undefined;
+    return api ? [{ id: item.id, api }] : [];
+  });
+}
+
 export async function listModels(options: Omit<OpenAICompatibleOptions, "model" | "maxRetries"> & { signal?: AbortSignal }): Promise<string[]> {
   const root = new URL(options.baseUrl ?? DEFAULT_OPENAI_BASE_URL);
   const endpoint = new URL(`${root.href.replace(/\/+$/, "")}/models`);
