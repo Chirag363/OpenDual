@@ -17,8 +17,9 @@ export class HostError extends Error {
   }
 }
 
-async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024 }: {
+async function jsonRequest(url: URL, agent: Agent, { token, body: value, method = "GET", maxBytes = 4 * 1024 * 1024, headers = {} }: {
   token?: string;
+  headers?: Record<string, string>;
   body?: object;
   method?: "GET" | "POST" | "PUT" | "DELETE";
   maxBytes?: number;
@@ -29,6 +30,7 @@ async function jsonRequest(url: URL, agent: Agent, { token, body: value, method 
       agent,
       method,
       headers: {
+        ...headers,
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
         ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }),
       },
@@ -49,13 +51,13 @@ async function jsonRequest(url: URL, agent: Agent, { token, body: value, method 
   return { status: response.statusCode ?? 0, value: result, socket };
 }
 
-async function authenticateHost(base: URL, port: number, token: string): Promise<Agent> {
+async function authenticateHost(base: URL, port: number, token: string, headers: Record<string, string>): Promise<Agent> {
   const agent = new Agent({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1 });
   try {
     const nonce = randomBytes(32).toString("base64url");
     const identity = new URL("/v1/identity", base);
     identity.searchParams.set("nonce", nonce);
-    const { status, value, socket } = await jsonRequest(identity, agent, { maxBytes: 512 });
+    const { status, value, socket } = await jsonRequest(identity, agent, { maxBytes: 512, headers });
     const parsed = hostIdentitySchema.safeParse(value);
     const expected = Buffer.from(hostIdentityProof(token, port, nonce));
     if (status !== 200 || !parsed.success || !timingSafeEqual(expected, Buffer.from(parsed.data.proof))) {
@@ -83,14 +85,17 @@ function presenceParams(url: URL, presence: Presence): void {
   url.searchParams.set("can", presence.can.join(","));
 }
 
-export function hostClient(port: number, token: string, verifyError = "Could not verify the local OpenDual host.") {
+/** `hostPort` is the port the host itself listens on, when `port` is a local end of a tunnel to it. */
+export function hostClient(port: number, token: string, verifyError = "Could not verify the local OpenDual host.", hostPort = port) {
   const base = new URL(`http://${LOOPBACK}:${port}`);
-  const connect = () => authenticateHost(base, port, token).catch((cause: unknown) => { throw new Error(verifyError, { cause }); });
+  // The host answers only to its own port in the Host header, so through a tunnel the client says that one.
+  const headers: Record<string, string> = hostPort === port ? {} : { Host: `${LOOPBACK}:${hostPort}` };
+  const connect = () => authenticateHost(base, hostPort, token, headers).catch((cause: unknown) => { throw new Error(verifyError, { cause }); });
   const client = {
     async request<T>(path: string, schema: ZodType<T>, body?: object, method: "GET" | "POST" | "PUT" | "DELETE" = body === undefined ? "GET" : "POST"): Promise<T> {
       const agent = await connect();
       try {
-        const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method });
+        const { status, value } = await jsonRequest(new URL(path, base), agent, { token, body, method, headers });
         if (status < 200 || status >= 300) {
           const error = errorSchema.safeParse(value);
           throw new HostError(status, error.success ? error.data.error : "OpenDual host request failed.", error.data?.code);
@@ -116,7 +121,7 @@ export function hostClient(port: number, token: string, verifyError = "Could not
       if (after !== undefined) streamUrl.searchParams.set("after", String(after));
       try {
         const socket = new WebSocket(streamUrl, {
-          agent, headers: { Authorization: `Bearer ${token}` },
+          agent, headers: { ...headers, Authorization: `Bearer ${token}` },
           handshakeTimeout: 10_000, followRedirects: false, maxPayload: 4 * 1024 * 1024,
         });
         socket.once("close", () => agent.destroy());
@@ -136,7 +141,7 @@ export function hostClient(port: number, token: string, verifyError = "Could not
         presenceParams(url, presence);
         const response = await new Promise<IncomingMessage>((resolve, reject) => {
           const outbound = request(url, { agent, signal, headers: {
-            Authorization: `Bearer ${token}`, Accept: "text/event-stream", "Last-Event-ID": String(after),
+            ...headers, Authorization: `Bearer ${token}`, Accept: "text/event-stream", "Last-Event-ID": String(after),
           } }, (incoming) => {
             outbound.setTimeout(0);
             resolve(incoming);
