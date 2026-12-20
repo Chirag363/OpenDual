@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import { X } from "lucide-react";
 import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Settings, Traits } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
@@ -118,7 +119,7 @@ export function CounterpartWizard({ api, dismiss, finish }: {
         {step === "role" && <fieldset>
           <legend>Choose a role</legend>
           <p className="settings-note">Each counterpart has its own chats and memory. It can only use what you grant it.</p>
-          {!templates && !problem && <p role="status">Loading…</p>}
+          {!templates && !problem && <SkeletonRows rows={3} label="Loading templates" />}
           <div className="setup-tasks">
             {templates?.map((template) => <button type="button" key={template.id} aria-pressed={draft.template?.id === template.id} onClick={() => choose(template)}>
               <strong>{template.role}</strong>

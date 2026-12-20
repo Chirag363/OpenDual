@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
@@ -141,7 +142,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
         <section>
           <h3>Last {typeof usage === "object" ? usage.days : 30} days</h3>
-          <p className="panel-note">{!usage ? "Loading…" : usage === "failed" ? "Could not load usage." : usageText(usage)}</p>
+          {!usage ? <SkeletonRows rows={1} compact label="Loading usage" /> : <p className="panel-note">{usage === "failed" ? "Could not load usage." : usageText(usage)}</p>}
           <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
         </section>
 
@@ -186,7 +187,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
 
       {tab === "memory" && <div className="panel-body">
         <p className="panel-note">{scoped ? "Private unless shared in Settings." : "Saved by the default Dual."}</p>
-        {!facts && <p className="panel-note" role="status">Loading…</p>}
+        {!facts && <SkeletonRows rows={3} label="Loading memory" />}
         {facts?.length === 0 && <p className="panel-note">No memories yet. Tell {profile?.name ?? "your Dual"} what to remember in chat to add one.</p>}
         {!!facts?.length && <div className="facts">{facts.map((fact) => <div className="fact" key={fact.id}>
           <span>{fact.text} {fact.source === "learned" && <span className="action-tag">Learned</span>}</span>

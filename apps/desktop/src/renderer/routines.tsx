@@ -5,6 +5,7 @@ import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { errorText, zones } from "../shared/model-setup.ts";
 import { Avatar } from "./identity.tsx";
 import { Frame } from "./manage.tsx";
+import { SkeletonRows } from "./skeleton.tsx";
 
 type Entry = RoutineOverview[number];
 type CronRoutine = Extract<OwnerRoutine, { kind: "cron" }>;
@@ -453,7 +454,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
         <button className="button button-primary" onClick={() => setCreating(true)}>New automation</button>
       </div>
       {(saveError || error) && <p className="inline-error" role="alert">{saveError || error}</p>}
-      {!items && !error && <p className="routine-note" role="status">Loading automations…</p>}
+      {!items && !error && <SkeletonRows rows={3} label="Loading automations" />}
       {items && !rows.length && !triggers.length && <p className="routine-note">No automations yet. Try a daily briefing or a weekly summary.</p>}
       {!week && rows.map((item) => {
         const routine = item.routine;

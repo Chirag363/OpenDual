@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import { Blocks, Brain, FolderOpen, Globe, Plug, SquareTerminal, type LucideIcon } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Abilities, type AppGrant, type CounterpartProfile, type ServerGrant } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
@@ -164,7 +165,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     </Ability>
 
     <h4>Apps</h4>
-    {!apps && !problem && <p className="panel-note" role="status">Loading apps…</p>}
+    {!apps && !problem && <SkeletonRows rows={2} compact label="Loading apps" />}
     {apps && !hasKey && <p className="panel-note">No apps set up yet. {openApps ? <button type="button" className="link-button" onClick={openApps}>Set up apps</button>
       : "Set them up in Settings."}</p>}
     {apps?.error && <p className="inline-error">{apps.error}</p>}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import type { CounterpartProfile, Spending } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -68,7 +69,7 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
   return <fieldset>
     <legend>Last 30 days</legend>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
-    {!spending && !problem && <p className="key-state" role="status">Loading…</p>}
+    {!spending && !problem && <SkeletonRows rows={3} label="Loading spending" />}
     {total && !total.tokens && <p className="key-state">Nothing used yet. Tokens show here after your first message.</p>}
     {spending && total && total.tokens > 0 && <>
       <p className="spend-total"><strong>{costText(total)}</strong><span>{compact.format(total.inputTokens)} tokens read · {compact.format(total.outputTokens)} written</span></p>

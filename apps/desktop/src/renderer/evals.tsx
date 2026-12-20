@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import type { EvalRuns } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -54,7 +55,7 @@ export function EvalsSection({ api }: { api: DesktopApi }) {
     <legend>Evals</legend>
     <p className="settings-note">How your Dual did on the behaviour cases, newest run first. Every run is kept; pick a cell to see its replies and why it passed or failed.</p>
     {problem && <p className="inline-error" role="alert">{problem}</p>}
-    {!runs && !problem && <p className="settings-note" role="status">Loading…</p>}
+    {!runs && !problem && <SkeletonRows rows={3} label="Loading evaluations" />}
     {runs && runs.length > 0 && <EvalTable runs={runs} picked={picked} pick={(key) => setPicked(key === picked ? undefined : key)} />}
     {runs && runs.length > COLUMNS && <p className="settings-note">Showing the newest {COLUMNS} of {runs.length} runs.</p>}
     {detail.map((attempt) => <Fragment key={attempt.attempt}>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { SkeletonRows } from "./skeleton.tsx";
 import {
   Blocks, CalendarDays, FileText, GitPullRequest, HardDrive, ListChecks, Mail, MessageSquare, NotebookPen, Search, Sheet, SquareKanban, Users,
   type LucideIcon,
@@ -158,7 +159,7 @@ export function AppsSection({ api }: { api: DesktopApi }) {
             : <p className="key-state">No apps match that search.</p>)}
         </>}
         <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
-        {!state && !problem && <p className="key-state">Loading apps…</p>}
+        {!state && !problem && <SkeletonRows rows={3} label="Loading apps" />}
 
         {state && hasKey && <details className="apps-advanced">
           <summary>Composio key</summary>
@@ -238,7 +239,7 @@ function AppTools({ api, app }: { api: DesktopApi; app: App }) {
   return <div className="app-tools">
     <p className="settings-note">Composio marks which tools only read. Actions run automatically. Changing a class restarts OpenDual, which stops runs in progress.</p>
     {problem && <p className="inline-error" role="alert">{problem}</p>}
-    {!tools && !problem && <p className="key-state">Loading tools</p>}
+    {!tools && !problem && <SkeletonRows rows={2} compact label="Loading tools" />}
     {tools && <>
       <input type="search" aria-label={`Filter ${app.name} tools`} placeholder={`Filter ${tools.length} tools`} maxLength={100}
         value={filter} onChange={(event) => setFilter(event.target.value)} />

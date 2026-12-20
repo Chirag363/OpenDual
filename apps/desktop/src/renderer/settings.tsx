@@ -15,6 +15,7 @@ import { SpendingSection } from "./spending.tsx";
 import { StatusSection } from "./status.tsx";
 import { EvalsSection } from "./evals.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
+import { SkeletonRows } from "./skeleton.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
 export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "spending" | "status" | "evals" | "appearance";
@@ -518,7 +519,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
             </fieldset>}
           </form>
-        ) : !feedback && <p className="key-state">Loading settings…</p>)}
+        ) : !feedback && <SkeletonRows rows={4} label="Loading settings" />)}
         {/* Without settings there is no form, but a key can still be fixed. */}
         {tab === "model" && !settings && keyBox}
       </div>
