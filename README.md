@@ -97,7 +97,7 @@ Pick a provider in **Settings**. The model list shows the models that provider o
 |---|---|
 | **Anthropic** | Claude, with an API key |
 | **ChatGPT subscription** | The models in your plan: choose **Connect ChatGPT** and sign in on OpenAI's page, with no API key |
-| **API-key services** | OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, xAI (Grok), Together AI, Fireworks, Cerebras |
+| **API-key services** | OpenAI, OpenCode Console, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, xAI (Grok), Together AI, Fireworks, Cerebras |
 | **On your computer** | Ollama and LM Studio, with no key |
 | **Anything else** | Any server that speaks OpenAI chat completions |
 

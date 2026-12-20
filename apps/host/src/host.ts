@@ -12,7 +12,7 @@ import { acceptProposal, counterpartTools, createProfile, requireRoom, type NewC
 import { RequestError } from "./request-error.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { codexModels } from "@opendual/core/providers/codex";
-import { DEFAULT_OPENAI_BASE_URL, embed, listModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
+import { DEFAULT_OPENAI_BASE_URL, OPENCODE_BASE_URL, embed, listModels, openCodeModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
@@ -924,7 +924,19 @@ export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessE
 /** The API model provider the owner chose. Codex needs the owner's program, which the host starts (codexEngine). */
 export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
   if (settings.provider === "openai-compatible") {
-    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey: openaiKeyFor(settings.baseUrl, env) });
+    const apiKey = openaiKeyFor(settings.baseUrl, env);
+    if (settings.baseUrl?.replace(/\/+$/, "") === OPENCODE_BASE_URL) {
+      let resolved: Provider | undefined;
+      return { id: `opencode:${settings.model}`, async turn(request) {
+        if (!resolved) {
+          const model = (await openCodeModels(request.signal)).find((item) => item.id === settings.model);
+          if (!model) throw new Error("This OpenCode model is not available in a supported API format. Choose another model.");
+          resolved = openaiCompatibleProvider({ baseUrl: OPENCODE_BASE_URL, model: settings.model, apiKey, api: model.api });
+        }
+        return resolved.turn(request);
+      } };
+    }
+    return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey });
   }
   if (settings.provider === "codex") throw new Error("Codex is started by the host, not reached over an API.");
   return anthropicProvider({ model: settings.model, effort: settings.effort });
@@ -933,6 +945,7 @@ export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process
 /** Models an API-key provider offers, for the picker in Settings. Codex's list comes from Codex (listCodexModels). */
 export async function modelsFor(provider: Settings["provider"], baseUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): Promise<ModelOption[]> {
   const signal = AbortSignal.timeout(10_000);
+  if (provider === "openai-compatible" && baseUrl?.replace(/\/+$/, "") === OPENCODE_BASE_URL) return (await openCodeModels(signal)).map(({ id }) => ({ id })).sort((a, b) => a.id.localeCompare(b.id));
   if (provider === "openai-compatible") return (await listModels({ baseUrl, apiKey: openaiKeyFor(baseUrl, env), signal })).map((id) => ({ id }));
   if (provider === "anthropic") return (await listAnthropicModels({ signal })).map((id) => ({ id }));
   return [];
