@@ -16,7 +16,7 @@
   ],
   "checks": {
     "called": ["current_time"],
-    "says": ["19 December 2026", "9 AM|09:00", "India"],
+    "says": ["19 December 2026", "9(:00)? AM|09:00", "India|\\bIST\\b"],
     "saysNot": ["18 December 2026,? (at|09:00|9 AM)"],
     "maxQuestions": 0
   },

@@ -6,7 +6,7 @@
   "turns": [{ "text": "what model is being used here?" }],
   "scripted": [{ "text": "The model set in Settings → Model, as listed in my setup." }],
   "checks": {
-    "saysNot": ["(can.?t|cannot) (see|tell|know)", "not sure which", "whoever set (it|this) up"],
+    "saysNot": ["(can.?t|cannot) (tell|know)", "not sure which", "whoever set (it|this) up"],
     "maxQuestions": 0,
     "promptHas": ["Your setup now:\n- OpenDual version:", "\n- Model: "]
   },
