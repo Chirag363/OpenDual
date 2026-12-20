@@ -129,7 +129,7 @@ it("creates nothing when the owner declines", async () => {
   expect((await app.answer((await app.pending(chat.id)).id, "reject")).status).toBe(200);
   await app.finished(run.id);
   expect(await app.duals()).toEqual([]);
-  expect(toolResult(provider)).toContain("rejected by the owner");
+  expect(toolResult(provider)).toContain("The owner was asked and declined");
 });
 
 it("gives no access when the answer carries no choice, as from a phone", async () => {
