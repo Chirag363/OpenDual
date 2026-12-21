@@ -57,11 +57,14 @@ export function useChatGpt(api: DesktopApi, on = true) {
 }
 
 /** What to do next to use a ChatGPT plan, or which account is connected. */
-export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: ReturnType<typeof useChatGpt> }) {
+export function ChatGptConnection({ api, chatGpt, server }: { api: DesktopApi; chatGpt: ReturnType<typeof useChatGpt>; server?: string }) {
   const { status, busy, problem, recheck, connect, cancel, disconnect } = chatGpt;
   return <div className="chatgpt" role="status">
     {!status ? <p>Checking ChatGPT…</p>
-      : !status.found ? <>
+      : !status.found && server ? <>
+        <p>ChatGPT sign-in goes through OpenAI's Codex, which isn't on {server} yet. On the server, run <code>sudo opendual setup</code> and choose codex once.</p>
+        <button type="button" className="quiet-button" onClick={recheck}>Check again</button>
+      </> : !status.found ? <>
         <p>ChatGPT sign-in goes through OpenAI's Codex app, which isn't on this computer yet. Install it, then check again.</p>
         <button type="button" className="button button-line" onClick={() => void api.openLink(CODEX_PAGE).catch(() => {})}>Get Codex</button>
         <button type="button" className="quiet-button" onClick={recheck}>Check again</button>

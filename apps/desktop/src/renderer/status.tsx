@@ -72,7 +72,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
       <legend>Model</legend>
       {!settings ? <p className="key-state">{host?.running === false ? "Start the host to check the model." : "Checking…"}</p> : <>
         <p className="key-state">{presetOf(settings).name} · {settings.model === "default" && settings.provider === "codex" ? "Automatic model" : settings.model}</p>
-        {settings.provider === "codex" ? <ChatGptConnection api={api} chatGpt={chatGpt} /> : <div className="test-row">
+        {settings.provider === "codex" ? <ChatGptConnection api={api} chatGpt={chatGpt} server={server} /> : <div className="test-row">
           <button type="button" className="button button-line" disabled={check?.testing} onClick={() => void test(settings)}>Test connection</button>
           {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
         </div>}

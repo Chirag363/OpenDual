@@ -460,7 +460,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 <div className="model-details">
               {keyBox}
               {settings.provider === "codex" && <>
-                <ChatGptConnection api={api} chatGpt={chatGpt} />
+                <ChatGptConnection api={api} chatGpt={chatGpt} server={server} />
                 <p className="settings-note">Your plan is used only for the AI model. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
               </>}
               <div className="settings-grid">
