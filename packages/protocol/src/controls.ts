@@ -43,6 +43,11 @@ export const pairingViewSchema = z.object({
 /** Every control, and what it answers. */
 export const controlResults = {
   credential: credentialStateSchema, saveKey: credentialStateSchema,
+  apps: appsStateSchema, saveAppsKey: appsStateSchema, disconnectApp: appsStateSchema,
+  searchApps: z.array(z.object({ slug: z.string(), name: z.string(), description: z.string() })),
+  /** The sign-in page to open in the owner's browser. */
+  connectApp: z.string(),
+  appTools: z.array(appToolSettingSchema), setAppToolClass: z.null(),
 };
 export type ControlMethod = keyof typeof controlResults;
 export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;

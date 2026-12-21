@@ -10,17 +10,14 @@ import {
 import type { Presence } from "@opendual/protocol/presence";
 import type { ControlMethod, ControlResult } from "@opendual/protocol/controls";
 import { ownerControls } from "@opendual/host/owner-controls";
-import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
-import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
-import type { AppsState, AppToolSetting, FolderStatus } from "../shared/bridge.ts";
+import { addServer, isInside, listServers, removeServer, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
+import type { FolderStatus } from "../shared/bridge.ts";
 import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
 import { RemoteHost, remoteInputSchema } from "./remote.ts";
 import type { Supervisor } from "./supervisor.ts";
-
-const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
 
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
@@ -38,8 +35,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     pendingUpdate = update.catch(() => {});
     return update;
   }
-  /** This computer's own keys. They work without its host, so a broken key can be replaced. */
-  const own = ownerControls({ vault: credentials, restart: () => supervisor.restart() });
+  /** This computer's own keys and apps. They work without its host, so a broken key can be replaced. */
+  const own = ownerControls({ dataDir: supervisor.dataDirectory, vault: credentials, restart: () => supervisor.restart() });
   async function control<M extends ControlMethod>(method: M, ...args: unknown[]): Promise<ControlResult<M>> {
     // These settings live on this computer; a server would not get them.
     if (supervisor.remote) throw new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`);
@@ -48,20 +45,6 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
   const folderStatus = (status: WorkspaceStatus): FolderStatus =>
     ({ ...status, own: status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path) });
   const workspace = async () => folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema));
-  const composioKey = async () => {
-    const { key, error } = await credentials.composio();
-    if (!key) throw new Error(error ?? "Add your Composio key first.");
-    return key;
-  };
-  const apps = async (): Promise<AppsState> => {
-    const { state, key, error } = await credentials.composio();
-    if (!key) return { key: state, connections: [], error };
-    try {
-      return { key: state, connections: await listConnections(key) };
-    } catch (error) {
-      return { key: state, connections: [], error: error instanceof Error ? error.message : "Could not reach Composio." };
-    }
-  };
   return {
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
@@ -253,40 +236,18 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       const value = settingsSchema.parse(input);
       return (await supervisor.client()).request("/v1/settings", settingsSchema, value, "PUT");
     },
-    apps,
-    async searchApps(query: unknown) {
-      return searchApps(await composioKey(), z.string().max(100).parse(query));
-    },
+    apps: () => control("apps"),
+    searchApps: (query: unknown) => control("searchApps", query),
     /** Opens the app's sign-in page in the owner's browser. */
     async connectApp(slug: unknown) {
-      const url = webLink(await connectApp(await composioKey(), z.string().parse(slug)));
+      const url = webLink(await control("connectApp", slug));
       if (!url?.startsWith("https://")) throw new Error("Composio returned an unexpected sign-in address.");
       await openExternal(url);
     },
-    async disconnectApp(id: unknown) {
-      await disconnectApp(await composioKey(), z.string().parse(id));
-      return apps();
-    },
-    /** One connected app's tools, each with the class it runs under. */
-    async appTools(app: unknown): Promise<AppToolSetting[]> {
-      const key = await composioKey();
-      const [tools, chosen] = await Promise.all([listAppTools(key, z.string().parse(app)), appToolClasses(supervisor.dataDirectory)]);
-      return tools.map((tool) => Object.hasOwn(chosen, tool.slug)
-        ? { ...tool, class: chosen[tool.slug]!, chosen: true }
-        : { ...tool, class: tool.readOnly ? "read" : "external", chosen: false });
-    },
-    /** Sets (or clears, with null) the owner's class for an app tool. The host restarts to use it. */
-    async setAppToolClass(slug: unknown, toolClass: unknown) {
-      await updateHost(() => setAppToolClass(supervisor.dataDirectory, slug, toolClass));
-    },
-    /** Saves or removes the Composio key. The host restarts so the Dual gets (or loses) the apps tools. */
-    async saveAppsKey(input: unknown) {
-      const result = secretSchema.safeParse(input);
-      if (!result.success) throw new Error("Use a nonempty key without spaces.");
-      if (result.data !== null) await listConnections(result.data); // fails with a clear message for a wrong key
-      await updateHost(() => credentials.saveComposio(result.data));
-      return apps();
-    },
+    disconnectApp: (id: unknown) => control("disconnectApp", id),
+    appTools: (app: unknown) => control("appTools", app),
+    async setAppToolClass(slug: unknown, toolClass: unknown) { await control("setAppToolClass", slug, toolClass); },
+    saveAppsKey: (key: unknown) => control("saveAppsKey", key),
     mcpServers() {
       return listServers(supervisor.dataDirectory);
     },

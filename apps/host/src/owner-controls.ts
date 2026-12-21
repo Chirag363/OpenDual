@@ -1,16 +1,22 @@
-// The owner's controls over one computer's Dual, for the desktop app and for a host that is a computer of its own.
+// The owner's controls over one computer's Dual: keys, apps, MCP servers, the project folder and phones. The desktop
+// app runs this for its own host, and a server's host runs the same for itself (POST /v1/control), each with its own data.
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
-import type { ControlMethod, ControlResult, CredentialState } from "@opendual/protocol/controls";
+import type { AppsState, ControlMethod, ControlResult, CredentialState } from "@opendual/protocol/controls";
+import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
+import { appToolClasses, setAppToolClass } from "./tools-config.ts";
 
 /** Where this computer keeps the owner's keys: the system's secure storage on a desktop, a private file on a server. */
 export interface KeyVault {
   info(kind: KeyKind, origin: string): Promise<CredentialState>;
   save(kind: KeyKind, key: string | null, origin: string): Promise<void>;
+  composio(): Promise<{ state: CredentialState; key?: string; error?: string }>;
+  saveComposio(key: string | null): Promise<void>;
 }
 
 export interface OwnerControlOptions {
+  dataDir: string;
   vault: KeyVault;
   /** Tools and keys are read when the host starts, so a change to them restarts it. */
   restart(): Promise<unknown>;
@@ -30,7 +36,7 @@ function secret(input: unknown, problem: string): string | null {
   return result.data;
 }
 
-export function ownerControls({ vault, restart }: OwnerControlOptions): OwnerControls {
+export function ownerControls({ dataDir, vault, restart }: OwnerControlOptions): OwnerControls {
   let pending: Promise<unknown> = Promise.resolve();
   /** One change at a time, each followed by the restart that puts it to use. */
   function update<T>(change: () => T | Promise<T>): Promise<T> {
@@ -42,6 +48,20 @@ export function ownerControls({ vault, restart }: OwnerControlOptions): OwnerCon
     pending = next.catch(() => {});
     return next;
   }
+  const composioKey = async () => {
+    const { key, error } = await vault.composio();
+    if (!key) throw new Error(error ?? "Add your Composio key first.");
+    return key;
+  };
+  const apps = async (): Promise<AppsState> => {
+    const { state, key, error } = await vault.composio();
+    if (!key) return { key: state, connections: [], error };
+    try {
+      return { key: state, connections: await listConnections(key) };
+    } catch (cause) {
+      return { key: state, connections: [], error: cause instanceof Error ? cause.message : "Could not reach Composio." };
+    }
+  };
   return {
     credential: async (kind, baseUrl) => vault.info(kindSchema.parse(kind), keyOrigin(baseUrl)),
     async saveKey(kindInput, input, baseUrl) {
@@ -51,6 +71,33 @@ export function ownerControls({ vault, restart }: OwnerControlOptions): OwnerCon
       const key = secret(input, "Use a nonempty API key without spaces.");
       await update(() => vault.save(kind, key, origin));
       return vault.info(kind, origin);
+    },
+    apps,
+    /** Saves or removes the Composio key, which gives the Dual (or takes away) the apps tools. */
+    async saveAppsKey(input) {
+      const key = secret(input, "Use a nonempty key without spaces.");
+      if (key !== null) await listConnections(key); // fails with a clear message for a wrong key
+      await update(() => vault.saveComposio(key));
+      return apps();
+    },
+    searchApps: async (query) => searchApps(await composioKey(), z.string().max(100).parse(query)),
+    connectApp: async (slug) => connectApp(await composioKey(), z.string().parse(slug)),
+    async disconnectApp(id) {
+      await disconnectApp(await composioKey(), z.string().parse(id));
+      return apps();
+    },
+    /** One connected app's tools, each with the class it runs under. */
+    async appTools(app) {
+      const key = await composioKey();
+      const [tools, chosen] = await Promise.all([listAppTools(key, z.string().parse(app)), appToolClasses(dataDir)]);
+      return tools.map((tool) => Object.hasOwn(chosen, tool.slug)
+        ? { ...tool, class: chosen[tool.slug]!, chosen: true }
+        : { ...tool, class: tool.readOnly ? "read" as const : "external" as const, chosen: false });
+    },
+    /** Sets (or clears, with null) the owner's class for an app tool. */
+    async setAppToolClass(slug, toolClass) {
+      await update(() => setAppToolClass(dataDir, slug, toolClass));
+      return null;
     },
   };
 }
