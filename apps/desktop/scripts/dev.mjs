@@ -1,4 +1,4 @@
-import { watch, mkdirSync, mkdtempSync, renameSync, rmSync, existsSync } from "node:fs";
+import { watch, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
 import { createRequire } from "node:module";
@@ -22,22 +22,82 @@ function stopApp() {
   });
 }
 
+function isLockError(error) {
+  return Boolean(error && (error.code === "EPERM" || error.code === "EBUSY" || error.code === "EACCES"));
+}
+
+// Retry transient Windows locks (antivirus, indexer, exiting Electron) when swapping build folders.
+async function renameWithRetry(from, to, attempts = 8) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!isLockError(error) || attempt >= attempts) throw error;
+      await new Promise((done) => setTimeout(done, 150 * attempt));
+    }
+  }
+}
+
+// Swap entries inside `target` when Windows lets children move but holds a handle on `target` itself.
+async function swapContents(target, staged, backupTarget) {
+  mkdirSync(backupTarget, { recursive: true });
+  const movedOut = [];
+  const movedIn = [];
+  try {
+    for (const entry of readdirSync(target)) {
+      await renameWithRetry(join(target, entry), join(backupTarget, entry));
+      movedOut.push(entry);
+    }
+    for (const entry of readdirSync(staged)) {
+      await renameWithRetry(join(staged, entry), join(target, entry));
+      movedIn.push(entry);
+    }
+  } catch (error) {
+    for (const entry of movedIn.reverse()) rmSync(join(target, entry), { recursive: true, force: true });
+    for (const entry of movedOut.reverse()) await renameWithRetry(join(backupTarget, entry), join(target, entry)).catch(() => undefined);
+    throw error;
+  }
+}
+
 // Move only a successful build into place; restore the previous build if moving fails.
-function promote(stage) {
+async function promote(stage) {
   const backup = join(stage, "previous");
   mkdirSync(backup);
   const moved = [];
   const installed = [];
+  const swapped = [];
   try {
     for (const name of ["shell", "renderer"]) {
       const target = join(dist, name);
-      if (existsSync(target)) { renameSync(target, join(backup, name)); moved.push(name); }
-      renameSync(join(stage, name), target);
+      const staged = join(stage, name);
+      const backupTarget = join(backup, name);
+      if (!existsSync(target)) {
+        await renameWithRetry(staged, target);
+        installed.push(name);
+        continue;
+      }
+      try {
+        await renameWithRetry(target, backupTarget, 3);
+        moved.push(name);
+      } catch (error) {
+        if (!isLockError(error)) throw error;
+        await swapContents(target, staged, backupTarget);
+        swapped.push(name);
+        continue;
+      }
+      await renameWithRetry(staged, target);
       installed.push(name);
     }
   } catch (error) {
+    for (const name of swapped.reverse()) {
+      const target = join(dist, name);
+      const backupTarget = join(backup, name);
+      for (const entry of readdirSync(target)) rmSync(join(target, entry), { recursive: true, force: true });
+      for (const entry of readdirSync(backupTarget)) await renameWithRetry(join(backupTarget, entry), join(target, entry)).catch(() => undefined);
+    }
     for (const name of installed.reverse()) rmSync(join(dist, name), { recursive: true, force: true });
-    for (const name of moved.reverse()) renameSync(join(backup, name), join(dist, name));
+    for (const name of moved.reverse()) await renameWithRetry(join(backup, name), join(dist, name)).catch(() => undefined);
     throw error;
   }
 }
@@ -55,7 +115,7 @@ async function rebuild() {
     else if (!stopping && !pending) {
       await stopApp();
       if (!stopping) {
-        promote(stage);
+        await promote(stage);
         console.log("Starting OpenDual desktop…");
         const child = spawn(electron, [".", ...process.argv.slice(2)], { stdio: ["inherit", "inherit", "inherit", "ipc"], env: { ...process.env, OPENDUAL_DEV_RESTART: "1" } });
         app = child;
