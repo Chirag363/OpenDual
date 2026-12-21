@@ -5,7 +5,7 @@ import {
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
-  runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
+  runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
@@ -128,8 +128,10 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       ]);
       return { messages, runs, approvals };
     },
-    async send(id: unknown, text: unknown) {
-      const event = { type: "owner.message", conversationId: idSchema.parse(id), ...sendMessageSchema.parse({ text }) } as const;
+    /** The owner's message, with whatever they attached. The text may be empty when something is attached. */
+    async send(id: unknown, text: unknown, attachments?: unknown) {
+      const message = chatMessageSchema.parse({ text, attachments: attachments ?? [] });
+      const event = { type: "owner.message", conversationId: idSchema.parse(id), ...message } as const;
       return (await supervisor.client()).send(desktopPresence, event);
     },
     async stop(id: unknown) {

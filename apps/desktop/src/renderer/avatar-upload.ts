@@ -27,7 +27,8 @@ export interface AvatarRenderer {
   createCanvas(): AvatarCanvas;
 }
 
-const browserRenderer: AvatarRenderer = {
+/** How a browser prepares an image. Shared with the chat's picture attachments. */
+export const browserRenderer: AvatarRenderer = {
   decode: (file) => createImageBitmap(file),
   createCanvas: () => {
     const canvas = document.createElement("canvas");

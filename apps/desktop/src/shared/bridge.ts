@@ -1,4 +1,4 @@
-import type { Approval, ApprovalDecision, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppConnection, AppInfo, AppTool, AppToolClass } from "@opendual/tools/apps";
@@ -87,7 +87,8 @@ export interface DesktopApi {
   deleteRoutine(id: string): Promise<OwnerRoutine>;
   create(title: string, counterpartId?: string): Promise<Conversation>;
   conversation(id: string): Promise<ConversationState>;
-  send(id: string, text: string): Promise<Run>;
+  /** `attachments` are the files and pictures the owner added in the composer; the text may be empty with them. */
+  send(id: string, text: string, attachments?: Attachment[]): Promise<Run>;
   stop(id: string): Promise<Run>;
   /** `choice` answers a proposed Dual: its name, role and what it may use. */
   decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice): Promise<Approval>;

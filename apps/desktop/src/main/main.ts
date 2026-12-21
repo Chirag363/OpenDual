@@ -117,7 +117,7 @@ async function start() {
     [channels.enableAppRoutine]: service.enableAppRoutine,
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
     [channels.updateRoutine]: service.updateRoutine, [channels.runRoutine]: service.runRoutine, [channels.deleteRoutine]: service.deleteRoutine,
-    [channels.conversation]: service.conversation, [channels.send]: service.send,
+    [channels.conversation]: service.conversation, [channels.send]: (id, text, attachments) => service.send(id, text, attachments),
     [channels.stop]: service.stop, [channels.decide]: service.decide,
     [channels.workspace]: service.workspace,
     [channels.counterparts]: service.counterparts, [channels.templates]: service.templates, [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
+import { attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
+import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readImageAttachment, readTextAttachment, TEXT_ACCEPT } from "./attachments.ts";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
@@ -63,6 +64,12 @@ export function App({ api }: { api: DesktopApi }) {
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState("");
+  /** What the owner has attached to the message being written, and why the last pick was refused. */
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachProblem, setAttachProblem] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const textPicker = useRef<HTMLInputElement>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
   const [workspace, setWorkspace] = useState<FolderStatus>();
   const [settings, setSettings] = useState<Settings>();
   const [attempt, retry] = useState(0);
@@ -210,6 +217,9 @@ export function App({ api }: { api: DesktopApi }) {
     if (!id) void api.watch(null).catch(() => {});
     select(id);
     setProblem("");
+    // Attachments belong to the message being written, so another chat starts with none.
+    setAttachments([]);
+    setAttachProblem("");
     composer.current?.focus();
   }
 
@@ -219,17 +229,49 @@ export function App({ api }: { api: DesktopApi }) {
     setWho(counterpartId);
     select(undefined); // the list load opens its latest chat
     setProblem("");
+    setAttachments([]);
+    setAttachProblem("");
+  }
+
+  /** Reads the file the owner picked and adds it to the message, or says why it cannot be attached. */
+  async function attach(kind: AttachKind, file: File | undefined) {
+    if (!file || attaching) return;
+    setAttachProblem("");
+    setAttaching(true);
+    try {
+      const attachment = kind === "text" ? await readTextAttachment(file) : await readImageAttachment(file);
+      const refusal = attachmentRefusal(attachments, attachment);
+      if (refusal) setAttachProblem(refusal);
+      else setAttachments((current) => [...current, attachment]);
+    } catch (error) {
+      setAttachProblem(error instanceof Error ? error.message : "That file could not be attached.");
+    } finally {
+      setAttaching(false);
+      if (textPicker.current) textPicker.current.value = "";
+      if (imagePicker.current) imagePicker.current.value = "";
+    }
+  }
+
+  function removeAttachment(index: number) {
+    setAttachments((current) => withoutAttachment(current, index));
+    setAttachProblem("");
+  }
+
+  /** Opens the system picker for one kind of attachment. The renderer never learns a path: only the chosen File. */
+  function openPicker(kind: AttachKind) {
+    (kind === "text" ? textPicker.current : imagePicker.current)?.click();
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending || !draft.trim()) return;
+    if (sending || (!draft.trim() && !attachments.length)) return;
     setProblem("");
+    setAttachProblem("");
     setSending(true);
     try {
       let id = selected;
       if (!id) {
-        const title = draft.trim().replace(/\s+/g, " ").slice(0, 72);
+        const title = (draft.trim() || attachments[0]?.name || "New conversation").replace(/\s+/g, " ").slice(0, 72);
         const created = await api.create(title, who);
         setConversations((items) => mergeConversations(items, [created]));
         setDrafts((items) => ({ ...items, [created.id]: draft, [draftKey]: items[draftKey] === draft ? "" : items[draftKey] ?? "" }));
@@ -244,8 +286,9 @@ export function App({ api }: { api: DesktopApi }) {
         setConversations((items) => items.map((item) => item.id === id ? updated : item));
         setDraftModels((items) => ({ ...items, [id]: undefined }));
       }
-      const run = await api.send(id, draft);
+      const run = await api.send(id, draft, attachments);
       setDrafts((items) => items[id] === draft ? { ...items, [id]: "" } : items);
+      setAttachments([]);
       setThread((state) => recordRun(state, run));
       const snapshot = await api.conversation(id);
       setThread((state) => mergeThread(state, id, snapshot));
@@ -417,7 +460,7 @@ export function App({ api }: { api: DesktopApi }) {
               return <section className="turn" key={run.id}>
                 {messages.filter(({ role }) => role === "user").map((message) => {
                   const automated = automatedRequest(run.origin, message.text);
-                  return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} />;
+                  return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} attachments={message.attachments} />;
                 })}
                 <Reply profile={me} name={name}>
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
@@ -468,6 +511,7 @@ export function App({ api }: { api: DesktopApi }) {
             <span><strong>{name} is paused.</strong> Nothing new starts, and its repeating automations skip.</span>
             <button type="button" className="button button-primary" onClick={() => void bringBack(me, { paused: false })}><Play aria-hidden="true" />Resume</button>
           </div> : <form className="composer" onSubmit={(event) => void send(event)}>
+            {attachments.length > 0 && <AttachmentChips attachments={attachments} remove={removeAttachment} />}
             <textarea ref={composer} aria-label={`Message ${name}`} placeholder={`Message ${name}`} rows={1} maxLength={16000} value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -476,9 +520,14 @@ export function App({ api }: { api: DesktopApi }) {
                   event.currentTarget.form?.requestSubmit();
                 }
               }} />
+            {attachProblem && <p className="inline-error attach-problem" role="alert">{attachProblem}</p>}
             <div className="composer-toolbar">
               <div className="composer-tools">
-                <AttachMenu />
+                <AttachMenu pick={(kind) => chooseAttachment(kind, openPicker)} busy={attaching} />
+                <input ref={textPicker} className="attach-file-input" type="file" accept={TEXT_ACCEPT} aria-label="Choose a text file"
+                  onChange={(event) => void attach("text", event.target.files?.[0])} />
+                <input ref={imagePicker} className="attach-file-input" type="file" accept={IMAGE_ACCEPT} aria-label="Choose a picture"
+                  onChange={(event) => void attach("image", event.target.files?.[0])} />
                 <span role="img" className="multimodal-placeholder" title="Voice input coming soon" aria-label="Voice input coming soon"><Mic aria-hidden="true" /></span>
                 {me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
                   pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
@@ -487,7 +536,7 @@ export function App({ api }: { api: DesktopApi }) {
               </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}
-                <button type="submit" className="icon-button send-button" aria-label="Send message" title="Send message" disabled={!draft.trim() || sending}><ArrowUp aria-hidden="true" /></button>
+                <button type="submit" className="icon-button send-button" aria-label="Send message" title="Send message" disabled={(!draft.trim() && !attachments.length) || sending}><ArrowUp aria-hidden="true" /></button>
               </div>
             </div>
           </form>}
@@ -516,8 +565,29 @@ export function App({ api }: { api: DesktopApi }) {
   );
 }
 
+/** What the attach menu can start. */
+export type AttachKind = "text" | "image";
+/** The two choices, in one place so the menu and its test cannot drift apart. */
+export const attachChoices = [
+  { kind: "text", label: "Text files", icon: FilePlus2 },
+  { kind: "image", label: "Pictures", icon: ImagePlus },
+] as const;
+/** A menu choice starts its picker through this one call, so a choice can never open the wrong one. */
+export function chooseAttachment(kind: AttachKind, pick: (kind: AttachKind) => void): void {
+  pick(kind);
+}
+
+/** The attach menu's choices. The menu itself only decides when they show. */
+export function AttachMenuItems({ pick, busy = false }: { pick: (kind: AttachKind) => void; busy?: boolean }) {
+  return <>
+    {attachChoices.map(({ kind, label, icon: Icon }) => <button key={kind} type="button" role="menuitem" disabled={busy}
+      title={busy ? "Preparing an attachment" : `Attach ${label.toLowerCase()}`}
+      onClick={() => chooseAttachment(kind, pick)}><Icon aria-hidden="true" />{label}</button>)}
+  </>;
+}
+
 /** Chat display choices and the way to the run history. */
-function AttachMenu() {
+function AttachMenu({ pick, busy = false }: { pick: (kind: AttachKind) => void; busy?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -535,8 +605,7 @@ function AttachMenu() {
       <Plus aria-hidden="true" />
     </button>
     {open && <div className="menu attach-menu" role="menu" aria-label="Attachments">
-      <button type="button" role="menuitem" disabled title="Text file attachments coming soon"><FilePlus2 aria-hidden="true" />Text files<small className="menu-soon">Soon</small></button>
-      <button type="button" role="menuitem" disabled title="Pictures coming soon"><ImagePlus aria-hidden="true" />Pictures<small className="menu-soon">Soon</small></button>
+      <AttachMenuItems pick={(kind) => { setOpen(false); pick(kind); }} busy={busy} />
     </div>}
   </div>;
 }
@@ -569,8 +638,51 @@ function ActivityMenu({ showSteps, toggleSteps, history }: { showSteps: boolean;
   </div>;
 }
 
-function UserMessage({ text }: { text: string }) {
-  return <article className="message message-user" aria-label="You"><p className="message-text" dir="auto">{text}</p></article>;
+/** The attachments left after the owner removes the one at `index`. */
+export function withoutAttachment(attachments: readonly Attachment[], index: number): Attachment[] {
+  return attachments.filter((_, at) => at !== index);
+}
+
+/** What the composer has attached so far, each with its size and a way to take it off again. */
+export function AttachmentChips({ attachments, remove }: { attachments: readonly Attachment[]; remove: (index: number) => void }) {
+  return <ul className="attach-chips" aria-label="Attachments">
+    {attachments.map((attachment, index) => <li key={`${attachment.name}:${index}`}>
+      <span className="attach-chip-name">{attachment.name}</span>
+      <span className="attach-chip-size">{formatChars(attachmentChars(attachment))}</span>
+      <button type="button" className="icon-button attach-chip-remove" aria-label={`Remove ${attachment.name}`} title={`Remove ${attachment.name}`}
+        onClick={() => remove(index)}><X aria-hidden="true" /></button>
+    </li>)}
+    <li className="attach-total">{formatChars(attachmentsChars(attachments))} in total</li>
+  </ul>;
+}
+
+/** One attached text file: its name, and its contents shown as plain text when asked for. */
+export function TextAttachment({ attachment, defaultOpen = false }: { attachment: Extract<Attachment, { kind: "text" }>; defaultOpen?: boolean }) {
+  const [shown, setShown] = useState(defaultOpen);
+  const id = useId();
+  return <div className="message-attachment">
+    <button type="button" className="chip chip-button" aria-expanded={shown} aria-controls={id} onClick={() => setShown((value) => !value)}>
+      {attachment.name}<span className="attach-chip-size">{shown ? "Hide" : "Show"}</span>
+    </button>
+    {shown && <pre id={id} className="message-attachment-text" tabIndex={0}>{attachment.text}</pre>}
+  </div>;
+}
+
+/** What the owner attached to a message they sent: files to read, pictures to look at. */
+export function MessageAttachments({ attachments }: { attachments: readonly Attachment[] }) {
+  return <div className="message-attachments">
+    {attachments.map((attachment, index) => attachment.kind === "text"
+      ? <TextAttachment key={`${attachment.name}:${index}`} attachment={attachment} />
+      : <img key={`${attachment.name}:${index}`} className="message-image" alt={attachment.name}
+        src={`data:${attachment.mediaType};base64,${attachment.data}`} />)}
+  </div>;
+}
+
+function UserMessage({ text, attachments }: { text: string; attachments?: readonly Attachment[] }) {
+  return <article className="message message-user" aria-label="You">
+    {attachments?.length ? <MessageAttachments attachments={attachments} /> : null}
+    {text && <p className="message-text" dir="auto">{text}</p>}
+  </article>;
 }
 
 function Reply({ profile, name, children }: { profile: CounterpartProfile | undefined; name: string; children: ReactNode }) {
