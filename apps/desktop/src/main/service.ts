@@ -4,11 +4,12 @@ import {
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, keyKinds, messagesSchema, modelsRequestSchema, modelsSchema,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
-import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
+import type { ControlMethod, ControlResult } from "@opendual/protocol/controls";
+import { ownerControls } from "@opendual/host/owner-controls";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
@@ -20,9 +21,6 @@ import { RemoteHost, remoteInputSchema } from "./remote.ts";
 import type { Supervisor } from "./supervisor.ts";
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
-const kindSchema = z.enum(keyKinds);
-/** The origin an OpenAI-compatible key belongs to: the server URL in Settings, or OpenAI's. */
-const originOf = (baseUrl: unknown) => new URL(settingsSchema.shape.baseUrl.parse(baseUrl ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
 
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
@@ -39,6 +37,13 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     });
     pendingUpdate = update.catch(() => {});
     return update;
+  }
+  /** This computer's own keys. They work without its host, so a broken key can be replaced. */
+  const own = ownerControls({ vault: credentials, restart: () => supervisor.restart() });
+  async function control<M extends ControlMethod>(method: M, ...args: unknown[]): Promise<ControlResult<M>> {
+    // These settings live on this computer; a server would not get them.
+    if (supervisor.remote) throw new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`);
+    return own[method](...args);
   }
   const folderStatus = (status: WorkspaceStatus): FolderStatus =>
     ({ ...status, own: status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path) });
@@ -218,9 +223,7 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       });
       return workspace();
     },
-    credential(kind: unknown, baseUrl?: unknown) {
-      return credentials.info(kindSchema.parse(kind), originOf(baseUrl));
-    },
+    credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),
     async models(provider: unknown, baseUrl?: unknown) {
       const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });
       return (await (await supervisor.client()).request("/v1/models", modelsSchema, body)).models;
@@ -296,16 +299,7 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       await updateHost(() => removeServer(supervisor.dataDirectory, name));
       return listServers(supervisor.dataDirectory);
     },
-    async saveKey(kindInput: unknown, input: unknown, baseUrlInput?: unknown) {
-      const kind = kindSchema.parse(kindInput);
-      // An OpenAI-compatible key is saved for the server shown in Settings, and the host sends it nowhere else.
-      const origin = originOf(baseUrlInput);
-      // Zod errors for the password field are replaced with a fixed message before IPC sees them.
-      const result = secretSchema.safeParse(input);
-      if (!result.success) throw new Error("Use a nonempty API key without spaces.");
-      await updateHost(() => credentials.save(kind, result.data, origin));
-      return credentials.info(kind, origin);
-    },
+    saveKey: (kind: unknown, key: unknown, baseUrl?: unknown) => control("saveKey", kind, key, baseUrl),
   };
 }
 

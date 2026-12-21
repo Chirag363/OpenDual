@@ -40,6 +40,13 @@ export const pairingViewSchema = z.object({
   qr: z.object({ size: z.int().positive().max(177), dark: z.array(z.boolean()) }),
 });
 
+/** Every control, and what it answers. */
+export const controlResults = {
+  credential: credentialStateSchema, saveKey: credentialStateSchema,
+};
+export type ControlMethod = keyof typeof controlResults;
+export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;
+
 export type CredentialState = z.infer<typeof credentialStateSchema>;
 export type AppsState = z.infer<typeof appsStateSchema>;
 export type AppToolSetting = z.infer<typeof appToolSettingSchema>;
