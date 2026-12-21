@@ -13,7 +13,9 @@ export interface McpServerInput { name: string; url?: string; token?: string; co
 export interface ComputerEntry { id: string; name: string; target: string; port?: number; keyFile?: string }
 /** The servers saved here, and the one in use (null: this computer's own host). */
 export interface RemoteState { active: string | null; servers: ComputerEntry[] }
-export interface ServerInput { name: string; target: string; token?: string; port?: number; keyFile?: string }
+/** With `unknownKey`, nothing was saved yet: the owner must accept that fingerprint first (`trust`). */
+export type ConnectResult = RemoteState & { unknownKey?: string };
+export interface ServerInput { name: string; target: string; token?: string; port?: number; keyFile?: string; trust?: string }
 
 /** The local host as the desktop sees it, for the Status screen. */
 export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
@@ -107,7 +109,7 @@ export interface DesktopApi {
   cancelPairing(deviceId: string): Promise<void>;
   remote(): Promise<RemoteState>;
   /** Uses the host on another computer, over SSH. Without a token, reads it from the server with passwordless sudo. */
-  connectRemote(input: ServerInput): Promise<RemoteState>;
+  connectRemote(input: ServerInput): Promise<ConnectResult>;
   /** Switches to a saved server, or with null to this computer. The window reloads onto it. */
   switchComputer(id: string | null): Promise<RemoteState>;
   removeRemote(id: string): Promise<RemoteState>;

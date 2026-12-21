@@ -57,7 +57,12 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
   return {
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
-      const server = remoteInputSchema.parse(input);
+      const { trust, ...server } = remoteInputSchema.parse(input);
+      const unknown = await RemoteHost.unknownKey(server);
+      if (unknown) {
+        if (unknown.fingerprint !== trust) return { ...supervisor.servers, unknownKey: unknown.fingerprint };
+        RemoteHost.trust(unknown);
+      }
       const token = server.token ?? await RemoteHost.fetchToken(server);
       await supervisor.useRemote((remote) => remote.add({ ...server, token }));
       return supervisor.servers;

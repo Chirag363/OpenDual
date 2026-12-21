@@ -1,8 +1,9 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
-import { dirname, isAbsolute } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 import { safeStorage } from "electron";
 import { DEFAULT_PORT, LOOPBACK } from "@opendual/host/config";
 import { z } from "zod";
@@ -19,8 +20,10 @@ export const remoteInputSchema = z.object({
   port: z.int().min(1).max(65535).optional(),
   /** A private key file. Left out, SSH uses its own config, its usual keys and ssh-agent. */
   keyFile: z.string().max(1000).refine((path) => isAbsolute(path) && !/[\p{Cc}"]/u.test(path), "Choose the key file again.").optional(),
+  /** The fingerprint the owner just accepted for a server SSH did not know. */
+  trust: z.string().max(200).optional(),
 });
-const savedServer = remoteInputSchema.required({ token: true });
+const savedServer = remoteInputSchema.omit({ trust: true }).required({ token: true });
 export type RemoteConfig = z.infer<typeof savedServer> & { id: string };
 export type RemoteServer = Omit<RemoteConfig, "token">;
 type Login = Pick<RemoteConfig, "target" | "port" | "keyFile">;
@@ -136,6 +139,31 @@ export class RemoteHost {
     throw new Error(sshProblem(error, stderr) ?? `Could not read the host token. On the server run: sudo cat ${VPS_TOKEN_PATH}, then paste it here.`);
   }
 
+  /** The key of a server SSH has never seen, for the owner to accept; undefined when SSH knows it already. Signs in to nothing. */
+  static async unknownKey(login: Login): Promise<HostKey | undefined> {
+    const probe = [...loginOptions(login), "-o", "PreferredAuthentications=none"];
+    const known = await run("ssh", [...probe, "-o", "StrictHostKeyChecking=yes", "--", login.target, "exit"]);
+    // A changed key may be someone in between, so it is never offered here: `sshProblem` explains it.
+    if (!/Host key verification failed/.test(known.stderr)) return undefined;
+    if (/IDENTIFICATION HAS CHANGED/.test(known.stderr)) throw new Error(sshProblem(known.error, known.stderr));
+    const directory = mkdtempSync(join(tmpdir(), "opendual-ssh-"));
+    try {
+      const file = join(directory, "known_hosts").replaceAll("\\", "/");
+      await run("ssh", [...probe, "-o", "StrictHostKeyChecking=accept-new", "-o", `UserKnownHostsFile="${file}"`, "--", login.target, "exit"]);
+      const { stdout } = await run("ssh-keygen", ["-l", "-f", file]);
+      const fingerprint = /SHA256:[A-Za-z0-9+/]+/.exec(stdout)?.[0];
+      if (!fingerprint) throw new Error(sshProblem(known.error, known.stderr));
+      return { fingerprint, line: readFileSync(file, "utf8").trim() };
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  }
+
+  /** Remembers an accepted key where ssh itself keeps them, so a terminal knows the server too. */
+  static trust({ line }: HostKey, file = join(homedir(), ".ssh", "known_hosts")): void {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+    appendFileSync(file, `${before && !before.endsWith("\n") ? "\n" : ""}${line}\n`, { mode: 0o600 });
+  }
+
   /** Opens a tunnel from a free local port to the server's host port. Resolves with the local port. */
   async open(): Promise<number> {
     const config = this.current();
@@ -174,6 +202,9 @@ export class RemoteHost {
     child?.kill();
   }
 }
+
+/** A server's key as ssh writes it to known_hosts, and the short form shown to the owner. */
+export interface HostKey { fingerprint: string; line: string }
 
 function run(program: string, args: string[]): Promise<{ error: Error | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
