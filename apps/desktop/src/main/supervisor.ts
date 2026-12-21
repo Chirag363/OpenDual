@@ -42,15 +42,20 @@ export class Supervisor {
     return this.remoteHost.current();
   }
 
-  /** Switches to a remote host, or with null back to this computer's own. A host that cannot be reached changes nothing. */
-  async useRemote(next: RemoteConfig | null): Promise<void> {
-    const previous = this.remoteHost.current();
-    this.remoteHost.use(next);
+  /** The servers saved here, and the one in use. */
+  get servers() {
+    return this.remoteHost.list();
+  }
+
+  /** Changes which host this desktop uses (`change` edits the saved servers). One that cannot be reached changes nothing. */
+  async useRemote(change: (remote: RemoteHost) => void): Promise<void> {
+    const before = this.remoteHost.snapshot();
+    change(this.remoteHost);
     try {
       await this.restart();
-      await this.remoteHost.persist(next);
+      await this.remoteHost.persist();
     } catch (error) {
-      this.remoteHost.use(previous);
+      this.remoteHost.restore(before);
       await this.restart().catch(() => {});
       throw error;
     }

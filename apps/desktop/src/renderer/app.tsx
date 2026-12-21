@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type ApprovalDecision, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
-import type { DesktopApi, FeedState, FolderStatus } from "../shared/bridge.ts";
+import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
@@ -77,6 +77,8 @@ export function App({ api }: { api: DesktopApi }) {
   useEffect(() => {
     api.ready();
   }, [api]);
+  const [computers, setComputers] = useState<RemoteState>();
+  useEffect(() => { void api.remote().then(setComputers, () => {}); }, [api, settingsOpen]);
   useEffect(() => {
     if (settingsOpen) return;
     let current = true;
@@ -351,12 +353,23 @@ export function App({ api }: { api: DesktopApi }) {
     }} />;
   }
 
+  /** Switching restarts the host and reloads the window; until then the window says so instead of showing the old host failing. */
+  const [switching, setSwitching] = useState<string>();
+  const switchComputer = (id: string | null) => {
+    if (switching || computers?.active === id || (id === null && !computers?.active)) return;
+    setSwitching(id === null ? "this computer" : computers?.servers.find((server) => server.id === id)?.name ?? "the server");
+    void api.switchComputer(id).catch((error: unknown) => {
+      setSwitching(undefined);
+      setProblem(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : "Could not switch.");
+    });
+  };
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
   return (
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
-      <Rail routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
+      <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 
@@ -432,8 +445,8 @@ export function App({ api }: { api: DesktopApi }) {
           {problem && <div className="error-banner" role="alert"><span>{problem}</span>
             <button type="button" className="quiet-button" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Retry</button>
           </div>}
-          {connection === "reconnecting" && <div className="state-notice" role="status">
-            <span><strong>Can't reach OpenDual on this computer.</strong> It is trying again. Your message is kept.</span>
+          {connection === "reconnecting" && !switching && <div className="state-notice" role="status">
+            <span><strong>Can't reach OpenDual on {computers?.servers.find(({ id }) => id === computers.active)?.name ?? "this computer"}.</strong> It is trying again. Your message is kept.</span>
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("status")}>Check status</button>
           </div>}
           {tip && <div className="first-tip" role="note">

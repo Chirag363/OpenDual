@@ -1,6 +1,6 @@
-import { Archive, CalendarClock, Inbox, MessageSquare, Pencil, Plus, Settings as SettingsIcon, SquarePen } from "lucide-react";
+import { Archive, CalendarClock, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, SquarePen } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
-import type { FeedState } from "../shared/bridge.ts";
+import type { FeedState, RemoteState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
 import { OpenDualMark } from "./brand-mark.tsx";
 import { Avatar } from "./identity.tsx";
@@ -12,7 +12,7 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, edit, archive, settings }: {
+export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, edit, archive, settings, computers, switchComputer, addComputer }: {
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
@@ -32,7 +32,12 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   edit: (id: string) => void;
   archive: (id: string) => void;
   settings: () => void;
+  /** This computer and the servers saved here; absent until loaded. */
+  computers?: RemoteState;
+  switchComputer: (id: string | null) => void;
+  addComputer: () => void;
 }) {
+  const using = computers?.servers.find(({ id }) => id === computers.active);
   const archived = profiles.filter((profile) => profile.status === "archived");
   const waiting = activity.filter((item) => item.state === "waiting");
   const current = profiles.find(({ id }) => id === who);
@@ -94,9 +99,16 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <div className="sidebar-label">Tools</div>
       <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
       <footer className="sidebar-footer">
+        <div className="computer-switch" role="group" aria-label="Computer">
+          <button type="button" title="This computer" aria-label="This computer" aria-pressed={!using} onClick={() => switchComputer(null)}><Monitor aria-hidden="true" /></button>
+          {computers?.servers.map(({ id, name, target }) => <button type="button" key={id} title={`${name} (${target})`} aria-label={name}
+            aria-pressed={using?.id === id} onClick={() => switchComputer(id)}><Server aria-hidden="true" /></button>)}
+          <button type="button" className="computer-add" title="Add a server" aria-label="Add a server" onClick={addComputer}><Plus aria-hidden="true" /></button>
+        </div>
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
         <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
-          {connection === "live" ? "Running on this computer" : connection === "connecting" ? "Starting the local host" : "Reconnecting to the local host"}
+          {connection === "live" ? (using ? `Connected to ${using.name}` : "Running on this computer")
+            : connection === "connecting" ? (using ? `Connecting to ${using.name}` : "Starting the local host") : (using ? `Reconnecting to ${using.name}` : "Reconnecting to the local host")}
         </span>
       </footer>
     </aside>
