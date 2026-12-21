@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./attachments": "./src/attachments.ts",
     "./guards": "./src/guards.ts",
     "./loop": "./src/loop.ts",
     "./orchestrator": "./src/orchestrator.ts",

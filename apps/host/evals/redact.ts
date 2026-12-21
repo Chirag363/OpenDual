@@ -1,5 +1,6 @@
 // Turns one real run into a behaviour scenario that is safe to keep in the repository: the owner's words and the
 // model's turns stay, every identifier is replaced by a stand-in, and a leak scan refuses what is left over.
+import { firstPlainText, withoutAttachments } from "@opendual/core/attachments";
 import type { MessageParam } from "@opendual/core/types";
 import type { z } from "zod";
 import type { scenarioSchema } from "./scenario.ts";
@@ -76,7 +77,10 @@ export function fixtureFromRun(messages: readonly MessageParam[], options: {
   id: string; about: string; timeZone: string; redact: (text: string) => string;
 }): ScenarioInput {
   const [first, ...rest] = messages;
-  if (first?.role !== "user" || !textOf(first.content).trim()) throw new Error("The run does not start with a message from the owner.");
+  if (first?.role !== "user") throw new Error("The run does not start with a message from the owner.");
+  // A file's contents and an image's data never become part of a case: only what the owner typed does.
+  const ownerText = firstPlainText(first.content).trim();
+  if (!ownerText) throw new Error("This run starts with an attachment, so it cannot become an eval case.");
   const { redact } = options;
   const results = new Map<string, string>();
   for (const message of rest) {
@@ -85,19 +89,20 @@ export function fixtureFromRun(messages: readonly MessageParam[], options: {
   }
   const standIns: NonNullable<ScenarioInput["standIns"]> = {};
   const scripted = rest.filter((message) => message.role === "assistant").map((message) => {
-    const blocks = Array.isArray(message.content) ? message.content : [];
+    const safe = withoutAttachments(message);
+    const blocks = Array.isArray(safe.content) ? safe.content : [];
     const calls = blocks.flatMap((block) => block.type === "tool_use" ? [block] : []).map((call) => {
       // ponytail: a stand-in answers every call with the first result, give it a result per input if a case needs it.
       standIns[call.name] ??= { description: `Stands in for ${call.name}.`, result: redact(results.get(call.id) ?? "") };
       return { name: call.name, input: redactInput(call.input, redact) };
     });
-    const text = redact(textOf(message.content));
+    const text = redact(textOf(safe.content));
     return { ...(text && { text }), ...(calls.length && { calls }) };
   });
   if (!scripted.length) throw new Error("The run has no model turns.");
   return {
     id: options.id, about: options.about, source: "A real run, redacted.",
     setup: { owner: { name: "Sam", timeZone: options.timeZone } },
-    standIns, turns: [{ text: redact(textOf(first.content)) }], scripted,
+    standIns, turns: [{ text: redact(ownerText) }], scripted,
   };
 }

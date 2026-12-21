@@ -10,6 +10,7 @@ import { watchMigration } from "./watch-migration.ts";
 import { counterpartMigration } from "./counterpart-migration.ts";
 import { scopedMemoryMigration } from "./scoped-memory-migration.ts";
 import { chatSearchMigration } from "./chat-search-migration.ts";
+import { chatSearchAttachmentsMigration } from "./chat-search-attachments-migration.ts";
 import { memoryAcrossChatsMigration } from "./memory-across-chats-migration.ts";
 
 export const migrations = [
@@ -69,4 +70,5 @@ export const migrations = [
   "DROP TABLE codex_threads; UPDATE settings SET body = json_remove(body, '$.codexSandbox');",
   chatSearchMigration,
   memoryAcrossChatsMigration,
+  chatSearchAttachmentsMigration,
 ] as const;

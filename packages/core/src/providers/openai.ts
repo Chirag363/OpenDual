@@ -1,6 +1,7 @@
 // Any server that speaks OpenAI's APIs: OpenAI itself through the Responses API, and OpenRouter, Ollama, LM Studio and
 // the rest through chat completions. Plain fetch, so the core stays portable. Core messages (the Anthropic shape) are
 // translated to either API and back.
+import { imageBlocks } from "../attachments.ts";
 import { ProviderError, type Message, type MessageParam, type Provider, type ToolSpec, type TurnRequest } from "../types.ts";
 
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -21,8 +22,9 @@ export interface OpenAICompatibleOptions {
   api?: "responses" | "chat";
 }
 
+type ChatContent = string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }>;
 type ChatMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: ChatContent }
   | { role: "assistant"; content: string | null; tool_calls?: ChatToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 interface ChatToolCall { id: string; type: "function"; function: { name: string; arguments: string } }
@@ -169,7 +171,16 @@ export function responsesInput(messages: readonly MessageParam[], reasoning: Rea
     for (const block of blocks) {
       if (block.type === "tool_result") out.push({ type: "function_call_output", call_id: block.tool_use_id, output: toolResultText(block) });
     }
-    if (text) out.push({ role: "user", content: text });
+    const images = imageBlocks(blocks);
+    if (images.length) {
+      out.push({
+        role: "user",
+        content: [
+          ...(text ? [{ type: "input_text", text }] : []),
+          ...images.map((image) => ({ type: "input_image", image_url: `data:${image.mediaType};base64,${image.data}` })),
+        ],
+      });
+    } else if (text) out.push({ role: "user", content: text });
   }
   return out;
 }
@@ -268,7 +279,7 @@ export function chatMessages(system: string, messages: readonly MessageParam[]):
       out.push({ role: message.role, content: blocks });
       continue;
     }
-    // ponytail: only text, tool_use and tool_result cross over; images and documents are dropped until a tool sends them.
+    // ponytail: text, images, tool_use and tool_result cross over; documents are dropped until a tool sends them.
     const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     if (message.role === "assistant") {
       const calls = blocks.flatMap((block): ChatToolCall[] => block.type === "tool_use"
@@ -286,7 +297,16 @@ export function chatMessages(system: string, messages: readonly MessageParam[]):
       // Chat completions have no error flag, so the text carries it.
       out.push({ role: "tool", tool_call_id: block.tool_use_id, content: block.is_error && !/^(Error|Not run)\b/.test(content) ? `Error: ${content}` : content });
     }
-    if (text) out.push({ role: "user", content: text });
+    const images = imageBlocks(blocks);
+    if (images.length) {
+      out.push({
+        role: "user",
+        content: [
+          ...(text ? [{ type: "text" as const, text }] : []),
+          ...images.map((image) => ({ type: "image_url" as const, image_url: { url: `data:${image.mediaType};base64,${image.data}` } })),
+        ],
+      });
+    } else if (text) out.push({ role: "user", content: text });
   }
   return out;
 }

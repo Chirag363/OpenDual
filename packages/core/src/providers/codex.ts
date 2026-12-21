@@ -145,11 +145,17 @@ class Connection {
   }
 }
 
-/** Core messages as the raw items Codex adds to a thread. */
+/** Core messages as the raw items Codex adds to a thread, including attached images as input_image items. */
 function items(request: TurnRequest, reasoning: ReadonlyMap<string, ReasoningItem[]>): unknown[] {
-  return (responsesInput(request.messages, reasoning) as Array<{ type?: string; name?: string; role?: string; content?: string }>).map((item) => item.type
+  return (responsesInput(request.messages, reasoning) as Array<{ type?: string; name?: string; role?: string; content?: string | unknown[] }>).map((item) => item.type
     ? item.name ? { ...item, name: toCodex(item.name) } : item
-    : { type: "message", role: item.role, content: [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }] });
+    : {
+        type: "message",
+        role: item.role,
+        content: Array.isArray(item.content)
+          ? item.content
+          : [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }],
+      });
 }
 
 /** Only a server or network failure opens the breaker. A refused sign-in, plan limit or request says nothing about Codex being down. */

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export OPENDUAL_COMPANION_BIND=127.0.0.1
-if [[ $(cat /etc/opendual/phone-mode) == tailscale ]]; then
+mode=$(cat /etc/opendual/phone-mode)
+if [[ $mode != ssh && $mode != tailscale ]]; then
+    echo "Unknown phone mode '$mode' in /etc/opendual/phone-mode: expected ssh or tailscale." >&2
+    exit 1
+fi
+if [[ $mode == tailscale ]]; then
     address=$(ip -o -4 addr show dev tailscale0 scope global | awk 'NR==1 {sub(/\/.*/, "", $4); print $4}')
     if [[ ! $address =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+$ ]]; then
         echo 'No Tailscale IPv4 address on tailscale0.' >&2

@@ -51,12 +51,26 @@ export class PhoneAccess {
     }
   }
 
+  /** The remote server in use, for the renderer to point at. */
+  private get remote(): { name: string; target: string } | null {
+    const remote = this.host.remote;
+    return remote ? { name: remote.name, target: remote.target } : null;
+  }
+
+  /** Local phone access only pairs with this computer's own host; a remote host's phones pair on that server. */
+  private assertLocal(): void {
+    const remote = this.remote;
+    if (remote) throw new Error(`Phone pairing is done on ${remote.name} (${remote.target}), not here. On the server, run: sudo opendual phone-access tailscale, then sudo opendual pair.`);
+  }
+
   async state(): Promise<PhoneState> {
-    const devices = this.child && this.ready ? z.array(deviceSchema).parse(await this.command({ cmd: "devices" })) : [];
-    return { enabled: this.enabled, running: Boolean(this.ready), urls: this.ready?.urls ?? [], devices, error: this.error };
+    const remote = this.remote;
+    const devices = !remote && this.child && this.ready ? z.array(deviceSchema).parse(await this.command({ cmd: "devices" })) : [];
+    return { enabled: this.enabled, running: Boolean(this.ready), urls: this.ready?.urls ?? [], devices, error: this.error, remote };
   }
 
   async enable(on: boolean): Promise<PhoneState> {
+    this.assertLocal();
     writeFileSync(this.settingsPath, JSON.stringify({ enabled: on }), { mode: 0o600 });
     if (on) await this.start().catch(() => {}); // the error is shown in the state
     else await this.stop();
@@ -71,16 +85,19 @@ export class PhoneAccess {
 
   /** A new pairing offer, link included. Only the main process (and its smoke test) sees the link. */
   async offer(): Promise<z.infer<typeof offerSchema>> {
+    this.assertLocal();
     if (!this.ready) throw new Error("Turn on phone access first.");
     return offerSchema.parse(await this.command({ cmd: "pair" }));
   }
 
   /** Stops an unused pairing code from working. Never removes a paired device. */
   async cancelPairing(deviceId: string): Promise<void> {
+    this.assertLocal();
     if (this.child) await this.command({ cmd: "cancel", deviceId });
   }
 
   async revoke(deviceId: string): Promise<PhoneState> {
+    this.assertLocal();
     await this.command({ cmd: "revoke", deviceId });
     return this.state();
   }

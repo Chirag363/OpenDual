@@ -58,8 +58,8 @@ export interface Companion {
 
 const UNAUTHORIZED = { error: "Unauthorized." };
 
-/** The largest request worth reading: a 16,000-character message, sealed, with room to spare. */
-const MAX_REQUEST_BYTES = 160 * 1024;
+/** The largest request worth reading: a 16,000-character message plus phone attachments, sealed, with room to spare. */
+const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
 
 /**
@@ -173,7 +173,9 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         ]);
         return { messages, runs, approvals };
       }
-      case "send": return client.send(presence, { type: "owner.message", conversationId: request.conversationId, text: request.text });
+      case "send": return client.send(presence, {
+        type: "owner.message", conversationId: request.conversationId, text: request.text, attachments: request.attachments,
+      });
       case "stop": return client.send(presence, { type: "run.stop", runId: request.runId });
       case "decide": return client.send(presence, { type: "approval.answer", approvalId: request.approvalId, decision: request.decision });
     }
@@ -193,7 +195,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     let bytes = 0;
     for await (const chunk of request as AsyncIterable<Buffer>) {
       bytes += chunk.length;
-      if (bytes > MAX_REQUEST_BYTES) return plain(413, { error: "Request body is too large." });
+      if (bytes > MAX_REQUEST_BYTES) return plain(413, { error: "This message is too large. Attach smaller files." });
       chunks.push(chunk);
     }
     let raw: unknown;
@@ -209,7 +211,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     const requestId = parsed.success ? parsed.data.id : undefined;
     if (!requestId) {
       // It decrypted, so it came from the device, but it names no operation the companion allows.
-      audit({ device: device.id, op: "rejected", reason: "unsupported" });
+      const paths = parsed.success ? [] : parsed.error.issues.slice(0, 4).map((issue) => issue.path.join(".").slice(0, 64)).filter(Boolean);
+      audit({ device: device.id, op: "rejected", reason: "unsupported", ...(paths.length && { paths }) });
       return plain(400, { error: "Unsupported request." });
     }
     // From here every answer is sealed for this device and names the request it answers.
@@ -239,12 +242,21 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
         ...("runId" in message ? { runId: message.runId } : {}),
         ...("approvalId" in message ? { approvalId: message.approvalId, decision: message.decision } : {}),
-        ...(message.op === "send" ? { chars: message.text.length } : {}),
+        ...(message.op === "send" ? {
+          chars: message.text.length,
+          // How much was attached, never what: no file name and no contents reach the audit log.
+          files: message.attachments.length,
+          bytes: message.attachments.reduce((total, attachment) => total + (attachment.kind === "text" ? attachment.text.length : attachment.data.length), 0),
+        } : {}),
       });
       return reply({ ok: true, value });
     } catch (error) {
       audit({ device: device.id, op: message.op, ok: false });
-      if (error instanceof HostError) return reply({ ok: false, status: error.status, error: error.message });
+      if (error instanceof HostError) {
+        // A refused body is the phone's own limit or the host's: say which, in words the owner can act on.
+        const reason = error.status === 413 ? "This message is too large. Attach smaller files." : error.message;
+        return reply({ ok: false, status: error.status, error: reason });
+      }
       return reply({ ok: false, status: 502, error: "The OpenDual host is not reachable." });
     }
   }

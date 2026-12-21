@@ -1,19 +1,30 @@
 import { CompanionError } from "@opendual/companion-client";
 import { parsePairingLink } from "@opendual/secure-channel";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { ClipboardPaste, QrCode, ScanLine } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Banner, Button, Header, OpenDualMark } from "./components";
 import { clientFor, type Session } from "./session";
-import { colors, shared } from "./theme";
+import { fonts, useTheme } from "./theme";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : "Pairing did not work. Try again.");
 
 // The link the app was launched with is used once per run, never again after an unpair or a re-render.
 let launchLinkHandled = false;
 
+const steps = [
+  "Open OpenDual on your computer or server.",
+  "Go to Settings → Phone.",
+  "Turn on phone access, then choose “Pair a phone”.",
+  "Scan the code shown there with this phone.",
+];
+
 export function PairScreen({ onPaired }: { onPaired: (session: Session) => Promise<void> }) {
+  const { tokens } = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const [name, setName] = useState("My phone");
+  const [link, setLink] = useState("");
   const [scanning, setScanning] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -58,51 +69,110 @@ export function PairScreen({ onPaired }: { onPaired: (session: Session) => Promi
     return () => subscription.remove();
   }, []);
 
+  const denied = !!permission && !permission.granted;
+
   return (
-    <View style={shared.screen}>
-      <View style={shared.header}><Text style={shared.headerTitle}>Pair with OpenDual</Text></View>
+    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <Header title="Pair with OpenDual" />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <Text style={styles.lead}>On your computer, open OpenDual → Settings → Phone, turn on phone access, and choose “Pair a phone”.</Text>
-        <Text style={styles.label}>Name this phone</Text>
-        <TextInput style={shared.input} value={name} onChangeText={setName} maxLength={60} autoCorrect={false} />
+        <View style={styles.hero}>
+          <OpenDualMark size={56} />
+          <Text style={[styles.headline, { color: tokens.text }]}>One human. Two presences.</Text>
+          <Text style={[styles.lead, { color: tokens.text2 }]}>Pair this phone with OpenDual on your computer or server, then approve actions from here.</Text>
+        </View>
+
+        <View style={styles.steps}>
+          {steps.map((step, index) => (
+            <View key={step} style={styles.stepRow}>
+              <View style={[styles.stepNumber, { backgroundColor: tokens.accent }]}>
+                <Text style={[styles.stepNumberText, { color: tokens.onAccent }]}>{index + 1}</Text>
+              </View>
+              <Text style={[styles.stepText, { color: tokens.text }]}>{step}</Text>
+            </View>
+          ))}
+        </View>
+
+        <Text style={[styles.label, { color: tokens.text }]}>Name this phone</Text>
+        <TextInput accessibilityLabel="Name this phone" style={[styles.input, { borderColor: tokens.line, backgroundColor: tokens.field, color: tokens.text }]}
+          value={name} onChangeText={setName} maxLength={60} autoCorrect={false} />
+
         {scanning && permission?.granted ? (
-          <View style={styles.cameraBox}>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onBarcodeScanned={working ? undefined : ({ data }) => { void pair(data); }}
-            />
-            {working && <View style={styles.cameraCover}><ActivityIndicator color="#fff" size="large" /></View>}
-          </View>
+          <>
+            <View style={[styles.cameraBox, { backgroundColor: tokens.camera }]}>
+              <CameraView
+                style={StyleSheet.absoluteFill}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                onBarcodeScanned={working ? undefined : ({ data }) => { void pair(data); }}
+              />
+              {working && <View style={[styles.cameraCover, { backgroundColor: tokens.camera }]}><ActivityIndicator color={tokens.onPrimary} size="large" /></View>}
+            </View>
+            <Button label="Cancel" variant="secondary" onPress={() => setScanning(false)} />
+          </>
         ) : (
-          <Pressable style={[shared.button, styles.scan]} onPress={async () => {
+          <Button label="Scan pairing code" loading={permission !== null && !permission.granted && working} onPress={async () => {
             setProblem("");
             const granted = permission?.granted || (await requestPermission()).granted;
             if (granted) setScanning(true);
-            else setProblem("OpenDual needs the camera to scan the pairing code. Allow it in Android settings.");
-          }}>
-            <Text style={shared.buttonText}>Scan pairing code</Text>
-          </Pressable>
+            else setProblem("OpenDual needs the camera to scan the pairing code. Allow it in Android settings, or paste the pairing link below.");
+          }} />
         )}
-        {scanning && <Pressable style={shared.buttonLine} onPress={() => setScanning(false)}><Text style={shared.buttonLineText}>Cancel</Text></Pressable>}
-        {problem ? <Text style={[shared.error, styles.problem]}>{problem}</Text> : null}
-        <Text style={[shared.muted, styles.note]}>
+
+        {denied && !scanning ? (
+          <View style={{ gap: 8 }}>
+            <Banner tone="warn" text="Camera permission is off, so this phone can’t scan the code. You can allow it in Android settings, or use a pasted pairing link instead." />
+            <Button label="Open Android settings" variant="secondary" onPress={() => void Linking.openSettings().catch(() => undefined)} />
+          </View>
+        ) : null}
+
+        <View style={[styles.pasteBox, { borderTopColor: tokens.line }]}>
+          <Text style={[styles.label, { color: tokens.text }]}>Or paste a pairing link</Text>
+          <Text style={[styles.muted, { color: tokens.text2 }]}>If you copied the link from your computer, paste it here instead of scanning.</Text>
+          <TextInput accessibilityLabel="Pairing link" style={[styles.input, { borderColor: tokens.line, backgroundColor: tokens.field, color: tokens.text }]}
+            value={link} onChangeText={setLink} autoCorrect={false} autoCapitalize="none" placeholder="opendual://pair/…" placeholderTextColor={tokens.text3} />
+          <Button label="Pair with pasted link" variant="secondary" disabled={!link.trim() || working} loading={working && !!link.trim()}
+            onPress={() => void pair(link)} />
+        </View>
+
+        {problem ? <Banner tone="error" text={problem} /> : null}
+        <Text style={[styles.muted, { color: tokens.text2 }]}>
           Your phone must be on the same network as your computer, or on the same Tailscale tailnet. The code works once and
-          holds the key that encrypts everything between this phone and your computer.
+          holds the key that encrypts everything between this phone and your computer. If a code points at 127.0.0.1, that server
+          is in SSH mode: pair over an SSH tunnel to 127.0.0.1:45433, or switch the server to Tailscale phone access and pair again.
         </Text>
+        <View style={styles.hintRow}>
+          <QrCode size={16} color={tokens.text3} />
+          <Text style={[styles.hint, { color: tokens.text3 }]}>Scanning pairs only with the code from OpenDual itself.</Text>
+        </View>
+        <View style={styles.hintRow}>
+          <ScanLine size={16} color={tokens.text3} />
+          <Text style={[styles.hint, { color: tokens.text3 }]}>Keep the whole code inside the frame until the phone answers.</Text>
+        </View>
+        <View style={styles.hintRow}>
+          <ClipboardPaste size={16} color={tokens.text3} />
+          <Text style={[styles.hint, { color: tokens.text3 }]}>A pasted link uses the same one-time code as a scan.</Text>
+        </View>
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { padding: 20, gap: 12 },
-  lead: { color: colors.ink, fontSize: 16, lineHeight: 23 },
-  label: { color: colors.ink, fontSize: 14, fontWeight: "600", marginTop: 6 },
-  scan: { marginTop: 8 },
-  cameraBox: { height: 300, borderRadius: 12, overflow: "hidden", backgroundColor: "#000", marginTop: 8 },
-  cameraCover: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#0008", alignItems: "center", justifyContent: "center" },
-  problem: { marginTop: 4 },
-  note: { marginTop: 12 },
+  body: { padding: 20, gap: 14 },
+  hero: { alignItems: "center", gap: 10, paddingVertical: 8 },
+  headline: { fontFamily: fonts.display, fontSize: 30, lineHeight: 36, textAlign: "center" },
+  lead: { fontSize: 15, fontFamily: fonts.sans, lineHeight: 22, textAlign: "center" },
+  steps: { gap: 10 },
+  stepRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  stepNumber: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  stepNumberText: { fontSize: 13, fontFamily: fonts.bold },
+  stepText: { flex: 1, fontSize: 15, fontFamily: fonts.sans, lineHeight: 21 },
+  label: { fontSize: 14, fontFamily: fonts.semiBold, marginTop: 6 },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: 48, fontSize: 16, fontFamily: fonts.sans },
+  cameraBox: { height: 300, borderRadius: 12, overflow: "hidden" },
+  cameraCover: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.85, alignItems: "center", justifyContent: "center" },
+  pasteBox: { borderTopWidth: 1, paddingTop: 16, gap: 10 },
+  muted: { fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 },
+  hintRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
+  hint: { flex: 1, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 },
 });
