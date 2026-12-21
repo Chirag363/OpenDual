@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { utilityProcess, type UtilityProcess } from "electron";
+import type { PhoneControl } from "@opendual/host/owner-controls";
 import { pairingViewSchema, phoneDevicesSchema } from "@opendual/protocol/controls";
 import { z } from "zod";
 import type { PairingView, PhoneState } from "../shared/bridge.ts";
@@ -15,7 +16,7 @@ const workerMessage = z.discriminatedUnion("type", [
 const offerSchema = pairingViewSchema.extend({ link: z.string() });
 
 /** Phone access: whether it is on (remembered across launches), and the companion process while it is. */
-export class PhoneAccess {
+export class PhoneAccess implements PhoneControl {
   private readonly settingsPath: string;
   private readonly worker: string;
   private readonly companionDir: string;

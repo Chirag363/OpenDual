@@ -2,7 +2,7 @@
 // app runs this for its own host, and a server's host runs the same for itself (POST /v1/control), each with its own data.
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
-import type { AppsState, ControlMethod, ControlResult, CredentialState } from "@opendual/protocol/controls";
+import type { AppsState, ControlMethod, ControlResult, CredentialState, PairingView, PhoneState } from "@opendual/protocol/controls";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
 import { addServer, appToolClasses, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
@@ -17,9 +17,18 @@ export interface KeyVault {
   sealMcpToken(name: string, url: string, token: string): Promise<string>;
 }
 
+export interface PhoneControl {
+  state(): Promise<PhoneState>;
+  enable(on: boolean): Promise<PhoneState>;
+  pair(): Promise<PairingView>;
+  revoke(deviceId: string): Promise<PhoneState>;
+  cancelPairing(deviceId: string): Promise<void>;
+}
+
 export interface OwnerControlOptions {
   dataDir: string;
   vault: KeyVault;
+  phone?: PhoneControl;
   /** Whether a run is going, or waiting for the owner. */
   busy(): Promise<boolean>;
   /** Tools and keys are read when the host starts, so a change to them restarts it. */
@@ -30,6 +39,7 @@ export type OwnerControls = { [M in ControlMethod]: (...args: unknown[]) => Prom
 
 const secretSchema = z.string().trim().min(1).max(4096).regex(/^\S+$/).nullable();
 const kindSchema = z.enum(keyKinds);
+const deviceSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 /** The origin an OpenAI-compatible key belongs to: the server URL in Settings, or OpenAI's. */
 export const keyOrigin = (baseUrl: unknown) => new URL(settingsSchema.shape.baseUrl.parse(baseUrl ?? undefined) ?? DEFAULT_OPENAI_BASE_URL).origin;
 
@@ -40,7 +50,7 @@ function secret(input: unknown, problem: string): string | null {
   return result.data;
 }
 
-export function ownerControls({ dataDir, vault, busy, restart }: OwnerControlOptions): OwnerControls {
+export function ownerControls({ dataDir, vault, phone, busy, restart }: OwnerControlOptions): OwnerControls {
   let pending: Promise<unknown> = Promise.resolve();
   /** One change at a time, each followed by the restart that puts it to use. */
   function update<T>(change: () => T | Promise<T>): Promise<T> {
@@ -65,6 +75,10 @@ export function ownerControls({ dataDir, vault, busy, restart }: OwnerControlOpt
     } catch (cause) {
       return { key: state, connections: [], error: cause instanceof Error ? cause.message : "Could not reach Composio." };
     }
+  };
+  const phones = () => {
+    if (!phone) throw new Error("Phone access is not available here.");
+    return phone;
   };
   return {
     credential: async (kind, baseUrl) => vault.info(kindSchema.parse(kind), keyOrigin(baseUrl)),
@@ -120,6 +134,14 @@ export function ownerControls({ dataDir, vault, busy, restart }: OwnerControlOpt
         if (await busy()) throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
         setWorkspaceFolder(dataDir, usableFolder(dataDir, wanted));
       });
+      return null;
+    },
+    phone: async () => phones().state(),
+    setPhone: async (enabled) => phones().enable(z.boolean().parse(enabled)),
+    pairPhone: async () => phones().pair(),
+    revokePhone: async (id) => phones().revoke(deviceSchema.parse(id)),
+    async cancelPairing(id) {
+      await phones().cancelPairing(deviceSchema.parse(id));
       return null;
     },
   };

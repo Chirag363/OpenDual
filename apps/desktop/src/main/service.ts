@@ -9,7 +9,7 @@ import {
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import type { ControlMethod, ControlResult } from "@opendual/protocol/controls";
-import { ownerControls } from "@opendual/host/owner-controls";
+import { ownerControls, type PhoneControl } from "@opendual/host/owner-controls";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
 import { isInside } from "@opendual/host/tools-config";
@@ -22,10 +22,10 @@ import type { Supervisor } from "./supervisor.ts";
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
 
-export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>) {
-  /** This computer's own keys, apps, MCP servers and folder. They work without its host, so a broken key can be replaced. */
+export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>, phone?: PhoneControl) {
+  /** This computer's own keys, apps, MCP servers, folder and phones. They work without its host, so a broken key can be replaced. */
   const own = ownerControls({
-    dataDir: supervisor.dataDirectory, vault: credentials,
+    dataDir: supervisor.dataDirectory, vault: credentials, phone,
     busy: async () => (await (await supervisor.client()).request("/v1/inbox", inboxSchema)).active.length > 0,
     restart: () => supervisor.restart(),
   });
@@ -236,6 +236,11 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     addMcpServer: (input: unknown) => control("addMcpServer", input),
     removeMcpServer: (name: unknown) => control("removeMcpServer", name),
     saveKey: (kind: unknown, key: unknown, baseUrl?: unknown) => control("saveKey", kind, key, baseUrl),
+    phone: () => control("phone"),
+    setPhone: (enabled: unknown) => control("setPhone", enabled),
+    pairPhone: () => control("pairPhone"),
+    revokePhone: (id: unknown) => control("revokePhone", id),
+    async cancelPairing(id: unknown) { await control("cancelPairing", id); },
   };
 }
 

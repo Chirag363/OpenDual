@@ -51,6 +51,8 @@ export const controlResults = {
   mcpServers: mcpServersSchema, removeMcpServer: mcpServersSchema,
   addMcpServer: z.object({ servers: mcpServersSchema, tools: z.number() }),
   setFolder: z.null(),
+  phone: phoneStateSchema, setPhone: phoneStateSchema, revokePhone: phoneStateSchema,
+  pairPhone: pairingViewSchema, cancelPairing: z.null(),
 };
 export type ControlMethod = keyof typeof controlResults;
 export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;
