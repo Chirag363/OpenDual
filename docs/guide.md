@@ -57,6 +57,18 @@ There is an Android app. It is run from source for now.
 
 The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see and change is the server's: its chats, counterparts, memory, keys, apps, MCP servers, project folder and phones. This computer keeps its own, and keeps running. A phone reaches a server over Tailscale, so install Tailscale on both first.
 
+One phone can hold several computers and servers. Tap the name under **OpenDual** at the top of the chats to switch, or to add another; **Settings** in the phone app lists them too.
+
+## Use a server
+
+**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there. Enter its SSH address, and its port if it is not 22, then choose how to sign in:
+
+- **My SSH setup** uses the keys and names already set up for SSH on this computer.
+- **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
+- **A new key** makes a key on this computer and shows the command to run once on the server.
+
+The first time, OpenDual shows the server's own key for you to accept. Switch between this computer and your servers at the bottom of the sidebar.
+
 ## Tools, MCP servers and what runs on its own
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a counterpart, turn abilities off in its panel. Its **Activity** tab shows what it did.
