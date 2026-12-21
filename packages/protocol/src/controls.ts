@@ -58,8 +58,13 @@ export const controlResults = {
 export type ControlMethod = keyof typeof controlResults;
 export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;
 
+export const controlRequestSchema = z.strictObject({
+  method: z.enum(Object.keys(controlResults) as [ControlMethod, ...ControlMethod[]]),
+  args: z.array(z.unknown()).max(3),
+});
 /** `started` names one run of the host, so whoever asked for a restart can tell when the next one answers. */
 export const startedSchema = z.object({ started: z.string() });
+export const controlResponseSchema = startedSchema.extend({ value: z.unknown(), restarting: z.boolean() });
 
 export type CredentialState = z.infer<typeof credentialStateSchema>;
 export type AppsState = z.infer<typeof appsStateSchema>;

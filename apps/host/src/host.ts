@@ -24,9 +24,10 @@ import {
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
+import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
 import { canReceive, ownerEvents, presenceRequestSchema, presenceSchema, type Capability } from "@opendual/protocol/presence";
 import { WebSocket, WebSocketServer } from "ws";
-import type { ZodType } from "zod";
+import { ZodError, type ZodType } from "zod";
 import { DEFAULT_PORT, hostIdentityProof, LOOPBACK, readToken, savedOpenAIKeys, secretRedactor, tokenPath } from "./config.ts";
 import { ASSISTANT_SYSTEM, assistantTools } from "./assistant.ts";
 import { chatSearchTools } from "./chat-search.ts";
@@ -41,6 +42,7 @@ import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexComma
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
+import { ownerControls, type KeyVault, type PhoneControl } from "./owner-controls.ts";
 import { checkDrafts, draftBlock } from "./app-routines.ts";
 import { WATCH_EVERY_MS, watchApps, type RunAppTool } from "./watching.ts";
 
@@ -60,8 +62,8 @@ export interface HostOptions {
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
   serverWorkspace?: string;
-  /** Lets the owner restart this host from elsewhere (a server's host). */
-  manage?: { restart(): void };
+  /** Lets the owner manage this host's keys, apps, MCP servers, folder and phones over /v1/control (a server's host). */
+  manage?: { vault: KeyVault; phone?: PhoneControl; serverRoot?: string; restart(): void };
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
@@ -454,6 +456,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   /** Names this run of the host, so whoever asked for a restart can tell when the next one answers. */
   const started = randomUUID();
   const { manage } = options;
+  /** A change was made that the next run of the host puts to use. Reads after it do not ask for another. */
+  let restarting = false;
+  const restartingControls = new Set<ControlMethod>(["saveKey", "saveAppsKey", "setAppToolClass", "addMcpServer", "removeMcpServer", "setFolder"]);
+  const controls = manage && ownerControls({
+    dataDir: options.dataDir, vault: manage.vault, phone: manage.phone, serverRoot: manage.serverRoot,
+    busy: async () => activity().length > 0,
+    restart: async () => { restarting = true; },
+  });
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
@@ -495,6 +505,19 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "meeting.question":
           // ponytail: accepted by the contract only; handled once Claude Meet (X2) is integrated.
           throw new RequestError(501, "Meeting events are not handled yet.");
+      }
+    }
+    if (manage && controls && url.pathname === "/v1/control" && request.method === "POST") {
+      const { method, args } = await readJson(request, controlRequestSchema);
+      try {
+        const value = await controls[method](...args);
+        return respond(response, 200, { value, started, restarting: restarting && restartingControls.has(method) });
+      } catch (error) {
+        if (error instanceof ZodError) throw new RequestError(400, "Check what you entered, then try again.");
+        const redact = options.redactProviderError ?? secretRedactor(process.env);
+        throw new RequestError(409, redact(error instanceof Error ? error.message : "That did not work.").slice(0, 500));
+      } finally {
+        if (restarting && restartingControls.has(method)) restartAfter(response);
       }
     }
     if (manage && url.pathname === "/v1/restart") {
