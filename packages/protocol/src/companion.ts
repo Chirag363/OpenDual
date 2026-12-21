@@ -39,6 +39,7 @@ export const companionCounterpartsSchema = z.object({
   counterparts: z.array(z.object({
     id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
     color: counterpartProfileSchema.shape.color.catch(undefined),
+    avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
   })),
   activity: activitySchema,
 });

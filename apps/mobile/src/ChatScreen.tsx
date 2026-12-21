@@ -224,7 +224,7 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
           <ArrowLeft size={22} color={tokens.text} />
         </Pressable>
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, minWidth: 0 }}>
-          <Avatar profile={counterpart} size={34} />
+          <Avatar profile={counterpart} size={34} state={active ? "working" : "idle"} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.bold }} numberOfLines={1}>{counterpart.name}</Text>
             <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{conversation.title}</Text>
