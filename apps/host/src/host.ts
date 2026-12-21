@@ -60,6 +60,8 @@ export interface HostOptions {
   mcpToken?: McpTokenResolver;
   initialSettings?: SettingsInput;
   serverWorkspace?: string;
+  /** Lets the owner restart this host from elsewhere (a server's host). */
+  manage?: { restart(): void };
   scheduleClock?: SchedulerClock;
   /** Replaces running app tools through the owner's Composio key, for the app watches (tests). */
   runAppTool?: RunAppTool;
@@ -432,6 +434,12 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (!typed) throw new RequestError(409, "This counterpart supports typed requests only.");
   }
 
+  /** The answer goes out first. A caller that left early still gets its change put to use. */
+  function restartAfter(response: ServerResponse): void {
+    if (response.destroyed) options.manage?.restart();
+    else response.once("close", () => options.manage?.restart());
+  }
+
   const counterpartOf = (conversationId: string) => store.getConversation(conversationId)?.counterpartId ?? DEFAULT_COUNTERPART_ID;
 
   /** New work is refused while the owner has the counterpart paused or it used up its day; its chats and settings stay usable. */
@@ -442,6 +450,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (reason === "paused") throw new RequestError(409, `${name} is paused. Resume it to send a message.`, "counterpart-paused");
     if (reason === "daily-limit") throw new RequestError(409, `${name} reached its daily token limit. Raise the limit in its profile, or try again later.`, "daily-limit");
   }
+
+  /** Names this run of the host, so whoever asked for a restart can tell when the next one answers. */
+  const started = randomUUID();
+  const { manage } = options;
 
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = checkedUrl(request);
@@ -483,6 +495,13 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         case "meeting.question":
           // ponytail: accepted by the contract only; handled once Claude Meet (X2) is integrated.
           throw new RequestError(501, "Meeting events are not handled yet.");
+      }
+    }
+    if (manage && url.pathname === "/v1/restart") {
+      if (request.method === "GET") return respond(response, 200, { started });
+      if (request.method === "POST") {
+        restartAfter(response);
+        return respond(response, 202, { started });
       }
     }
     if (url.pathname === "/v1/workspace" && request.method === "GET") {
