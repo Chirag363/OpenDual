@@ -11,7 +11,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Credentials } from "../src/main/credentials.ts";
 import { hostService } from "../src/main/service.ts";
 import type { Supervisor } from "../src/main/supervisor.ts";
-import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "../src/main/tools-config.ts";
+import { addServer, appToolClasses, listServers, loadMcpCredentials, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
 
 vi.mock("electron", () => ({
   safeStorage: {

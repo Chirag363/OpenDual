@@ -15,7 +15,7 @@ const fork = vi.fn(() => {
 vi.mock("electron", () => ({ utilityProcess: { fork }, app: { getVersion: () => "0" } }));
 vi.mock("@opendual/host/config", () => ({ readToken: () => "local", LOOPBACK: "127.0.0.1", DEFAULT_PORT: 45432 }));
 vi.mock("@opendual/host-client", () => ({ hostClient: (port: number) => ({ port, request: async () => ({}) }) }));
-vi.mock("../src/main/tools-config.ts", () => ({ loadMcpCredentials: async () => [] }));
+vi.mock("@opendual/host/tools-config", () => ({ loadMcpCredentials: async () => [] }));
 const { Supervisor } = await import("../src/main/supervisor.ts");
 
 it("keeps this computer's host running, and its port for the phone, while a server is shown", async () => {

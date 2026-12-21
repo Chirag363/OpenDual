@@ -3,11 +3,11 @@ import { app, utilityProcess, type UtilityProcess } from "electron";
 import { readToken, LOOPBACK, DEFAULT_PORT } from "@opendual/host/config";
 import { hostClient, type HostClient } from "@opendual/host-client";
 import type { PhoneFacts } from "@opendual/host/self";
+import { loadMcpCredentials, type McpCredential } from "@opendual/host/tools-config";
 import { settingsSchema } from "@opendual/protocol";
 import { z } from "zod";
 import type { Credentials } from "./credentials.ts";
 import type { RemoteConfig, RemoteHost } from "./remote.ts";
-import { loadMcpCredentials, type McpCredential } from "./tools-config.ts";
 
 const workerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), url: z.url() }),

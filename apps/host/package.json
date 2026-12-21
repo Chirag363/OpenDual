@@ -8,6 +8,7 @@
     "./config": "./src/config.ts",
     "./assistant": "./src/assistant.ts",
     "./saved-keys": "./src/saved-keys.ts",
+    "./tools-config": "./src/tools-config.ts",
     "./private-data": "./src/private-data.ts",
     "./self": "./src/self.ts"
   },
