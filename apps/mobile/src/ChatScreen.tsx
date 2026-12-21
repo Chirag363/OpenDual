@@ -2,17 +2,18 @@ import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/
 import {
   approvalInput, approvalPreview, approvalTitle, automatedRequest, describeEvent, emptyThread, mergeThread, receiveEvent, recordApproval, recordRun, words, type Thread,
 } from "@opendual/conversation";
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Conversation, type Run } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft, Check, Copy, History, Send, Square } from "lucide-react-native";
+import { ArrowLeft, Check, Copy, FileText, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator, AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { attachmentRefusal, attachmentsChars, pickImageAttachment, pickTextAttachment } from "./attachments";
 import { Avatar } from "./Avatar";
-import { Badge, Banner, Button, EmptyState } from "./components";
+import { Badge, Banner, BottomSheet, Button, EmptyState } from "./components";
 import { Markdown } from "./markdown";
 import { fonts, useTheme } from "./theme";
 
@@ -42,6 +43,11 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
   const [problem, setProblem] = useState("");
   const [unpaired, setUnpaired] = useState(false);
   const [timeline, setTimeline] = useState(false);
+  /** What the owner has attached to the message being written, and why the last pick was refused. */
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachProblem, setAttachProblem] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const cursor = useRef(0);
   const unpairedRef = useRef(false);
   const list = useRef<FlatList<Run>>(null);
@@ -132,18 +138,45 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
     return () => back.remove();
   }, [onBack, timeline]);
 
+  /** Reads the file or picture the owner picked and adds it to the message, or says why it cannot be attached. */
+  async function attach(pick: () => Promise<Attachment | null>) {
+    setSheet(false);
+    if (attaching) return;
+    setAttachProblem("");
+    setAttaching(true);
+    try {
+      const attachment = await pick();
+      if (!attachment) return;
+      const refusal = attachmentRefusal(attachments, attachment);
+      if (refusal) setAttachProblem(refusal);
+      else setAttachments((current) => [...current, attachment]);
+    } catch (error) {
+      setAttachProblem(error instanceof Error ? error.message : "That file could not be attached.");
+    } finally {
+      setAttaching(false);
+    }
+  }
+
+  function removeAttachment(index: number) {
+    setAttachments((current) => current.filter((_, at) => at !== index));
+    setAttachProblem("");
+  }
+
   async function send() {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !attachments.length) || sending) return;
     setSending(true);
     setProblem("");
+    setAttachProblem("");
     try {
-      const run = await client.call({ op: "send", conversationId: id, text });
+      const run = await client.call({ op: "send", conversationId: id, text, attachments });
       setDraft("");
+      setAttachments([]);
       setThread((state) => recordRun(state, run));
     } catch (error) {
       setProblem(explain(error, "send the message"));
-      // The draft stays: if the message did go through, the refreshed conversation shows it.
+      // The draft and the attachments stay: nothing the owner chose is lost, and if the message did go through,
+      // the refreshed conversation shows it.
       if (error instanceof CompanionError && error.outcomeUnknown) await load();
     } finally {
       setSending(false);
@@ -222,7 +255,38 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
+          {attaching ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 8 }} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={tokens.text2} />
+              <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>Preparing the attachment…</Text>
+            </View>
+          ) : null}
+          {attachProblem ? (
+            <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ paddingBottom: 8 }}>
+              <Text style={{ color: tokens.warn, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{attachProblem}</Text>
+            </View>
+          ) : null}
+          {attachments.length ? (
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
+              accessibilityLabel={`${attachments.length} attached, ${attachmentsChars(attachments)} characters in total`}>
+              {attachments.map((attachment, index) => (
+                <View key={`${attachment.name}:${index}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: 240, borderColor: tokens.lineStrong, borderWidth: 1, borderRadius: 20, paddingStart: 12 }}>
+                  {attachment.kind === "text" ? <FileText size={15} color={tokens.text2} /> : <ImageIcon size={15} color={tokens.text2} />}
+                  <Text numberOfLines={1} style={{ color: tokens.text, fontSize: 13, fontFamily: fonts.sans, flexShrink: 1 }}>{attachment.name}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${attachment.name}`} onPress={() => removeAttachment(index)}
+                    style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+                    <X size={16} color={tokens.text2} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityState={{ disabled: attaching || unpaired }}
+              disabled={attaching || unpaired} onPress={() => setSheet(true)}
+              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderColor: tokens.lineStrong, borderWidth: 1, backgroundColor: tokens.field, opacity: attaching || unpaired ? 0.45 : 1 }}>
+              <Plus size={20} color={tokens.text} />
+            </Pressable>
             <TextInput
               accessibilityLabel={`Message ${counterpart.name}`} style={{ flex: 1, borderColor: tokens.line, borderWidth: 1, borderRadius: 24, backgroundColor: tokens.field, paddingHorizontal: 16, paddingVertical: 11, fontSize: 16, fontFamily: fonts.sans, color: tokens.text, maxHeight: 140 }}
               value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
@@ -234,14 +298,21 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
                 <Square size={16} color={tokens.text} fill={tokens.text} />
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !draft.trim() || sending || unpaired }}
-              disabled={!draft.trim() || sending || unpaired} onPress={() => void send()}
-              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: tokens.primary, opacity: !draft.trim() || sending || unpaired ? 0.45 : 1 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: (!draft.trim() && !attachments.length) || sending || unpaired }}
+              disabled={(!draft.trim() && !attachments.length) || sending || unpaired} onPress={() => void send()}
+              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: tokens.primary, opacity: (!draft.trim() && !attachments.length) || sending || unpaired ? 0.45 : 1 }}>
               {sending ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <Send size={20} color={tokens.onPrimary} />}
             </Pressable>
           </View>
         </View>
       </KeyboardAvoidingView>
+      <BottomSheet visible={sheet} title="Add an attachment" onClose={() => setSheet(false)}>
+        <Button label="Text file" variant="secondary" onPress={() => void attach(pickTextAttachment)} />
+        <Button label="Picture" variant="secondary" onPress={() => void attach(pickImageAttachment)} />
+        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>
+          Up to 4 files a message. Large files are better sent from your computer.
+        </Text>
+      </BottomSheet>
       <Modal visible={timeline} animationType="slide" onRequestClose={() => setTimeline(false)}>
         {latest && <Timeline run={latest} thread={thread} close={() => setTimeline(false)} />}
       </Modal>
@@ -267,6 +338,43 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/** One attached text file: its name, and its contents to read when asked for. */
+function TextAttachment({ attachment }: { attachment: Extract<Attachment, { kind: "text" }> }) {
+  const { tokens } = useTheme();
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={{ gap: 4, alignSelf: "flex-end", maxWidth: "100%" }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${shown ? "Hide" : "Show"} ${attachment.name}`} accessibilityState={{ expanded: shown }}
+        onPress={() => setShown(!shown)} style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10 }}>
+        <FileText size={16} color={tokens.text2} />
+        <Text numberOfLines={1} style={{ color: tokens.text, fontSize: 14, fontFamily: fonts.semiBold, flexShrink: 1 }}>{attachment.name}</Text>
+        <Text style={{ color: tokens.accentInk, fontSize: 13, fontFamily: fonts.bold }}>{shown ? "Hide" : "Show"}</Text>
+      </Pressable>
+      {shown ? (
+        <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
+          <Text style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{attachment.text}</Text>
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
+
+/** What the owner attached to a message they sent: files to read, pictures to look at. */
+function UserAttachments({ attachments }: { attachments: readonly Attachment[] }) {
+  const { tokens } = useTheme();
+  return (
+    <View style={{ gap: 8, alignItems: "flex-end" }}>
+      {attachments.map((attachment, index) => attachment.kind === "text"
+        ? <TextAttachment key={`${attachment.name}:${index}`} attachment={attachment} />
+        : (
+          <Image key={`${attachment.name}:${index}`} accessible accessibilityLabel={attachment.name}
+            source={{ uri: `data:${attachment.mediaType};base64,${attachment.data}` }}
+            style={{ width: 220, height: 220, borderRadius: 10, borderColor: tokens.line, borderWidth: 1 }} resizeMode="contain" />
+        ))}
+    </View>
+  );
+}
+
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
 function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void> }) {
   const { tokens } = useTheme();
@@ -284,8 +392,13 @@ function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: s
         return automated
           ? <Text key={message.id} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{automated}</Text>
           : (
-            <View key={message.id} style={{ alignSelf: "flex-end", backgroundColor: tokens.userBubble, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, maxWidth: "88%" }}>
-              <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.sans, lineHeight: 22 }}>{message.text}</Text>
+            <View key={message.id} style={{ alignSelf: "flex-end", gap: 8, maxWidth: "88%" }}>
+              {message.attachments?.length ? <UserAttachments attachments={message.attachments} /> : null}
+              {message.text ? (
+                <View style={{ backgroundColor: tokens.userBubble, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
+                  <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.sans, lineHeight: 22 }}>{message.text}</Text>
+                </View>
+              ) : null}
             </View>
           );
       })}
