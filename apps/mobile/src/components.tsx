@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react-native";
+import { ArrowLeft, ChevronDown } from "lucide-react-native";
 import type { ReactNode } from "react";
 import {
   ActivityIndicator, Modal, Pressable, StyleSheet, Switch, Text, View,
@@ -20,8 +20,8 @@ export function OpenDualMark({ size = 22 }: { size?: number }) {
   );
 }
 
-export function Header({ title, onBack, actions, subtitle }: {
-  title: string; onBack?: () => void; actions?: ReactNode; subtitle?: string;
+export function Header({ title, onBack, actions, subtitle, onSubtitle }: {
+  title: string; onBack?: () => void; actions?: ReactNode; subtitle?: string; onSubtitle?: { label: string; press: () => void };
 }) {
   const { tokens } = useTheme();
   return (
@@ -33,10 +33,16 @@ export function Header({ title, onBack, actions, subtitle }: {
       ) : (
         <View style={styles.headerMark}><OpenDualMark size={26} /></View>
       )}
-      <View style={styles.headerCenter}>
+      <Pressable style={styles.headerCenter} disabled={!onSubtitle} onPress={onSubtitle?.press}
+        accessibilityRole={onSubtitle ? "button" : undefined} accessibilityLabel={onSubtitle?.label}>
         <Text style={[styles.headerTitle, { color: tokens.text }]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={[styles.headerSubtitle, { color: tokens.text2 }]} numberOfLines={1}>{subtitle}</Text> : null}
-      </View>
+        {subtitle ? (
+          <View style={styles.headerSubtitleRow}>
+            <Text style={[styles.headerSubtitle, { color: tokens.text2 }]} numberOfLines={1}>{subtitle}</Text>
+            {onSubtitle ? <ChevronDown size={14} color={tokens.text2} /> : null}
+          </View>
+        ) : null}
+      </Pressable>
       {actions ? <View style={styles.headerActions}>{actions}</View> : null}
     </View>
   );
@@ -221,9 +227,10 @@ const styles = StyleSheet.create({
   },
   headerMark: { width: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
   headerActions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, minWidth: 48, minHeight: 48 },
-  headerCenter: { flex: 1, justifyContent: "center", paddingHorizontal: 4 },
+  headerCenter: { flex: 1, minHeight: 48, justifyContent: "center", paddingHorizontal: 4 },
+  headerSubtitleRow: { flexDirection: "row", alignItems: "center", gap: 2 },
   headerTitle: { fontSize: 17, fontFamily: fonts.semiBold },
-  headerSubtitle: { fontSize: 12, fontFamily: fonts.sans },
+  headerSubtitle: { fontSize: 12, fontFamily: fonts.sans, flexShrink: 1 },
   iconButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 },
   badge: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, minHeight: 20, alignItems: "center", justifyContent: "center" },
