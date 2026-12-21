@@ -1,3 +1,4 @@
+import { serverPhone } from "./admin-socket.ts";
 import { localConfig, secretRedactor } from "./config.ts";
 import { startHost, type OpenDualHost } from "./host.ts";
 import { KeyFile } from "./key-file.ts";
@@ -8,6 +9,7 @@ import { headerSecrets } from "./tools-config.ts";
 
 /** Where `opendual setup` keeps project folders: besides its own data, the only place the service may write (deploy/vps). */
 const SERVER_PROJECTS = "/srv/opendual";
+const PHONE_SOCKET = "/run/opendual-phone/admin.sock";
 
 /** What the process was started with, before any saved key. */
 const environment = { ...process.env };
@@ -25,19 +27,24 @@ async function start(): Promise<OpenDualHost> {
   const next = workerEnvironment(environment, keys.saved());
   for (const name of Object.keys(process.env)) if (!(name in next)) delete process.env[name];
   Object.assign(process.env, next);
+  const phone = vps ? serverPhone(PHONE_SOCKET) : undefined;
   const started = await startHost({
     ...config,
     redactProviderError: secretRedactor(process.env, await headerSecrets(config.dataDir)),
     ...(setup && { serverWorkspace: setup.workspace, initialSettings: setup.settings }),
     ...(used && { setup: setup.settings }),
-    manage: { vault: keys, ...(vps && { serverRoot: SERVER_PROJECTS }), restart },
+    ...(phone && { phone: async () => {
+      const { enabled, running, devices } = await phone.state();
+      return { enabled, running, paired: devices.filter(({ status }) => status === "paired").length };
+    } }),
+    manage: { vault: keys, phone, ...(vps && { serverRoot: SERVER_PROJECTS }), restart },
   });
   used?.();
   console.log(`OpenDual host is listening at ${started.url}`);
   return started;
 }
 
-/** Starts again in this process, so systemd sees no crash. */
+/** Starts again in this process, so systemd sees no crash and the phone service keeps running. */
 function restart(): void {
   if (stopping) return;
   // After any restart already under way, which may have read the files before this change.
