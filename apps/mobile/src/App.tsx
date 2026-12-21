@@ -8,15 +8,17 @@ import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { CalendarClock, Inbox, MessagesSquare, Settings as SettingsIcon } from "lucide-react-native";
-import { useEffect, useMemo, useState } from "react";
-import { BackHandler, Pressable, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BackHandler, Linking, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatScreen } from "./ChatScreen";
-import { Banner, SkeletonRows } from "./components";
+import { addComputer, loadComputers, removeComputer, showComputer, type Computer, type Computers } from "./computers";
+import { ComputerList } from "./ComputerList";
+import { Banner, BottomSheet, SkeletonRows } from "./components";
 import { ConversationsScreen, useConversationsData, type OpenChat } from "./ConversationsScreen";
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
-import { clearSession, clientFor, loadSession, saveSession, type Session } from "./session";
+import { clientFor, store } from "./session";
 import { InboxScreen, RoutinesScreen, SettingsScreen } from "./SecondaryScreens";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -58,10 +60,14 @@ function TabBar({ tab, setTab, pending }: { tab: Tab; setTab: (tab: Tab) => void
   );
 }
 
-function PairedApp({ client, session, onUnpair }: { client: CompanionClient; session: Session; onUnpair: () => Promise<void> }) {
+function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPairAgain }: {
+  client: CompanionClient; computer: Computer; computers: Computers;
+  onShow: (id: string) => void; onAdd: () => void; onRemove: () => Promise<void>; onPairAgain: () => Promise<void>;
+}) {
   const { tokens } = useTheme();
   const [tab, setTab] = useState<Tab>("chats");
   const [chat, setChat] = useState<OpenChat | null>(null);
+  const [switching, setSwitching] = useState(false);
   const data = useConversationsData(client);
 
   useEffect(() => {
@@ -82,7 +88,7 @@ function PairedApp({ client, session, onUnpair }: { client: CompanionClient; ses
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         <ChatScreen client={client} conversation={chat.conversation} counterpart={chat.counterpart}
-          onBack={() => { setChat(null); setTab("chats"); }} onUnpaired={onUnpair} />
+          onBack={() => { setChat(null); setTab("chats"); }} onUnpaired={onPairAgain} />
       </View>
     );
   }
@@ -90,34 +96,70 @@ function PairedApp({ client, session, onUnpair }: { client: CompanionClient; ses
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={openChat} onUnpair={onUnpair} />}
-        {tab === "inbox" && <InboxScreen data={data} onOpen={openChat} onUnpair={onUnpair} />}
+        {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={openChat} onUnpair={onPairAgain}
+          computer={computer.label} onSwitch={() => setSwitching(true)} />}
+        {tab === "inbox" && <InboxScreen data={data} onOpen={openChat} onUnpair={onPairAgain} />}
         {tab === "routines" && <RoutinesScreen />}
-        {tab === "settings" && <SettingsScreen deviceName={session.name} onUnpair={onUnpair} />}
+        {tab === "settings" && <SettingsScreen deviceName={computer.name} computer={computer.label} computers={computers}
+          onShow={onShow} onAdd={onAdd} onUnpair={onRemove} />}
       </View>
       <TabBar tab={tab} setTab={setTab} pending={data.waiting.length} />
+      <BottomSheet visible={switching} title="Computers and servers" onClose={() => setSwitching(false)}>
+        <ComputerList computers={computers} onShow={(id) => { setSwitching(false); onShow(id); }} onAdd={() => { setSwitching(false); onAdd(); }} />
+      </BottomSheet>
     </View>
   );
 }
 
 function Shell({ fontsReady }: { fontsReady: boolean }) {
   const { tokens, scheme } = useTheme();
-  // undefined while the saved pairing loads; null when this phone is not paired.
-  const [session, setSession] = useState<Session | null>();
+  // undefined while the saved pairings load.
+  const [computers, setComputers] = useState<Computers>();
   const [loadFailed, setLoadFailed] = useState(false);
-  const client = useMemo(() => (session ? clientFor(session.pairing) : null), [session]);
+  /** Set while the owner pairs one more computer. */
+  const [adding, setAdding] = useState<{ label?: string }>();
+  const [openedLink, setOpenedLink] = useState<string>();
+  const active = computers?.active ?? null;
+  const client = useMemo(() => (active ? clientFor(active.pairing) : null), [active]);
 
   useEffect(() => {
-    void loadSession().then((loaded) => setSession(loaded)).catch(() => { setSession(null); setLoadFailed(true); });
+    void loadComputers(store).then(setComputers).catch(() => { setComputers({ active: null, all: [] }); setLoadFailed(true); });
   }, []);
 
-  async function unpair() {
-    await clearSession();
-    setSession(null);
+  // An opendual://pair link, scanned with the phone's own camera app, opens the pairing screen.
+  useEffect(() => {
+    const open = (url: string | null | undefined) => {
+      if (!url?.startsWith("opendual://pair")) return;
+      setOpenedLink(url);
+      setAdding((now) => now ?? {});
+    };
+    void Linking.getInitialURL().then(open).catch(() => undefined);
+    const subscription = Linking.addEventListener("url", ({ url }) => open(url));
+    return () => subscription.remove();
+  }, []);
+
+  const closePairing = useCallback(() => { setAdding(undefined); setOpenedLink(undefined); }, []);
+
+  const paired = useCallback(async (computer: Computer) => {
+    await addComputer(store, computer);
+    setComputers(await loadComputers(store));
+    setLoadFailed(false);
+    closePairing();
+  }, [closePairing]);
+
+  function show(id: string) {
+    if (id === active?.pairing.deviceId) return;
+    setComputers((now) => now && { ...now, active: now.all.find(({ pairing }) => pairing.deviceId === id) ?? now.active });
+    void showComputer(store, id).catch(() => undefined); // only which one opens first next time is lost
+  }
+
+  async function remove(computer: Computer) {
+    await removeComputer(store, computer.pairing.deviceId);
+    setComputers(await loadComputers(store));
   }
 
   let screen;
-  if (session === undefined) {
+  if (computers === undefined) {
     screen = (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         <View style={{ paddingTop: 20 }}>
@@ -125,18 +167,18 @@ function Shell({ fontsReady }: { fontsReady: boolean }) {
         </View>
       </View>
     );
-  } else if (!session || !client) {
+  } else if (!active || !client || adding) {
     screen = (
       <View style={{ flex: 1 }}>
         {loadFailed ? <Banner tone="warn" text="Your pairing could not be read, so pair this phone again." /> : null}
-        <PairScreen onPaired={async (paired) => {
-          await saveSession(paired);
-          setSession(paired);
-        }} />
+        <PairScreen onPaired={paired} onCancel={active ? closePairing : undefined} openedLink={openedLink}
+          suggestedLabel={adding?.label ?? (active ? `Computer ${computers.all.length + 1}` : "My computer")} />
       </View>
     );
   } else {
-    screen = <PairedApp client={client} session={session} onUnpair={unpair} />;
+    screen = <PairedApp key={active.pairing.deviceId} client={client} computer={active} computers={computers}
+      onShow={show} onAdd={() => setAdding({})} onRemove={() => remove(active)}
+      onPairAgain={async () => { await remove(active); setAdding({ label: active.label }); }} />;
   }
 
   return (

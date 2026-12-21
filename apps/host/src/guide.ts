@@ -1,7 +1,7 @@
 // OpenDual's feature guide: the one text behind the opendual_help tool and docs/guide.md, which a test writes from it.
 // Describe only what works today, with the names the app shows.
 
-export const topicIds = ["models", "apps", "automations", "counterparts", "files", "memory", "phone", "tools", "spending", "privacy", "problems", "limits"] as const;
+export const topicIds = ["models", "apps", "automations", "counterparts", "files", "memory", "phone", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
   { id: "models", title: "Choose a model", text: `1. Open **Settings → Model** and pick a provider.
@@ -37,7 +37,16 @@ After you change it, counterparts have no file access until you turn it on again
 1. Open **Settings → Phone** and let a paired phone reach OpenDual.
 2. Choose **Pair a phone** and scan the code with the OpenDual app. The code works once, for a short time.
 
-The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see and change is the server's: its chats, counterparts, memory, keys, apps, MCP servers, project folder and phones. This computer keeps its own, and keeps running. A phone reaches a server over Tailscale, so install Tailscale on both first.` },
+The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see and change is the server's: its chats, counterparts, memory, keys, apps, MCP servers, project folder and phones. This computer keeps its own, and keeps running. A phone reaches a server over Tailscale, so install Tailscale on both first.
+
+One phone can hold several computers and servers. Tap the name under **OpenDual** at the top of the chats to switch, or to add another; **Settings** in the phone app lists them too.` },
+  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there. Enter its SSH address, and its port if it is not 22, then choose how to sign in:
+
+- **My SSH setup** uses the keys and names already set up for SSH on this computer.
+- **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
+- **A new key** makes a key on this computer and shows the command to run once on the server.
+
+The first time, OpenDual shows the server's own key for you to accept. Switch between this computer and your servers at the bottom of the sidebar.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a counterpart, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
 Add more tools in **Settings → MCP servers**. Adding one restarts the local host, which stops work in progress.` },
