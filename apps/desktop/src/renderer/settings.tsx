@@ -386,7 +386,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         </>}
         {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
-        {tab === "phone" && <PhoneSection api={api} />}
+        {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <SpendingSection api={api} />}
         {tab === "status" && <StatusSection api={api} />}
         {tab === "evals" && <EvalsSection api={api} />}
