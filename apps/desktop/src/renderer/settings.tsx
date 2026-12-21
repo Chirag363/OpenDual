@@ -152,6 +152,13 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           : false
     ),
   );
+  /** The name of the server being shown. None for this computer. */
+  const [server, setServer] = useState<string>();
+  useEffect(() => {
+    let current = true;
+    void api.remote().then(({ active, servers }) => { if (current) setServer(servers.find(({ id }) => id === active)?.name); }, () => {});
+    return () => { current = false; };
+  }, [api]);
   const [evals, setEvals] = useState(false);
   const found = matching(query, evals);
 
@@ -274,7 +281,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         setSettings(shared);
         setSaved(shared);
       }
-      setFeedback({ text: withKey ? "Settings and API key saved. The local host restarted." : "Settings saved." });
+      setFeedback({ text: withKey ? "Settings and API key saved. OpenDual restarted." : "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
     } finally {
@@ -336,10 +343,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         }} />
       <button type="button" className="button button-line" disabled={!key.trim() || !credential.available || busy} onClick={() => void submitKey(key)}>Save key</button>
     </div>
-    <p className="settings-note">{credential.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}. ` : ""}
+    <p className="settings-note">{credential.source === "stored" ? `${server ? `Saved on ${server}, where only OpenDual can read it` : "Encrypted on this device"}${credential.origin ? `, sent only to ${credential.origin}` : ""}. ` : ""}
       {settings && presetOf(settings).keys && credential.source === "missing" && <>Create one at <button type="button" className="link-button"
         onClick={() => void api.openLink(presetOf(settings).keys!).catch(() => {})}>{new URL(presetOf(settings).keys!).hostname}</button>. </>}
-      Saving or removing a key restarts the local host and stops active runs.</p>
+      Saving or removing a key restarts OpenDual and stops active runs.</p>
     {credential.source === "stored" && <button type="button" className="quiet-button" disabled={busy} onClick={() => void submitKey(null)}>Remove saved key</button>}
     {!credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
   </div>;
@@ -353,7 +360,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
         {found.map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.label}>
-          <h3>{group.label}</h3>
+          <h3>{server && group.label === "This computer" ? server : group.label}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
             <Icon aria-hidden="true" />{label}
           </button>)}
@@ -365,7 +372,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
-          <AppsSection api={api} />
+          <AppsSection api={api} server={server} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
             <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
@@ -377,11 +384,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
           </fieldset>}
         </>}
-        {tab === "mcp" && <McpSection api={api} />}
+        {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
-        {tab === "phone" && <PhoneSection api={api} />}
+        {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <SpendingSection api={api} />}
-        {tab === "status" && <StatusSection api={api} />}
+        {tab === "status" && <StatusSection api={api} server={server} />}
         {tab === "evals" && <EvalsSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
@@ -428,7 +435,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                       {([
                         { id: "subscription", label: "Subscriptions" },
                         { id: "key", label: "API keys" },
-                        { id: "local", label: "On this computer" },
+                        { id: "local", label: server ? `On ${server}` : "On this computer" },
                       ] as { id: PresetGroup; label: string }[]).map((group) => (
                         <optgroup key={group.id} label={group.label}>
                           {presets.filter((preset) => groupOf(preset) === group.id).map((preset) => (
@@ -453,7 +460,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 <div className="model-details">
               {keyBox}
               {settings.provider === "codex" && <>
-                <ChatGptConnection api={api} chatGpt={chatGpt} />
+                <ChatGptConnection api={api} chatGpt={chatGpt} server={server} />
                 <p className="settings-note">Your plan is used only for the AI model. Apps you connected in ChatGPT are not used here: connect them in Apps.</p>
               </>}
               <div className="settings-grid">

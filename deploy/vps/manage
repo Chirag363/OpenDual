@@ -226,6 +226,8 @@ case "$operation" in
         unset key
         systemctl enable "${units[@]}"
         stop_services
+        # These answers replace what was set in the desktop app, even when they are the same as before.
+        rm -f -- "$data/host/setup.json" "$data/phone/access.json"
         start_services
         ;;
     chat)
@@ -236,7 +238,7 @@ case "$operation" in
         exec runuser -u opendual -- env OPENDUAL_DATA_DIR="$data/host" node "$root/current/apps/cli/src/cli.ts" "$@"
         ;;
     pair|devices|revoke)
-        if [[ $operation == pair && -f $config/phone-mode && $(cat "$config/phone-mode") == ssh ]]; then
+        if [[ $operation == pair && ! -f $data/phone/access.json && -f $config/phone-mode && $(cat "$config/phone-mode") == ssh ]]; then
             echo "Warning: phone access is in ssh mode, so this pairing code points at 127.0.0.1 on this server, not your phone. Run 'sudo opendual phone-access tailscale', then pair again." >&2
         fi
         exec 9>&-
@@ -245,6 +247,7 @@ case "$operation" in
     phone-access)
         [[ ${2:-} == ssh || ${2:-} == tailscale ]] || fail "Choose ssh or tailscale."
         printf '%s\n' "$2" > "$config/phone-mode"
+        rm -f -- "$data/phone/access.json" # what was chosen in the desktop app gives way to this
         systemctl restart opendual-phone.service
         ;;
     health)

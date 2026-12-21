@@ -1,6 +1,8 @@
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { utilityProcess, type UtilityProcess } from "electron";
+import type { PhoneControl } from "@opendual/host/owner-controls";
+import { pairingViewSchema, phoneDevicesSchema } from "@opendual/protocol/controls";
 import { z } from "zod";
 import type { PairingView, PhoneState } from "../shared/bridge.ts";
 import type { Supervisor } from "./supervisor.ts";
@@ -11,17 +13,10 @@ const workerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("result"), id: z.string(), ok: z.boolean(), value: z.unknown().optional(), error: z.string().optional() }),
   z.object({ type: z.literal("host?"), id: z.string() }),
 ]);
-const deviceSchema = z.object({
-  id: z.string(), name: z.string().nullable(), status: z.enum(["pending", "paired"]),
-  pairedAt: z.number().nullable(), expiresAt: z.number().nullable(), lastSeenAt: z.number().nullable(),
-});
-const offerSchema = z.object({
-  deviceId: z.string(), link: z.string(), urls: z.array(z.string()), expiresAt: z.number(),
-  qr: z.object({ size: z.int().positive(), dark: z.array(z.boolean()) }),
-});
+const offerSchema = pairingViewSchema.extend({ link: z.string() });
 
 /** Phone access: whether it is on (remembered across launches), and the companion process while it is. */
-export class PhoneAccess {
+export class PhoneAccess implements PhoneControl {
   private readonly settingsPath: string;
   private readonly worker: string;
   private readonly companionDir: string;
@@ -51,26 +46,12 @@ export class PhoneAccess {
     }
   }
 
-  /** The remote server in use, for the renderer to point at. */
-  private get remote(): { name: string; target: string } | null {
-    const remote = this.host.remote;
-    return remote ? { name: remote.name, target: remote.target } : null;
-  }
-
-  /** Local phone access only pairs with this computer's own host; a remote host's phones pair on that server. */
-  private assertLocal(): void {
-    const remote = this.remote;
-    if (remote) throw new Error(`Phone pairing is done on ${remote.name} (${remote.target}), not here. On the server, run: sudo opendual phone-access tailscale, then sudo opendual pair.`);
-  }
-
   async state(): Promise<PhoneState> {
-    const remote = this.remote;
-    const devices = !remote && this.child && this.ready ? z.array(deviceSchema).parse(await this.command({ cmd: "devices" })) : [];
-    return { enabled: this.enabled, running: Boolean(this.ready), urls: this.ready?.urls ?? [], devices, error: this.error, remote };
+    const devices = this.child && this.ready ? phoneDevicesSchema.parse(await this.command({ cmd: "devices" })) : [];
+    return { enabled: this.enabled, running: Boolean(this.ready), urls: this.ready?.urls ?? [], devices, error: this.error };
   }
 
   async enable(on: boolean): Promise<PhoneState> {
-    this.assertLocal();
     writeFileSync(this.settingsPath, JSON.stringify({ enabled: on }), { mode: 0o600 });
     if (on) await this.start().catch(() => {}); // the error is shown in the state
     else await this.stop();
@@ -85,19 +66,16 @@ export class PhoneAccess {
 
   /** A new pairing offer, link included. Only the main process (and its smoke test) sees the link. */
   async offer(): Promise<z.infer<typeof offerSchema>> {
-    this.assertLocal();
     if (!this.ready) throw new Error("Turn on phone access first.");
     return offerSchema.parse(await this.command({ cmd: "pair" }));
   }
 
   /** Stops an unused pairing code from working. Never removes a paired device. */
   async cancelPairing(deviceId: string): Promise<void> {
-    this.assertLocal();
     if (this.child) await this.command({ cmd: "cancel", deviceId });
   }
 
   async revoke(deviceId: string): Promise<PhoneState> {
-    this.assertLocal();
     await this.command({ cmd: "revoke", deviceId });
     return this.state();
   }
