@@ -57,9 +57,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
   return {
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
-      const { name, target, token } = remoteInputSchema.parse(input);
-      const saved = token ?? await RemoteHost.fetchToken(target);
-      await supervisor.useRemote((remote) => remote.add({ name, target, token: saved }));
+      const server = remoteInputSchema.parse(input);
+      const token = server.token ?? await RemoteHost.fetchToken(server);
+      await supervisor.useRemote((remote) => remote.add({ ...server, token }));
       return supervisor.servers;
     },
     /** A saved server by id, or null for this computer. */

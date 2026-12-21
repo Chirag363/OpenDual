@@ -21,13 +21,15 @@ it("keeps several servers and the one in use across restarts", async () => {
   try {
     const first = make();
     first.add({ name: "VPS", target: "hermes-server", token });
-    first.add({ name: "Home", target: "me@home", token: "B".repeat(43) });
+    first.add({ name: "Home", target: "me@home", token: "B".repeat(43), port: 2222, keyFile: join(directory, "key") });
     first.use(first.list().servers.find(({ name }) => name === "VPS")!.id);
     await first.persist();
     const second = make();
     await second.load();
     expect(second.list().servers.map(({ name }) => name)).toEqual(["VPS", "Home"]);
     expect(second.current()).toMatchObject({ name: "VPS", token });
+    expect(second.list().servers[1]).toMatchObject({ port: 2222, keyFile: join(directory, "key") });
+    expect(second.list().servers[1]).not.toHaveProperty("token");
     second.use(null);
     expect(second.current()).toBeNull();
     expect(() => second.use("missing")).toThrow("not saved");
