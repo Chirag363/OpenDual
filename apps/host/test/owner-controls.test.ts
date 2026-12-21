@@ -1,7 +1,11 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { scriptedProvider } from "@opendual/core/providers/scripted";
 import { controlResponseSchema, startedSchema } from "@opendual/protocol/controls";
 import { afterEach, expect, it, vi } from "vitest";
@@ -126,3 +130,28 @@ it("has no controls on a host that was not given any", async () => {
   await expect(app.ask("apps")).rejects.toMatchObject({ status: 404 });
   await expect(app.client.request("/v1/restart", startedSchema, {}, "POST")).rejects.toMatchObject({ status: 404 });
 });
+
+it("restarts the real host process on its port and puts a saved key to use", async () => {
+  const dataDir = join(await folder(), "host");
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address() as { port: number };
+  await new Promise((resolve) => probe.close(resolve));
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENDUAL_DATA_DIR: dataDir, OPENDUAL_PORT: String(port) };
+  for (const name of ["OPENDUAL_VPS", "COMPOSIO_API_KEY", "ANTHROPIC_API_KEY", "NODE_OPTIONS"]) delete env[name];
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../src/main.ts", import.meta.url))], { env, stdio: ["ignore", "pipe", "inherit"] });
+  cleanup.push(async () => {
+    if (child.exitCode !== null) return;
+    child.kill();
+    await once(child, "exit");
+  });
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString(); });
+  await vi.waitFor(() => expect(output).toContain("listening"), 20_000);
+  const client = hostClient(port, readToken(dataDir));
+  const { started, restarting } = await client.request("/v1/control", controlResponseSchema, { method: "saveKey", args: ["anthropic", "saved-in-app"] });
+  expect(restarting).toBe(true);
+  await vi.waitFor(async () => expect((await client.request("/v1/restart", startedSchema)).started).not.toBe(started), { timeout: 20_000, interval: 200 });
+  expect(child.exitCode).toBeNull();
+  expect((await client.request("/v1/control", controlResponseSchema, { method: "credential", args: ["anthropic"] })).value).toMatchObject({ source: "stored" });
+}, 60_000);
