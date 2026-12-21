@@ -6,7 +6,7 @@ import { checkConnection, errorText, presetOf, type Check } from "../shared/mode
 
 
 /** How the host, the model, connected apps and the phone are doing, with a way to retry each. */
-export function StatusSection({ api }: { api: DesktopApi }) {
+export function StatusSection({ api, server }: { api: DesktopApi; server?: string }) {
   const [host, setHost] = useState<HostStatus>();
   const [settings, setSettings] = useState<Settings>();
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
@@ -55,16 +55,16 @@ export function StatusSection({ api }: { api: DesktopApi }) {
   const chatGpt = useChatGpt(api, settings?.provider === "codex");
   return <>
     <fieldset>
-      <legend>Local host</legend>
+      <legend>{server ? "OpenDual on your server" : "Local host"}</legend>
       <p className="key-state"><span className={`dot ${host?.running ? "dot-green" : ""}`} /> {!host ? "Checking…"
-        : host.running ? "Running on this computer" : `Not running: ${host.error ?? "unknown error"}`}</p>
-      <p className="settings-note">OpenDual {host?.version}. Your conversations, memory and settings are in the data folder.
-        Updates keep it; uninstalling does not delete it.</p>
+        : host.running ? `Running on ${server ?? "this computer"}` : `Not running: ${host.error ?? "unknown error"}`}</p>
+      <p className="settings-note">{server ? `This app is OpenDual ${host?.version ?? ""}. Conversations, memory and settings shown here are kept on ${server}.`
+        : `OpenDual ${host?.version ?? ""}. Your conversations, memory and settings are in the data folder. Updates keep it; uninstalling does not delete it.`}</p>
       <div className="status-actions">
         <button type="button" className="button button-line" disabled={Boolean(busy)}
           onClick={() => void act("restart", async () => { setHost(await api.restartHost()); again((count) => count + 1); })}>
           {busy === "restart" ? "Restarting" : "Restart host"}</button>
-        <button type="button" className="quiet-button" onClick={() => void act("folder", () => api.openDataFolder())}>Open data folder</button>
+        {!server && <button type="button" className="quiet-button" onClick={() => void act("folder", () => api.openDataFolder())}>Open data folder</button>}
       </div>
       <p className="settings-note">Restarting stops runs that are in progress.</p>
     </fieldset>
@@ -80,7 +80,7 @@ export function StatusSection({ api }: { api: DesktopApi }) {
     </fieldset>
     <fieldset>
       <legend>Connected apps</legend>
-      {!apps ? <p className="key-state">Checking…</p> : apps.key.source === "missing" ? <p className="key-state">No apps connected. Add a Composio key under Apps.</p> : <>
+      {!apps ? <p className="key-state">Checking…</p> : apps.key.source === "missing" && !apps.error ? <p className="key-state">No apps connected. Add a Composio key under Apps.</p> : <>
         {apps.error && <p className="inline-error">{apps.error}</p>}
         {!apps.connections.length && !apps.error && <p className="key-state">No apps connected yet.</p>}
         <ul className="status-list">{apps.connections.map((connection) => <li key={connection.id}>

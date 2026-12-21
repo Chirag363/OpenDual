@@ -388,7 +388,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "remote" && <RemoteSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <SpendingSection api={api} />}
-        {tab === "status" && <StatusSection api={api} />}
+        {tab === "status" && <StatusSection api={api} server={server} />}
         {tab === "evals" && <EvalsSection api={api} />}
         {saves && (settings ? (
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
