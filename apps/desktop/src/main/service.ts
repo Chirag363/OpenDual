@@ -12,7 +12,7 @@ import type { ControlMethod, ControlResult } from "@opendual/protocol/controls";
 import { ownerControls } from "@opendual/host/owner-controls";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
-import { isInside, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
+import { isInside } from "@opendual/host/tools-config";
 import type { FolderStatus } from "../shared/bridge.ts";
 import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
@@ -23,20 +23,12 @@ import type { Supervisor } from "./supervisor.ts";
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
 
 export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>) {
-  let pendingUpdate: Promise<unknown> = Promise.resolve();
-  function updateHost<T>(change: () => T | Promise<T>): Promise<T> {
-    // These settings live in this computer's own host; a restart would not carry them to the server.
-    if (supervisor.remote) return Promise.reject(new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`));
-    const update = pendingUpdate.then(async () => {
-      const result = await change();
-      await supervisor.restart();
-      return result;
-    });
-    pendingUpdate = update.catch(() => {});
-    return update;
-  }
-  /** This computer's own keys, apps and MCP servers. They work without its host, so a broken key can be replaced. */
-  const own = ownerControls({ dataDir: supervisor.dataDirectory, vault: credentials, restart: () => supervisor.restart() });
+  /** This computer's own keys, apps, MCP servers and folder. They work without its host, so a broken key can be replaced. */
+  const own = ownerControls({
+    dataDir: supervisor.dataDirectory, vault: credentials,
+    busy: async () => (await (await supervisor.client()).request("/v1/inbox", inboxSchema)).active.length > 0,
+    restart: () => supervisor.restart(),
+  });
   async function control<M extends ControlMethod>(method: M, ...args: unknown[]): Promise<ControlResult<M>> {
     // These settings live on this computer; a server would not get them.
     if (supervisor.remote) throw new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`);
@@ -194,16 +186,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     workspace,
     /** Makes `path` the project folder. The host restarts to use it, so nothing may be running. */
-    async setFolder(path: string) {
-      if ((await workspace()).path === path) return workspace();
-      await updateHost(async () => {
-        const client = await supervisor.client();
-        if ((await client.request("/v1/inbox", inboxSchema)).active.length) {
-          throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
-        }
-        const folder = usableFolder(supervisor.dataDirectory, path);
-        setWorkspaceFolder(supervisor.dataDirectory, folder);
-      });
+    async setFolder(path: unknown) {
+      if ((await workspace()).path !== path) await control("setFolder", path);
       return workspace();
     },
     credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),

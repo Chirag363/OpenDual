@@ -50,6 +50,7 @@ export const controlResults = {
   appTools: z.array(appToolSettingSchema), setAppToolClass: z.null(),
   mcpServers: mcpServersSchema, removeMcpServer: mcpServersSchema,
   addMcpServer: z.object({ servers: mcpServersSchema, tools: z.number() }),
+  setFolder: z.null(),
 };
 export type ControlMethod = keyof typeof controlResults;
 export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;

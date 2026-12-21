@@ -5,7 +5,7 @@ import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
 import type { AppsState, ControlMethod, ControlResult, CredentialState } from "@opendual/protocol/controls";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
-import { addServer, appToolClasses, listServers, removeServer, setAppToolClass } from "./tools-config.ts";
+import { addServer, appToolClasses, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 
 /** Where this computer keeps the owner's keys: the system's secure storage on a desktop, a private file on a server. */
 export interface KeyVault {
@@ -20,6 +20,8 @@ export interface KeyVault {
 export interface OwnerControlOptions {
   dataDir: string;
   vault: KeyVault;
+  /** Whether a run is going, or waiting for the owner. */
+  busy(): Promise<boolean>;
   /** Tools and keys are read when the host starts, so a change to them restarts it. */
   restart(): Promise<unknown>;
 }
@@ -38,7 +40,7 @@ function secret(input: unknown, problem: string): string | null {
   return result.data;
 }
 
-export function ownerControls({ dataDir, vault, restart }: OwnerControlOptions): OwnerControls {
+export function ownerControls({ dataDir, vault, busy, restart }: OwnerControlOptions): OwnerControls {
   let pending: Promise<unknown> = Promise.resolve();
   /** One change at a time, each followed by the restart that puts it to use. */
   function update<T>(change: () => T | Promise<T>): Promise<T> {
@@ -110,6 +112,15 @@ export function ownerControls({ dataDir, vault, restart }: OwnerControlOptions):
     async removeMcpServer(name) {
       await update(() => removeServer(dataDir, name));
       return listServers(dataDir);
+    },
+    /** Makes `path` the project folder. The restart would cut off work, so nothing may be running. */
+    async setFolder(path) {
+      const wanted = z.string().trim().min(1).max(4096).parse(path);
+      await update(async () => {
+        if (await busy()) throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
+        setWorkspaceFolder(dataDir, usableFolder(dataDir, wanted));
+      });
+      return null;
     },
   };
 }
