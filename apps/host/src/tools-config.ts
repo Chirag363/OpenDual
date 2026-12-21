@@ -6,6 +6,7 @@ import { configuredMcpTransport, parseToolsConfig, readToolsConfig, TOOLS_CONFIG
 import { appToolClassSchema, type AppToolClass } from "@opendual/tools/apps";
 import { McpClient, mcpTools } from "@opendual/tools/mcp";
 import { z } from "zod";
+import type { KeyVault } from "./owner-controls.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 
 /** A desktop's secure storage, which keeps MCP tokens encrypted in tools.json. */
@@ -40,7 +41,7 @@ export async function listServers(dataDir: string): Promise<McpServerInfo[]> {
 }
 
 /** Checks that the server answers and lists its tools, then saves it. Returns how many tools it offers. */
-export async function addServer(dataDir: string, input: unknown, vault: Pick<TokenStore, "sealMcpToken">): Promise<number> {
+export async function addServer(dataDir: string, input: unknown, vault: Pick<KeyVault, "sealMcpToken">): Promise<number> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Check the server details.");
   const { name, url, token, command } = parsed.data;
@@ -54,7 +55,10 @@ export async function addServer(dataDir: string, input: unknown, vault: Pick<Tok
   const server: McpServerConfig = url ? { grantId, url } : { grantId, command: program ?? "", args, cwd: "." };
   const next = toolsConfigSchema.safeParse({ servers: { [name]: server } });
   if (!next.success) throw new Error(next.error.issues.map((issue) => issue.message).join(" "));
-  if (url && token) server.encryptedToken = await vault.sealMcpToken(name, url, token);
+  if (url && token) {
+    if (vault.sealMcpToken) server.encryptedToken = await vault.sealMcpToken(name, url, token);
+    else server.headers = { Authorization: `Bearer ${token}` };
+  }
 
   const signal = AbortSignal.timeout(15_000);
   let client: McpClient | undefined;
@@ -117,6 +121,13 @@ export async function loadMcpCredentials(dataDir: string, credentials: TokenStor
     if (token) unlocked.push({ name, url, encryptedToken, token });
   }
   return unlocked;
+}
+
+/** Header values kept readable in tools.json, so they can be cut from anything a server sends back. */
+export async function headerSecrets(dataDir: string): Promise<string[]> {
+  const { servers } = await readToolsConfig(dataDir);
+  return Object.values(servers).flatMap(({ headers }) => Object.values(headers ?? {}))
+    .map((value) => value.replace(/^Bearer[ \t]+/i, "")).filter(Boolean);
 }
 
 /** Whether `path` is `folder` or somewhere under it. */

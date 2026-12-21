@@ -15,8 +15,8 @@ export interface KeyVault {
   save(kind: KeyKind, key: string | null, origin: string): Promise<void>;
   composio(): Promise<{ state: CredentialState; key?: string; error?: string }>;
   saveComposio(key: string | null): Promise<void>;
-  /** Encrypts an MCP token for tools.json. */
-  sealMcpToken(name: string, url: string, token: string): Promise<string>;
+  /** Encrypts an MCP token for tools.json. Without it the token is kept there as it is, in a file only OpenDual can read. */
+  sealMcpToken?(name: string, url: string, token: string): Promise<string>;
 }
 
 export interface PhoneControl {
