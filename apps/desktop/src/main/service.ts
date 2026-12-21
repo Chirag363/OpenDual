@@ -12,7 +12,7 @@ import type { ControlMethod, ControlResult } from "@opendual/protocol/controls";
 import { ownerControls } from "@opendual/host/owner-controls";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
-import { addServer, isInside, listServers, removeServer, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
+import { isInside, setWorkspaceFolder, usableFolder } from "@opendual/host/tools-config";
 import type { FolderStatus } from "../shared/bridge.ts";
 import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
@@ -35,7 +35,7 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     pendingUpdate = update.catch(() => {});
     return update;
   }
-  /** This computer's own keys and apps. They work without its host, so a broken key can be replaced. */
+  /** This computer's own keys, apps and MCP servers. They work without its host, so a broken key can be replaced. */
   const own = ownerControls({ dataDir: supervisor.dataDirectory, vault: credentials, restart: () => supervisor.restart() });
   async function control<M extends ControlMethod>(method: M, ...args: unknown[]): Promise<ControlResult<M>> {
     // These settings live on this computer; a server would not get them.
@@ -248,18 +248,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     appTools: (app: unknown) => control("appTools", app),
     async setAppToolClass(slug: unknown, toolClass: unknown) { await control("setAppToolClass", slug, toolClass); },
     saveAppsKey: (key: unknown) => control("saveAppsKey", key),
-    mcpServers() {
-      return listServers(supervisor.dataDirectory);
-    },
-    /** Saves a server that answered, then restarts the host so the Dual gets its tools. */
-    async addMcpServer(input: unknown) {
-      const tools = await updateHost(() => addServer(supervisor.dataDirectory, input, credentials));
-      return { servers: await listServers(supervisor.dataDirectory), tools };
-    },
-    async removeMcpServer(name: unknown) {
-      await updateHost(() => removeServer(supervisor.dataDirectory, name));
-      return listServers(supervisor.dataDirectory);
-    },
+    mcpServers: () => control("mcpServers"),
+    addMcpServer: (input: unknown) => control("addMcpServer", input),
+    removeMcpServer: (name: unknown) => control("removeMcpServer", name),
     saveKey: (kind: unknown, key: unknown, baseUrl?: unknown) => control("saveKey", kind, key, baseUrl),
   };
 }

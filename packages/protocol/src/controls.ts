@@ -48,6 +48,8 @@ export const controlResults = {
   /** The sign-in page to open in the owner's browser. */
   connectApp: z.string(),
   appTools: z.array(appToolSettingSchema), setAppToolClass: z.null(),
+  mcpServers: mcpServersSchema, removeMcpServer: mcpServersSchema,
+  addMcpServer: z.object({ servers: mcpServersSchema, tools: z.number() }),
 };
 export type ControlMethod = keyof typeof controlResults;
 export type ControlResult<M extends ControlMethod> = z.infer<(typeof controlResults)[M]>;

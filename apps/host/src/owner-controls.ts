@@ -5,7 +5,7 @@ import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
 import type { AppsState, ControlMethod, ControlResult, CredentialState } from "@opendual/protocol/controls";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
-import { appToolClasses, setAppToolClass } from "./tools-config.ts";
+import { addServer, appToolClasses, listServers, removeServer, setAppToolClass } from "./tools-config.ts";
 
 /** Where this computer keeps the owner's keys: the system's secure storage on a desktop, a private file on a server. */
 export interface KeyVault {
@@ -13,6 +13,8 @@ export interface KeyVault {
   save(kind: KeyKind, key: string | null, origin: string): Promise<void>;
   composio(): Promise<{ state: CredentialState; key?: string; error?: string }>;
   saveComposio(key: string | null): Promise<void>;
+  /** Encrypts an MCP token for tools.json. */
+  sealMcpToken(name: string, url: string, token: string): Promise<string>;
 }
 
 export interface OwnerControlOptions {
@@ -98,6 +100,16 @@ export function ownerControls({ dataDir, vault, restart }: OwnerControlOptions):
     async setAppToolClass(slug, toolClass) {
       await update(() => setAppToolClass(dataDir, slug, toolClass));
       return null;
+    },
+    mcpServers: () => listServers(dataDir),
+    /** Saves a server that answered. */
+    async addMcpServer(input) {
+      const tools = await update(() => addServer(dataDir, input, vault));
+      return { servers: await listServers(dataDir), tools };
+    },
+    async removeMcpServer(name) {
+      await update(() => removeServer(dataDir, name));
+      return listServers(dataDir);
     },
   };
 }
