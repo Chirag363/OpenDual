@@ -5,9 +5,9 @@ import { stdin, stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
 import { startCompanion } from "./companion.ts";
+import { adminCommand } from "@opendual/host/admin-socket";
+import { command, listenAdmin } from "./admin.ts";
 import { DEFAULT_COMPANION_PORT } from "./network.ts";
-
-import { adminCommand, command, listenAdmin } from "./admin.ts";
 
 const host = localConfig();
 const socketPath = process.env.OPENDUAL_COMPANION_SOCKET;

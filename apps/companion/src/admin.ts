@@ -1,5 +1,5 @@
 import { chmodSync } from "node:fs";
-import { createServer, request } from "node:http";
+import { createServer } from "node:http";
 import { once } from "node:events";
 import type { startCompanion } from "./companion.ts";
 import { terminalQr } from "./network.ts";
@@ -38,19 +38,4 @@ export async function listenAdmin(path: string, companion: Companion) {
     server.closeAllConnections();
     await stopped;
   };
-}
-
-export async function adminCommand(path: string, verb: string, id?: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const req = request({ socketPath: path, path: `/${encodeURIComponent(verb)}${id === undefined ? "" : "/" + encodeURIComponent(id)}`,
-      method: "POST", signal: AbortSignal.timeout(5_000) }, (res) => {
-      res.setEncoding("utf8");
-      let reply = "";
-      res.on("data", (part: string) => { reply += part; });
-      res.on("error", reject);
-      res.on("end", () => res.statusCode === 200 ? resolve(reply) : reject(new Error(reply.trim())));
-    });
-    req.on("error", reject);
-    req.end();
-  });
 }
