@@ -7,12 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scriptedProvider } from "@opendual/core/providers/scripted";
+import { settingsSchema } from "@opendual/protocol";
 import { controlResponseSchema, startedSchema } from "@opendual/protocol/controls";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ZodType } from "zod";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions } from "../src/host.ts";
 import { KeyFile } from "../src/key-file.ts";
+import { applySetup, readServerConfig } from "../src/server-config.ts";
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -123,6 +125,44 @@ it("keeps a server's project folder inside its own project root", async () => {
   await ask("setFolder", "new-project");
   expect(existsSync(join(root, "new-project"))).toBe(true);
   expect(JSON.parse(readFileSync(join(dataDir, "tools.json"), "utf8"))).toMatchObject({ workspace: join(root, "new-project") });
+});
+
+it("uses a server setup once, then keeps what the owner changes in Settings", async () => {
+  const base = await folder();
+  const dataDir = join(base, "host");
+  const etc = join(base, "etc");
+  for (const dir of [dataDir, etc, join(base, "site")]) mkdirSync(dir);
+  const setup = (fields: object) => writeFileSync(join(etc, "server.json"), JSON.stringify({
+    name: "Ana", timeZone: "Europe/London", provider: "anthropic", model: "claude-a", workspace: base, key: "setup-key", ...fields,
+  }));
+  async function run<T>(use: (client: ReturnType<typeof hostClient>) => Promise<T>): Promise<T> {
+    const config = readServerConfig(etc);
+    const keys = new KeyFile(dataDir);
+    const used = await applySetup(dataDir, keys, config);
+    const host = await startHost({
+      dataDir, port: 0, provider: scriptedProvider([]), tools: [], initialSettings: config.settings, ...(used && { setup: config.settings }),
+    });
+    used?.();
+    try {
+      return await use(hostClient(Number(new URL(host.url).port), readToken(dataDir)));
+    } finally {
+      await host.close();
+    }
+  }
+  const read = () => run((client) => client.request("/v1/settings", settingsSchema));
+  setup({});
+  const first = await read();
+  expect(first).toMatchObject({ model: "claude-a", setupDone: true, owner: { name: "Ana" } });
+  const changed = { ...first, model: "claude-b", policy: { ...first.policy, classes: { ...first.policy.classes, external: "deny" as const } } };
+  await run((client) => client.request("/v1/settings", settingsSchema, changed, "PUT"));
+  await new KeyFile(dataDir).save("anthropic", "owner-key", "");
+  expect(await read()).toEqual(changed); // this is what used to go back to claude-a
+  expect(new KeyFile(dataDir).saved().anthropic).toBe("owner-key");
+
+  // Running setup again with other answers does change them, but not the approvals it never asked about.
+  setup({ model: "claude-c", key: "second-key" });
+  expect(await read()).toMatchObject({ model: "claude-c", policy: changed.policy });
+  expect(new KeyFile(dataDir).saved().anthropic).toBe("second-key");
 });
 
 it("has no controls on a host that was not given any", async () => {

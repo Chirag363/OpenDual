@@ -60,7 +60,10 @@ export interface HostOptions {
   standIns?: readonly Tool[];
   /** Unlocks tokens saved through desktop Settings. */
   mcpToken?: McpTokenResolver;
+  /** Settings for a host with none saved yet. */
   initialSettings?: SettingsInput;
+  /** The model and owner from a server setup that was just run. They replace the saved ones, once. */
+  setup?: Settings;
   serverWorkspace?: string;
   /** Lets the owner manage this host's keys, apps, MCP servers, folder and phones over /v1/control (a server's host). */
   manage?: { vault: KeyVault; phone?: PhoneControl; serverRoot?: string; restart(): void };
@@ -179,6 +182,15 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
   try {
     const token = loadToken(options.dataDir);
     store = new SqliteStore(join(options.dataDir, "host.sqlite"));
+    if (options.setup) {
+      const { provider, baseUrl, model, owner } = options.setup;
+      const saved = store.getSettings();
+      const same = saved?.provider === provider && saved.baseUrl === baseUrl;
+      // Setup asks only for the model and the owner, so approvals and the rest stay as the owner chose them.
+      store.saveSettings(settingsSchema.parse({
+        ...options.setup, ...saved, provider, baseUrl, model, owner, fastModel: same ? saved.fastModel : undefined, setupDone: true,
+      }));
+    }
     const scheduleClock = options.scheduleClock ?? systemClock;
     let tools = options.tools;
     if (!tools) {
@@ -220,7 +232,6 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Settings saved before first-run setup existed, or conversations without saved settings, mean an owner already set up.
   const settings = () => {
     const saved = store.getSettings();
-    if (options.serverWorkspace && options.initialSettings) return settingsSchema.parse({ ...saved, ...options.initialSettings, setupDone: true });
     return settingsSchema.parse(saved ? { setupDone: true, ...saved } : { ...(defaults ??= environmentSettings()), setupDone: store.listConversations().length > 0 });
   };
   const indexer = memoryIndexer(store.memory, () => embedderFor(store.getSettings()), options.redactProviderError ?? secretRedactor(process.env));

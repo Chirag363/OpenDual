@@ -3,7 +3,7 @@ import { startHost, type OpenDualHost } from "./host.ts";
 import { KeyFile } from "./key-file.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { workerEnvironment } from "./saved-keys.ts";
-import { keyEnvironment, readServerConfig } from "./server-config.ts";
+import { applySetup, readServerConfig } from "./server-config.ts";
 import { headerSecrets } from "./tools-config.ts";
 
 /** Where `opendual setup` keeps project folders: besides its own data, the only place the service may write (deploy/vps). */
@@ -21,16 +21,18 @@ async function start(): Promise<OpenDualHost> {
   prepareDataDirectory(config.dataDir);
   const keys = new KeyFile(config.dataDir);
   const setup = vps ? readServerConfig(environment.CREDENTIALS_DIRECTORY ?? "/etc/opendual") : undefined;
-  // A key saved in the desktop app stands before the one from setup.
-  const next = workerEnvironment({ ...environment, ...(setup && keyEnvironment(setup.settings, setup.key)) }, keys.saved());
+  const used = setup && await applySetup(config.dataDir, keys, setup);
+  const next = workerEnvironment(environment, keys.saved());
   for (const name of Object.keys(process.env)) if (!(name in next)) delete process.env[name];
   Object.assign(process.env, next);
   const started = await startHost({
     ...config,
     redactProviderError: secretRedactor(process.env, await headerSecrets(config.dataDir)),
     ...(setup && { serverWorkspace: setup.workspace, initialSettings: setup.settings }),
+    ...(used && { setup: setup.settings }),
     manage: { vault: keys, ...(vps && { serverRoot: SERVER_PROJECTS }), restart },
   });
+  used?.();
   console.log(`OpenDual host is listening at ${started.url}`);
   return started;
 }
