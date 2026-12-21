@@ -2,6 +2,7 @@
 // host. Events come in through POST /v1/presence/events; actions go out on the event stream, filtered by what
 // the presence declared it can receive.
 import { z } from "zod";
+import { withChatMessage } from "./attachments.ts";
 import { approvalDecisionSchema, approvalSchema, counterpartChoiceSchema, idSchema, presenceKinds, runSchema, sendMessageSchema, type StreamEvent } from "./index.ts";
 
 export { presenceKinds };
@@ -28,7 +29,7 @@ export type Presence = z.infer<typeof presenceSchema>;
 const text = sendMessageSchema.shape.text;
 const meetingId = z.string().trim().min(1).max(200);
 export const presenceEventSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("owner.message"), conversationId: idSchema, text }),
+  withChatMessage({ type: z.literal("owner.message"), conversationId: idSchema }),
   /** A final transcript of something the owner said. Interim segments stay in the presence. */
   z.strictObject({ type: z.literal("owner.speech"), conversationId: idSchema, text }),
   z.strictObject({ type: z.literal("approval.answer"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision,
@@ -41,6 +42,8 @@ export const presenceEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("meeting.question"), conversationId: idSchema, meetingId, from: z.string().trim().min(1).max(200), text }),
 ]);
 export type PresenceEvent = z.infer<typeof presenceEventSchema>;
+/** What a presence sends: `attachments` may be left out, and reads as none. */
+export type PresenceEventInput = z.input<typeof presenceEventSchema>;
 
 export const presenceRequestSchema = z.strictObject({ presence: presenceSchema, event: presenceEventSchema });
 export type PresenceRequest = z.infer<typeof presenceRequestSchema>;

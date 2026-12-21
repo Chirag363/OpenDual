@@ -1,5 +1,6 @@
 // Codex as a model: what a call sends, what comes back, and what Codex is never allowed to do itself.
 import { expect, it, vi } from "vitest";
+import { messageContent } from "../src/attachments.ts";
 import { codexModels, type CodexEngine, type EngineProcess } from "../src/providers/codex.ts";
 import type { MessageParam, ToolSpec, TurnRequest } from "../src/types.ts";
 
@@ -86,6 +87,21 @@ it("sends OpenDual's instructions, history and tools to a bare Codex, and stream
     { type: "function_call", call_id: "c1", name: "lookup", arguments: '{"q":"a"}' },
     { type: "function_call_output", call_id: "c1", output: "found" },
   ]);
+  codex.close();
+});
+
+it("never sends an image to Codex: a note stands in for it, and no image data leaves", async () => {
+  const fake = fakeCodex(say);
+  const codex = codexModels(fake.engine);
+  const content = messageContent("What is this?", [{ kind: "image", name: "photo.png", mediaType: "image/png", data: "iVBORw0KGgoAAAANSUhEUg==" }]);
+  await codex.provider({ model: "default", effort: "low" }).turn(request({ messages: [{ role: "user", content }] as MessageParam[] }));
+  const items = fake.sent("thread/inject_items")[0]!.params!.items as Array<{ content: Array<{ text: string }> }>;
+  expect(items).toEqual([{
+    type: "message", role: "user",
+    content: [{ type: "input_text", text: expect.stringContaining("[attached image: photo.png") }],
+  }]);
+  expect(JSON.stringify(fake.processes[0]!.sent)).not.toContain("iVBORw0KGgoAAAANSUhEUg==");
+  expect(JSON.stringify(fake.processes[0]!.sent)).toContain("this model cannot see images");
   codex.close();
 });
 

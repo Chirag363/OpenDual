@@ -2,6 +2,7 @@
 // every one travels sealed (see @opendual/secure-channel). The request union is the companion's whole allowlist:
 // settings, keys and tool configuration have no operation at all.
 import { z } from "zod";
+import { withChatMessage } from "./attachments.ts";
 import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
@@ -23,7 +24,7 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
     ...sealed, op: z.literal("createConversation"), title: z.string().trim().min(1).max(200).optional(), counterpartId: idSchema.optional(),
   }),
   z.strictObject({ ...sealed, op: z.literal("conversation"), conversationId: idSchema }),
-  z.strictObject({ ...sealed, op: z.literal("send"), conversationId: idSchema, text: z.string().trim().min(1).max(16_000) }),
+  withChatMessage({ ...sealed, op: z.literal("send"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("decide"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision }),
 ]);
@@ -68,6 +69,8 @@ export const streamOpenSchema = z.strictObject({ ...sealed, conversationId: idSc
 export const streamFrameSchema = z.object({ ...sealed, re: sealed.id, s: z.int().nonnegative(), event: streamEventSchema });
 
 export type CompanionRequest = z.infer<typeof companionRequestSchema>;
+/** What a phone sends: a field the schema defaults, such as `attachments`, may be left out. */
+export type CompanionRequestInput = z.input<typeof companionRequestSchema>;
 export type CompanionOp = CompanionRequest["op"];
 export type CompanionResponse = z.infer<typeof companionResponseSchema>;
 export type ConversationState = z.infer<typeof conversationStateSchema>;

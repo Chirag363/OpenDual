@@ -2,6 +2,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { messageContent } from "../src/attachments.ts";
 import { chatMessages, chatRequest, embed, listModels, openaiCompatibleProvider, responsesRequest, TurnBuilder } from "../src/providers/openai.ts";
 import { ProviderError, type MessageParam, type TurnRequest } from "../src/types.ts";
 
@@ -40,6 +41,35 @@ describe("core messages to chat completions", () => {
     expect(body).toMatchObject({ model: "m", max_tokens: 50, stream: true, tools: [{ type: "function", function: { name: "echo", description: "Echo", parameters: { type: "object" } } }] });
     expect(chatRequest(request, "m", true)).toMatchObject({ max_completion_tokens: 50 });
     expect(chatRequest({ ...request, tools: [] }, "m")).not.toHaveProperty("tools");
+  });
+
+  it("sends an attached image as an image_url part beside the typed text", () => {
+    const content = messageContent("What is this?", [
+      { kind: "text", name: "notes.txt", mediaType: "text/plain", text: "the file" },
+      { kind: "image", name: "photo.png", mediaType: "image/png", data: "iVBORw0KGgo=" },
+    ]);
+    expect(chatMessages("", [{ role: "user", content }])).toEqual([{
+      role: "user",
+      content: [
+        { type: "text", text: "What is this?\nAttached file notes.txt (text/plain):\n\nthe file\nAttached image photo.png (image/png)." },
+        { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } },
+      ],
+    }]);
+    // Without an image the message stays a plain string, as every server expects it.
+    expect(chatMessages("", [{ role: "user", content: messageContent("hi", []) }])).toEqual([{ role: "user", content: "hi" }]);
+  });
+});
+
+describe("core messages to the Responses API", () => {
+  it("sends an attached image as an input_image beside the typed text", () => {
+    const content = messageContent("", [{ kind: "image", name: "photo.jpg", mediaType: "image/jpeg", data: "/9j/4AAQSkZJRgAB" }]);
+    expect(responsesRequest({ system: "", messages: [{ role: "user", content }], tools: [], maxTokens: 10 }, "m").input).toEqual([{
+      role: "user",
+      content: [
+        { type: "input_text", text: "Attached image photo.jpg (image/jpeg)." },
+        { type: "input_image", image_url: "data:image/jpeg;base64,/9j/4AAQSkZJRgAB" },
+      ],
+    }]);
   });
 });
 

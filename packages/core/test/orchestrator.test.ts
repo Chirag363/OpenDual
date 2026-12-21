@@ -7,7 +7,7 @@ import { decide, DEFAULT_POLICY, handOffPolicy } from "../src/policy.ts";
 import { agentRunner } from "../src/runners/agent.ts";
 import { scheduledRunner } from "../src/runners/scheduled.ts";
 import { defineTool } from "../src/tools.ts";
-import { done, heldRunner, settings, setup, typed } from "./orchestrator-fixture.ts";
+import { done, heldRunner, settings, setup, spoken, typed } from "./orchestrator-fixture.ts";
 
 function saving(...turns: Parameters<typeof scriptedProvider>[0]) {
   const save = vi.fn(({ text }: { text: string }) => `saved:${text}`);
@@ -37,6 +37,38 @@ it("runs one trigger at a time per conversation, conversations side by side, on 
   held.release(second.id);
   held.release(other.id);
   await app.finished(second.id);
+});
+
+it("stores what the owner attached beside the typed text, and never carries an attachment into a live turn", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner, realtime: held.runner });
+  const attachments = [
+    { kind: "text", name: "notes.txt", mediaType: "text/plain", text: "SECRET FILE BODY" },
+    { kind: "image", name: "photo.png", mediaType: "image/png", data: "iVBORw0KGgo=" },
+  ] as const;
+  const typedRun = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Look at this", attachments })!;
+  await vi.waitFor(() => expect(held.started).toEqual([typedRun.id]));
+  expect(app.messages.at(-1)!.message.content).toEqual([
+    { type: "text", text: "Look at this" },
+    { type: "text", text: "Attached file notes.txt (text/plain):\n\nSECRET FILE BODY" },
+    { type: "text", text: "Attached image photo.png (image/png)." },
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
+  ]);
+  // Without typed text the attachments are the whole message.
+  app.orchestrator.submit({ conversationId: "c", origin: typed, text: "", attachments: attachments.slice(0, 1) });
+  expect(app.messages.at(-1)!.message.content).toEqual([
+    { type: "text", text: "Attached file notes.txt (text/plain):\n\nSECRET FILE BODY" },
+  ]);
+  held.release(typedRun.id);
+  await app.finished(typedRun.id);
+
+  const said = app.orchestrator.submit({ conversationId: "b", origin: spoken, text: "First" })!;
+  await vi.waitFor(() => expect(held.started).toContain(said.id));
+  app.orchestrator.submit({ conversationId: "b", origin: spoken, text: "Second", attachments });
+  const latest = app.orchestrator.submit({ conversationId: "b", origin: spoken, text: "Third" })!;
+  // The waiting turn's words are carried over; what it attached is not.
+  expect(app.messages.filter(({ runId }) => runId === latest.id).at(-1)!.message.content).toBe("Second\nThird");
+  expect(JSON.stringify(app.messages)).not.toContain("SECRET FILE BODY\nThird");
 });
 
 it("picks the runner from the run's origin", async () => {
