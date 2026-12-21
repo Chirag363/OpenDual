@@ -1,11 +1,13 @@
 import { chmodSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import type { ServerAccess } from "./access.ts";
 import type { startCompanion } from "./companion.ts";
 import { terminalQr } from "./network.ts";
 
 type Companion = Awaited<ReturnType<typeof startCompanion>>;
 
+/** What the owner types in a terminal. */
 export function command(companion: Companion, verb?: string, id?: string): string {
   if (verb === "pair" && id === undefined) {
     const offer = companion.pair();
@@ -19,16 +21,22 @@ export function command(companion: Companion, verb?: string, id?: string): strin
   throw new Error("Use pair, devices, or revoke <id>.");
 }
 
-export async function listenAdmin(path: string, companion: Companion) {
+function answer(access: ServerAccess, verb?: string, id?: string): string {
+  const companion = access.current();
+  // Also what the service's health check reads: off is a choice, not a failure.
+  if (!companion && verb === "devices") return "Phone access is off.\n";
+  if (!companion) throw new Error("Phone access is off.");
+  return command(companion, verb, id);
+}
+
+export async function listenAdmin(path: string, access: ServerAccess) {
   const server = createServer({ requestTimeout: 5_000, headersTimeout: 5_000 }, (req, res) => {
-    try {
+    void (async () => {
       if (req.method !== "POST") throw new Error("Expected POST.");
       const [, verb, id, extra] = (req.url ?? "").split("/");
       if (extra !== undefined) throw new Error("Invalid command.");
-      res.end(command(companion, verb, id && decodeURIComponent(id)));
-    } catch {
-      res.writeHead(400).end("Command failed. Check the command and companion address.\n");
-    }
+      res.end(answer(access, verb, id && decodeURIComponent(id)));
+    })().catch(() => { res.writeHead(400).end("Command failed. Check the command and companion address.\n"); });
   });
   server.listen(path);
   await once(server, "listening");
