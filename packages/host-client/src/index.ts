@@ -3,7 +3,7 @@ import { Agent, request, type IncomingMessage } from "node:http";
 import { createInterface } from "node:readline";
 import { hostIdentityProof, LOOPBACK } from "@opendual/host/config";
 import { errorSchema, hostIdentitySchema, streamEventSchema, type StreamEvent } from "@opendual/protocol";
-import { presenceResults, type HandledEvent, type Presence, type PresenceEvent } from "@opendual/protocol/presence";
+import { presenceResults, type HandledEvent, type Presence, type PresenceEvent, type PresenceEventInput } from "@opendual/protocol/presence";
 import { WebSocket } from "ws";
 import type { z, ZodType } from "zod";
 
@@ -79,6 +79,9 @@ async function authenticateHost(base: URL, port: number, token: string, headers:
 
 type Result<E extends PresenceEvent> = E["type"] extends HandledEvent ? z.infer<(typeof presenceResults)[E["type"]]> : never;
 
+/** What `send` takes: an event a presence may leave a defaulted field out of, with the type of the one that is sent. */
+type Sent<E extends PresenceEventInput> = Extract<PresenceEvent, { type: E["type"] }>;
+
 function presenceParams(url: URL, presence: Presence): void {
   url.searchParams.set("presence", presence.kind);
   url.searchParams.set("name", presence.name);
@@ -106,10 +109,10 @@ export function hostClient(port: number, token: string, verifyError = "Could not
       }
     },
     /** Sends one presence event to the host and returns what the host answered. */
-    async send<E extends PresenceEvent>(presence: Presence, event: E): Promise<Result<E>> {
+    async send<E extends PresenceEventInput>(presence: Presence, event: E): Promise<Result<Sent<E>>> {
       const schema = (presenceResults as Record<string, ZodType>)[event.type];
       if (!schema) throw new Error(`The host does not handle ${event.type} yet.`);
-      return client.request("/v1/presence/events", schema, { presence, event }) as Promise<Result<E>>;
+      return client.request("/v1/presence/events", schema, { presence, event }) as Promise<Result<Sent<E>>>;
     },
     async stream({ conversationId, runId, after, presence }: { conversationId: string; runId?: string; after?: number; presence: Presence }): Promise<WebSocket> {
       const agent = await connect();

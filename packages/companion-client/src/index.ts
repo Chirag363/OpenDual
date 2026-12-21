@@ -2,7 +2,7 @@
 // which React Native and Node 24 both provide, so the phone app and the tests run the same code.
 import type { StreamEvent } from "@opendual/protocol";
 import {
-  companionResponseSchema, companionResults, streamFrameSchema, type CompanionCounterparts, type CompanionOp, type CompanionRequest,
+  companionResponseSchema, companionResults, streamFrameSchema, type CompanionCounterparts, type CompanionOp, type CompanionRequestInput,
 } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, seal, type Pairing, type Random } from "@opendual/secure-channel";
 import type { z } from "zod";
@@ -27,7 +27,7 @@ export class CompanionError extends Error {
 export const UNPAIRED_CLOSE = 4401;
 
 /** `op` is written separately so TypeScript infers the operation from it, and with it the arguments and result. */
-export type CallInput<K extends CompanionOp> = { op: K } & Omit<Extract<CompanionRequest, { op: K }>, "t" | "id" | "op">;
+export type CallInput<K extends CompanionOp> = { op: K } & Omit<Extract<CompanionRequestInput, { op: K }>, "t" | "id" | "op">;
 export type CallResult<K extends CompanionOp> = z.infer<(typeof companionResults)[K]>;
 
 export interface ClientOptions {

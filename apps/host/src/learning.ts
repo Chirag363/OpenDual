@@ -2,6 +2,7 @@
 // Emails, web pages, tool results, host notes, assistant replies and automated runs are never passed to the learner.
 // Forgotten facts stay forgotten locally and are never sent back to the model.
 import { untilAborted } from "@opendual/core/guards";
+import { plainText } from "@opendual/core/attachments";
 import type { Provider } from "@opendual/core/types";
 import { DEFAULT_COUNTERPART_ID, type Settings } from "@opendual/protocol";
 import { z } from "zod";
@@ -37,8 +38,8 @@ export function ownerTextFromRun(store: SqliteStore, runId: string): {
   const texts = store.listMessages(run.conversationId)
     .filter((entry) => entry.runId === runId && entry.message.role === "user")
     .flatMap(({ message }) => {
-      if (typeof message.content !== "string") return [];
-      const trimmed = message.content.trim();
+      // What the owner typed, never a file's contents or an image: an attachment is data, not a statement about them.
+      const trimmed = plainText(message.content).trim();
       if (!trimmed || trimmed.startsWith(HOST_NOTE_PREFIX)) return [];
       return [trimmed];
     });
