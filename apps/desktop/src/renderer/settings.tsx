@@ -372,7 +372,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "folder" && <FolderSection api={api} />}
         {tab === "memory" && <MemorySection api={api} />}
         {tab === "apps" && <>
-          <AppsSection api={api} />
+          <AppsSection api={api} server={server} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
             <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
