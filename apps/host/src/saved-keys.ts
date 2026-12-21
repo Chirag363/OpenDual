@@ -32,4 +32,4 @@ export function workerEnvironment(source: NodeJS.ProcessEnv, saved: SavedKeys = 
   return environment;
 }
 
-export { secretRedactor as credentialRedactor } from "@opendual/host/config";
+export { secretRedactor as credentialRedactor } from "./config.ts";

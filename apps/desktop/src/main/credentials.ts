@@ -5,7 +5,7 @@ import { safeStorage } from "electron";
 import { keyKinds, type KeyKind } from "@opendual/protocol";
 import { z } from "zod";
 import type { CredentialState } from "../shared/bridge.ts";
-import { workerEnvironment, type SavedKeys } from "./worker-environment.ts";
+import { workerEnvironment, type SavedKeys } from "@opendual/host/saved-keys";
 
 const environmentKeys: Record<KeyKind, string[]> = {
   anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
