@@ -3,7 +3,6 @@
 // conversation and OpenDual's tools. When the model asks for a tool the call comes back to OpenDual's own loop, with
 // its approvals and limits. Codex's own tools, apps, MCP servers and file access are off.
 // This file speaks Codex's app-server protocol; the host starts the process and hands it over as an EngineProcess.
-import { withoutImages } from "../attachments.ts";
 import { ProviderError, type Message, type Provider, type TurnRequest } from "../types.ts";
 import { ResponsesBuilder, responsesInput, type ReasoningItem, type ResponsesItem } from "./openai.ts";
 
@@ -146,12 +145,17 @@ class Connection {
   }
 }
 
-/** Core messages as the raw items Codex adds to a thread. Codex cannot see images, and never receives their data. */
+/** Core messages as the raw items Codex adds to a thread, including attached images as input_image items. */
 function items(request: TurnRequest, reasoning: ReadonlyMap<string, ReasoningItem[]>): unknown[] {
-  const messages = request.messages.map(withoutImages);
-  return (responsesInput(messages, reasoning) as Array<{ type?: string; name?: string; role?: string; content?: string }>).map((item) => item.type
+  return (responsesInput(request.messages, reasoning) as Array<{ type?: string; name?: string; role?: string; content?: string | unknown[] }>).map((item) => item.type
     ? item.name ? { ...item, name: toCodex(item.name) } : item
-    : { type: "message", role: item.role, content: [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }] });
+    : {
+        type: "message",
+        role: item.role,
+        content: Array.isArray(item.content)
+          ? item.content
+          : [{ type: item.role === "assistant" ? "output_text" : "input_text", text: item.content }],
+      });
 }
 
 /** Only a server or network failure opens the breaker. A refused sign-in, plan limit or request says nothing about Codex being down. */

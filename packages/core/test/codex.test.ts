@@ -90,18 +90,21 @@ it("sends OpenDual's instructions, history and tools to a bare Codex, and stream
   codex.close();
 });
 
-it("never sends an image to Codex: a note stands in for it, and no image data leaves", async () => {
+it("sends attached images to Codex as input_image items", async () => {
   const fake = fakeCodex(say);
   const codex = codexModels(fake.engine);
   const content = messageContent("What is this?", [{ kind: "image", name: "photo.png", mediaType: "image/png", data: "iVBORw0KGgoAAAANSUhEUg==" }]);
   await codex.provider({ model: "default", effort: "low" }).turn(request({ messages: [{ role: "user", content }] as MessageParam[] }));
-  const items = fake.sent("thread/inject_items")[0]!.params!.items as Array<{ content: Array<{ text: string }> }>;
+  const items = fake.sent("thread/inject_items")[0]!.params!.items as Array<{ type: string; role: string; content: Array<Record<string, string>> }>;
   expect(items).toEqual([{
-    type: "message", role: "user",
-    content: [{ type: "input_text", text: expect.stringContaining("[attached image: photo.png") }],
+    type: "message",
+    role: "user",
+    content: [
+      { type: "input_text", text: expect.stringContaining("What is this?") },
+      { type: "input_image", image_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==" },
+    ],
   }]);
-  expect(JSON.stringify(fake.processes[0]!.sent)).not.toContain("iVBORw0KGgoAAAANSUhEUg==");
-  expect(JSON.stringify(fake.processes[0]!.sent)).toContain("this model cannot see images");
+  expect(JSON.stringify(fake.processes[0]!.sent)).not.toContain("this model cannot see images");
   codex.close();
 });
 
