@@ -8,7 +8,7 @@ import * as Clipboard from "expo-clipboard";
 import { ArrowLeft, Check, Copy, History, Send, Square } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator, AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "./Avatar";
@@ -177,6 +177,12 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
   const latest = runs.at(-1);
   const unreachable = problem.includes("Cannot reach OpenDual");
   const statusText = unpaired ? "Not paired" : live ? "Live" : unreachable ? "Couldn’t reach OpenDual" : everLive ? "Reconnecting…" : "Connecting…";
+  // Follow new content only. The keyboard changes the list's size too, and scrolling on that yanked the view around.
+  const written = thread.messages.reduce((sum, message) => sum + message.text.length, 0)
+    + Object.values(thread.drafts).reduce((sum, text) => sum + text.length, 0);
+  useEffect(() => {
+    list.current?.scrollToEnd({ animated: true });
+  }, [runs.length, written]);
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
@@ -204,14 +210,14 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
           actionLabel={unpaired ? "Pair again" : undefined} onAction={unpaired ? () => void onUnpaired() : undefined} />
       ) : null}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={0}>
+      {/* Android already resizes the window for the keyboard; adding padding on top pushes the whole screen up. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <FlatList
           ref={list}
           data={runs}
           keyExtractor={(run) => run.id}
           contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} />}
         />
