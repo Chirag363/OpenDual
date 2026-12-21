@@ -107,6 +107,7 @@ async function start() {
     const before = host.servers.active;
     const result = await change(...args);
     if (host.servers.active === before) return result; // the same host as before: nothing on screen is stale
+    if (host.remote) void phone.stop().catch(() => {}); // local phone access pairs with this computer only
     setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 150);
     return result;
   };

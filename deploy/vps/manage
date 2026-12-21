@@ -211,6 +211,13 @@ case "$operation" in
         [[ $project == /srv/opendual || $project == /srv/opendual/* ]] || fail "Project folder must be under /srv/opendual."
         runuser -u opendual -- test -w "$project" || fail "The opendual user must be able to write the project folder."
         [[ -t 0 ]] || fail "Setup requires a terminal."
+        phone_default=ssh
+        if [[ -n $(ip -o -4 addr show dev tailscale0 scope global 2>/dev/null | awk 'NR==1 {sub(/\/.*/, "", $4); print $4}') ]]; then phone_default=tailscale; fi
+        read -r -p "How will your phone connect (tailscale or ssh) [$phone_default]: " phone_mode
+        phone_mode=${phone_mode:-$phone_default}
+        [[ $phone_mode == tailscale || $phone_mode == ssh ]] || fail "Choose tailscale or ssh for phone access."
+        printf '%s\n' "$phone_mode" > "$config/phone-mode"
+        chmod 0644 "$config/phone-mode"
         if [[ $provider != codex ]]; then
             read -r -s -p 'API key: ' key
             printf '\n'
@@ -229,6 +236,9 @@ case "$operation" in
         exec runuser -u opendual -- env OPENDUAL_DATA_DIR="$data/host" node "$root/current/apps/cli/src/cli.ts" "$@"
         ;;
     pair|devices|revoke)
+        if [[ $operation == pair && -f $config/phone-mode && $(cat "$config/phone-mode") == ssh ]]; then
+            echo "Warning: phone access is in ssh mode, so this pairing code points at 127.0.0.1 on this server, not your phone. Run 'sudo opendual phone-access tailscale', then pair again." >&2
+        fi
         exec 9>&-
         exec runuser -u opendual -- env OPENDUAL_COMPANION_SOCKET=/run/opendual-phone/admin.sock node "$root/current/apps/companion/src/main.ts" "$@"
         ;;

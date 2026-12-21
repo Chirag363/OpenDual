@@ -22,6 +22,15 @@ export function QrCode({ qr }: { qr: PairingView["qr"] }) {
   );
 }
 
+/** Pairing instructions for a remote server: the local toggle and code would pair with this computer, not the server. */
+export function RemotePhone({ remote }: { remote: { name: string; target: string } }) {
+  return <>
+    <p className="key-state">Connected to server {remote.name} ({remote.target}). Phone pairing is done on the server.</p>
+    <p className="settings-note">SSH in to the server, then run <code>sudo opendual phone-access tailscale</code> and <code>sudo opendual pair</code>.
+      Scan the code on your phone with the OpenDual app.</p>
+  </>;
+}
+
 export function PhoneSection({ api }: { api: DesktopApi }) {
   const [state, setState] = useState<PhoneState>();
   const [offer, setOffer] = useState<PairingView>();
@@ -75,6 +84,15 @@ export function PhoneSection({ api }: { api: DesktopApi }) {
 
   const seconds = offer ? Math.max(0, Math.ceil((offer.expiresAt - now) / 1000)) : 0;
   const devices = state?.devices.filter((device) => device.status === "paired") ?? [];
+  if (state?.remote) {
+    return (
+      <fieldset disabled={busy}>
+        <legend>Phone</legend>
+        <RemotePhone remote={state.remote} />
+        {problem && <p className="inline-error" role="alert">{problem}</p>}
+      </fieldset>
+    );
+  }
   return (
     <fieldset disabled={busy}>
       <legend>Phone</legend>

@@ -89,7 +89,8 @@ export function PairScreen({ onPaired }: { onPaired: (session: Session) => Promi
         {problem ? <Text style={[shared.error, styles.problem]}>{problem}</Text> : null}
         <Text style={[shared.muted, styles.note]}>
           Your phone must be on the same network as your computer, or on the same Tailscale tailnet. The code works once and
-          holds the key that encrypts everything between this phone and your computer.
+          holds the key that encrypts everything between this phone and your computer. If a code points at 127.0.0.1, that server
+          is in SSH mode: pair over an SSH tunnel to 127.0.0.1:45433, or switch the server to Tailscale phone access and pair again.
         </Text>
       </ScrollView>
     </View>

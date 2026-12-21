@@ -31,6 +31,8 @@ export interface PhoneState {
   urls: string[];
   devices: PhoneDevice[];
   error: string | null;
+  /** The remote server in use, or null for this computer's own host. Pairing is done on that server. Optional for states built before it existed. */
+  remote?: { name: string; target: string } | null;
 }
 
 /** A pairing code to show. The QR modules carry the device key, so this never leaves the desktop. */
