@@ -50,6 +50,8 @@ sudo opendual revoke DEVICE_ID
 
 Scan the QR in the OpenDual phone app. In SSH mode, the companion binds to loopback. To pair in that mode, establish a local SSH forward on the phone from port 45433 to the VPS's `127.0.0.1:45433`, keep the tunnel active, then pair. Switch back with `sudo opendual phone-access ssh`. The administrative commands use a filesystem-protected Unix socket on the VPS.
 
+You can also turn phone access on or off and pair a phone from the desktop app. Turning it on there always uses the Tailscale address. `sudo opendual phone-access` replaces that choice.
+
 ## Update, back up and restore
 
 Run updates from a checkout containing the verified target commit. Update retains the previous release and takes a pre-update backup. Rollback restores that release and its pre-update state. Back up any newer data you want to retain before rolling back.
