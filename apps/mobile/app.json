@@ -2,6 +2,7 @@
   "expo": {
     "name": "OpenDual",
     "slug": "opendual",
+    "owner": "gatt101-2",
     "scheme": "opendual",
     "version": "0.0.1",
     "orientation": "portrait",
@@ -55,6 +56,11 @@
           }
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "38eb5614-a454-4fb6-91bd-d5939ca18c50"
+      }
+    }
   }
 }
