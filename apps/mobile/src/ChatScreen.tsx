@@ -5,10 +5,10 @@ import {
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Conversation, type Run } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
-import { Check, Copy, History, Send, Square } from "lucide-react-native";
+import { ArrowLeft, Check, Copy, History, Send, Square } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
-  AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "./Avatar";
@@ -180,21 +180,20 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 8, backgroundColor: tokens.bgRail, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={onBack} style={{ minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ color: tokens.accentInk, fontSize: 16, fontFamily: fonts.semiBold }}>‹ Back</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 4, backgroundColor: tokens.bgRail, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={onBack} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+          <ArrowLeft size={22} color={tokens.text} />
         </Pressable>
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, marginHorizontal: 6 }}>
-          <Avatar profile={counterpart} size={32} />
-          <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, minWidth: 0 }}>
+          <Avatar profile={counterpart} size={34} />
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.bold }} numberOfLines={1}>{counterpart.name}</Text>
             <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{conversation.title}</Text>
           </View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Activity" onPress={() => setTimeline(true)} disabled={!latest}
-          style={{ minWidth: 48, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, opacity: latest ? 1 : 0.5 }}>
-          <History size={18} color={tokens.accentInk} />
-          <Text style={{ color: tokens.accentInk, fontSize: 14, fontFamily: fonts.semiBold }}>Activity</Text>
+          style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: latest ? 1 : 0.4 }}>
+          <History size={21} color={tokens.text} />
         </Pressable>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
@@ -216,29 +215,23 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} />}
         />
-        <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, gap: 8, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
-          <TextInput
-            accessibilityLabel={`Message ${counterpart.name}`} style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 10, backgroundColor: tokens.field, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: fonts.sans, color: tokens.text, maxHeight: 140 }}
-            value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
-            placeholderTextColor={tokens.text3} multiline maxLength={16_000} editable={!unpaired}
-          />
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+        <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+            <TextInput
+              accessibilityLabel={`Message ${counterpart.name}`} style={{ flex: 1, borderColor: tokens.line, borderWidth: 1, borderRadius: 24, backgroundColor: tokens.field, paddingHorizontal: 16, paddingVertical: 11, fontSize: 16, fontFamily: fonts.sans, color: tokens.text, maxHeight: 140 }}
+              value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
+              placeholderTextColor={tokens.text3} multiline maxLength={16_000} editable={!unpaired}
+            />
             {active ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Stop run" onPress={() => void stop(active)}
-                style={{ minHeight: 48, minWidth: 96, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderColor: tokens.lineStrong, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14 }}>
+                style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", borderColor: tokens.lineStrong, borderWidth: 1, backgroundColor: tokens.field }}>
                 <Square size={16} color={tokens.text} fill={tokens.text} />
-                <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>Stop</Text>
               </Pressable>
             ) : null}
             <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !draft.trim() || sending || unpaired }}
               disabled={!draft.trim() || sending || unpaired} onPress={() => void send()}
-              style={{ minHeight: 48, minWidth: 96, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 10, paddingHorizontal: 14, backgroundColor: tokens.primary, opacity: !draft.trim() || sending || unpaired ? 0.5 : 1 }}>
-              {sending ? <Text style={{ color: tokens.onPrimary, fontSize: 15, fontFamily: fonts.semiBold }}>Sending…</Text> : (
-                <>
-                  <Send size={16} color={tokens.onPrimary} />
-                  <Text style={{ color: tokens.onPrimary, fontSize: 15, fontFamily: fonts.semiBold }}>Send</Text>
-                </>
-              )}
+              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: tokens.primary, opacity: !draft.trim() || sending || unpaired ? 0.45 : 1 }}>
+              {sending ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <Send size={20} color={tokens.onPrimary} />}
             </Pressable>
           </View>
         </View>

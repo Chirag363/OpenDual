@@ -191,8 +191,8 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair }: {
       {createProblem ? <Banner tone="error" text={createProblem} actionLabel="Retry" onAction={() => { setCreateProblem(""); void create(); }} /> : null}
       {people.counterparts.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup"
-          style={{ flexGrow: 0, borderBottomColor: tokens.line, borderBottomWidth: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 10, gap: 4 }}>
+          style={{ flexGrow: 0, flexShrink: 0, minHeight: 108, borderBottomColor: tokens.line, borderBottomWidth: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 12, gap: 4 }}>
           {people.counterparts.map((item) => {
             const { text, tone } = statusOf(item.id, people.activity);
             return (
@@ -231,11 +231,11 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair }: {
             ? <EmptyState title="No matches" body={`No chats with ${current.name} match “${query.trim()}”.`} actionLabel="Clear search" onAction={() => setQuery("")} />
             : <EmptyState title={`No chats with ${current.name} yet`} body="Tap New chat below to start one, or create a chat on your computer and it will appear here." />}
           renderItem={({ item: row }) => row.kind === "header" ? (
-            <Text style={{ color: tokens.text3, fontSize: 13, fontFamily: fonts.semiBold, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 }}>{row.label}</Text>
+            <Text style={{ color: tokens.text3, fontSize: 13, fontFamily: fonts.semiBold, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 2 }}>{row.label}</Text>
           ) : (
             <Pressable accessibilityRole="button" accessibilityLabel={`${row.item.title}${workingIds.has(row.item.id) ? ". Working" : ""}`}
               onPress={() => onOpen({ conversation: row.item, counterpart: current })}
-              style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, minHeight: 56, paddingVertical: 12, borderBottomColor: tokens.line, borderBottomWidth: 1 }, pressed && { backgroundColor: tokens.railHover }]}>
+              style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, minHeight: 52, paddingVertical: 9, borderBottomColor: tokens.line, borderBottomWidth: 1 }, pressed && { backgroundColor: tokens.railHover }]}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.semiBold }} numberOfLines={1}>{row.item.title}</Text>
                 {workingIds.has(row.item.id) ? <Text style={{ color: tokens.accentInk, fontSize: 13, fontFamily: fonts.sans }}>Working…</Text> : null}

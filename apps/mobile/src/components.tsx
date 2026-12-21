@@ -26,18 +26,18 @@ export function Header({ title, onBack, actions, subtitle }: {
   const { tokens } = useTheme();
   return (
     <View style={[styles.header, { backgroundColor: tokens.bgRail, borderBottomColor: tokens.line }]}>
-      <View style={styles.headerSide}>
-        {onBack ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.iconButton}>
-            <ArrowLeft size={22} color={tokens.text} />
-          </Pressable>
-        ) : <OpenDualMark size={24} />}
-      </View>
+      {onBack ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.iconButton}>
+          <ArrowLeft size={22} color={tokens.text} />
+        </Pressable>
+      ) : (
+        <View style={styles.headerMark}><OpenDualMark size={26} /></View>
+      )}
       <View style={styles.headerCenter}>
         <Text style={[styles.headerTitle, { color: tokens.text }]} numberOfLines={1}>{title}</Text>
         {subtitle ? <Text style={[styles.headerSubtitle, { color: tokens.text2 }]} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
-      <View style={[styles.headerSide, styles.headerActions]}>{actions}</View>
+      {actions ? <View style={styles.headerActions}>{actions}</View> : null}
     </View>
   );
 }
@@ -216,12 +216,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry: () 
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: "row", alignItems: "center", paddingHorizontal: 12, minHeight: 56,
-    borderBottomWidth: 1, gap: 8,
+    flexDirection: "row", alignItems: "center", paddingHorizontal: 8, minHeight: 56,
+    borderBottomWidth: 1, gap: 4,
   },
-  headerSide: { width: 44, alignItems: "flex-start", justifyContent: "center", minHeight: 48 },
-  headerActions: { alignItems: "flex-end", flexDirection: "row", justifyContent: "flex-end", gap: 4 },
-  headerCenter: { flex: 1, alignItems: "center" },
+  headerMark: { width: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  headerActions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, minWidth: 48, minHeight: 48 },
+  headerCenter: { flex: 1, justifyContent: "center", paddingHorizontal: 4 },
   headerTitle: { fontSize: 17, fontFamily: fonts.semiBold },
   headerSubtitle: { fontSize: 12, fontFamily: fonts.sans },
   iconButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
