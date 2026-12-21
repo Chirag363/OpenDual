@@ -49,8 +49,10 @@ export interface StreamHandlers {
 }
 
 const plainMessage = (status: number): string => {
+  if (status === 400) return "OpenDual on the computer did not accept that request. Update or restart OpenDual there, then try again.";
   if (status === 401) return "This phone is no longer paired with OpenDual. Pair it again from the desktop.";
   if (status === 409) return "OpenDual could not confirm that request. Check that this phone's clock is set automatically, then check the conversation before trying again.";
+  if (status === 413) return "This message is too large. Attach smaller files.";
   if (status === 429) return "Too many requests. Wait a moment and try again.";
   return "OpenDual could not complete that request.";
 };

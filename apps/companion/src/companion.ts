@@ -58,8 +58,8 @@ export interface Companion {
 
 const UNAUTHORIZED = { error: "Unauthorized." };
 
-/** The largest request worth reading: a 16,000-character message, sealed, with room to spare. */
-const MAX_REQUEST_BYTES = 160 * 1024;
+/** The largest request worth reading: a 16,000-character message plus phone attachments, sealed, with room to spare. */
+const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
 
 /**
@@ -211,7 +211,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     const requestId = parsed.success ? parsed.data.id : undefined;
     if (!requestId) {
       // It decrypted, so it came from the device, but it names no operation the companion allows.
-      audit({ device: device.id, op: "rejected", reason: "unsupported" });
+      const paths = parsed.success ? [] : parsed.error.issues.slice(0, 4).map((issue) => issue.path.join(".").slice(0, 64)).filter(Boolean);
+      audit({ device: device.id, op: "rejected", reason: "unsupported", ...(paths.length && { paths }) });
       return plain(400, { error: "Unsupported request." });
     }
     // From here every answer is sealed for this device and names the request it answers.

@@ -228,7 +228,7 @@ describe("allowlist and replay", () => {
   it("refuses request bodies larger than any valid request", async () => {
     const app = await setup();
     const big = await fetch(`${app.base}/v1/call`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ c: "x".repeat(200 * 1024) }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ c: "x".repeat(300 * 1024) }),
     });
     expect(big.status).toBe(413);
   });
