@@ -152,6 +152,13 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           : false
     ),
   );
+  /** The name of the server being shown. None for this computer. */
+  const [server, setServer] = useState<string>();
+  useEffect(() => {
+    let current = true;
+    void api.remote().then(({ active, servers }) => { if (current) setServer(servers.find(({ id }) => id === active)?.name); }, () => {});
+    return () => { current = false; };
+  }, [api]);
   const [evals, setEvals] = useState(false);
   const found = matching(query, evals);
 
@@ -353,7 +360,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
         {found.map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.label}>
-          <h3>{group.label}</h3>
+          <h3>{server && group.label === "This computer" ? server : group.label}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
             <Icon aria-hidden="true" />{label}
           </button>)}
