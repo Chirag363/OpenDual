@@ -138,6 +138,7 @@ codex_signin() {
         install -d -m 0755 "$root/codex"
         npm install --prefix "$root/codex" --no-audit --no-fund --ignore-scripts --no-save "@openai/codex@$codex_version" ||
             fail "Could not install Codex."
+        chmod -R a+rX "$root/codex" # this script's umask is 077; the opendual user must be able to run it
         [[ -x $codex_bin ]] || fail "Codex did not install."
     fi
     install -d -m 0700 -o opendual -g opendual "$data/host/codex"

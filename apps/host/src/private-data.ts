@@ -11,6 +11,9 @@ const runtimeFiles = new Set([
   "host-lock.sqlite", "host-lock.sqlite-wal", "host-lock.sqlite-shm", "host-lock.sqlite-journal",
 ]);
 
+/** Folders the host keeps in its data directory (Codex's own sign-in), made before the host first starts on a server. */
+const runtimeFolders = new Set(["codex"]);
+
 /** Files an operating system drops into folders on its own; they never make a folder someone else's. */
 const systemFiles = new Set(["desktop.ini", "thumbs.db", ".ds_store"]);
 
@@ -26,7 +29,7 @@ export function prepareDataDirectory(path: string): void {
   // file) are left alone instead of blocking startup.
   let entries = readdirSync(directory);
   if (!entries.includes(MARKER)) {
-    if (entries.some((name) => !runtimeFiles.has(name) && !systemFiles.has(name.toLowerCase()))) {
+    if (entries.some((name) => !runtimeFiles.has(name) && !runtimeFolders.has(name) && !systemFiles.has(name.toLowerCase()))) {
       throw new Error("Choose a dedicated OpenDual data directory before changing its access permissions.");
     }
     try {
