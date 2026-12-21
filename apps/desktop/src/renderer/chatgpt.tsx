@@ -67,6 +67,7 @@ export function ChatGptConnection({ api, chatGpt }: { api: DesktopApi; chatGpt: 
         <button type="button" className="quiet-button" onClick={recheck}>Check again</button>
       </> : status.signingIn ? <>
         <p>Finish in your browser: choose your ChatGPT account and allow access. This updates by itself.</p>
+        {status.code && <p>When the page asks for a code, enter <strong className="mono-meta">{status.code}</strong>. Never share it.</p>}
         <button type="button" className="button button-line" disabled={busy} onClick={connect}>Open the page again</button>
         <button type="button" className="quiet-button" disabled={busy} onClick={cancel}>Cancel</button>
       </> : status.signedIn ? <>
