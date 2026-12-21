@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,6 +76,49 @@ it("offers a server's apps without a key, and asks for one to connect", async ()
   const { ask } = await server();
   expect((await ask("apps")).value).toEqual({ key: { source: "missing", available: true }, connections: [] });
   await expect(ask("connectApp", "gmail")).rejects.toThrow("Add your Composio key first.");
+});
+
+it("adds MCP servers to a server by web address only, and loads them with their token after a restart", async () => {
+  const app = await server();
+  const seen: (string | null)[] = [];
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (!String(url).startsWith("https://tools.example/")) return real(url, init);
+    seen.push(new Headers(init.headers).get("authorization"));
+    const message = init.body ? JSON.parse(String(init.body)) as { id?: number; method: string } : undefined;
+    if (message?.id === undefined) return new Response(null, { status: 204 });
+    const result = message.method === "initialize" ? { protocolVersion: "2025-11-25" }
+      : { tools: [{ name: "echo", inputSchema: { type: "object", properties: {} } }] };
+    return Response.json({ jsonrpc: "2.0", id: message.id, result }, { headers: { "Mcp-Session-Id": "fake" } });
+  });
+  await expect(app.ask("addMcpServer", { name: "local", command: "node server.js" })).rejects.toThrow("by web address");
+  expect((await app.ask("addMcpServer", { name: "mail", url: "https://tools.example/mcp", token: "mcp-secret" })).value)
+    .toEqual({ tools: 1, servers: [{ name: "mail", target: "https://tools.example/mcp", kind: "url", signedIn: true }] });
+
+  // A command written into the file by hand is still never run on a server.
+  const file = join(app.dataDir, "tools.json");
+  const config = JSON.parse(readFileSync(file, "utf8")) as { servers: object };
+  const ran = join(app.base, "ran");
+  writeFileSync(file, JSON.stringify({ ...config, servers: { ...config.servers, shell: { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(ran)}, "")`] } } }));
+  await app.host.close();
+  seen.length = 0;
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  await app.start();
+  expect(seen).toContain("Bearer mcp-secret");
+  expect(existsSync(ran)).toBe(false);
+});
+
+it("keeps a server's project folder inside its own project root", async () => {
+  const { base, root, dataDir, ask } = await server();
+  expect((await ask("folders")).value).toEqual([root, join(root, "site")]);
+  for (const bad of ["..", "../state", join(base, "state"), tmpdir()]) await expect(ask("setFolder", bad)).rejects.toThrow("Choose a folder in");
+  // A link inside the root is no way out of it, and nothing is made on the other side.
+  symlinkSync(join(base, "state"), join(root, "link"), "junction");
+  for (const bad of ["link", "link/made"]) await expect(ask("setFolder", bad)).rejects.toThrow(/Choose a folder in|own data/);
+  expect(existsSync(join(base, "state", "made"))).toBe(false);
+  await ask("setFolder", "new-project");
+  expect(existsSync(join(root, "new-project"))).toBe(true);
+  expect(JSON.parse(readFileSync(join(dataDir, "tools.json"), "utf8"))).toMatchObject({ workspace: join(root, "new-project") });
 });
 
 it("has no controls on a host that was not given any", async () => {
