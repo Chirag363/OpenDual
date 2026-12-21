@@ -2,15 +2,19 @@ import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/
 import {
   approvalInput, approvalPreview, approvalTitle, automatedRequest, describeEvent, emptyThread, mergeThread, receiveEvent, recordApproval, recordRun, words, type Thread,
 } from "@opendual/conversation";
-import type { Approval, ApprovalDecision, Conversation, Run } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Conversation, type Run } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
+import * as Clipboard from "expo-clipboard";
+import { Check, Copy, History, Send, Square } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
-  AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  AppState, BackHandler, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "./Avatar";
-import { colors, shared } from "./theme";
+import { Badge, Banner, Button, EmptyState } from "./components";
+import { Markdown } from "./markdown";
+import { fonts, useTheme } from "./theme";
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -27,12 +31,14 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
   onBack: () => void;
   onUnpaired: () => Promise<void>;
 }) {
+  const { tokens } = useTheme();
   const id = conversation.id;
   const insets = useSafeAreaInsets();
   const [thread, setThread] = useState<Thread>(() => emptyThread(id));
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [live, setLive] = useState(false);
+  const [everLive, setEverLive] = useState(false);
   const [problem, setProblem] = useState("");
   const [unpaired, setUnpaired] = useState(false);
   const [timeline, setTimeline] = useState(false);
@@ -67,6 +73,7 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
         onOpen: () => {
           delay = 2000;
           setLive(true);
+          setEverLive(true);
         },
         onEvent: (event) => {
           cursor.current = Math.max(cursor.current, event.seq);
@@ -168,49 +175,70 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
   const pick = (lane: Run["lane"], status: Run["status"]) => thread.runs.find((run) => run.lane === lane && run.status === status);
   const active = pick("normal", "running") ?? pick("normal", "queued") ?? pick("realtime", "running") ?? pick("realtime", "queued");
   const latest = runs.at(-1);
+  const unreachable = problem.includes("Cannot reach OpenDual");
+  const statusText = unpaired ? "Not paired" : live ? "Live" : unreachable ? "Couldn’t reach OpenDual" : everLive ? "Reconnecting…" : "Connecting…";
 
   return (
-    <View style={shared.screen}>
-      <View style={shared.header}>
-        <Pressable accessibilityRole="button" onPress={onBack}><Text style={shared.headerAction}>‹ Back</Text></Pressable>
-        <View style={styles.who}>
-          <Avatar profile={counterpart} size={30} />
-          <View style={styles.whoText}>
-            <Text style={styles.whoName} numberOfLines={1}>{counterpart.name}</Text>
-            <Text style={styles.whoChat} numberOfLines={1}>{conversation.title}</Text>
+    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 56, paddingHorizontal: 8, backgroundColor: tokens.bgRail, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={onBack} style={{ minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ color: tokens.accentInk, fontSize: 16, fontFamily: fonts.semiBold }}>‹ Back</Text>
+        </Pressable>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, marginHorizontal: 6 }}>
+          <Avatar profile={counterpart} size={32} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.bold }} numberOfLines={1}>{counterpart.name}</Text>
+            <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }} numberOfLines={1}>{conversation.title}</Text>
           </View>
         </View>
-        <Pressable accessibilityRole="button" onPress={() => setTimeline(true)} disabled={!latest}><Text style={[shared.headerAction, !latest && styles.disabled]}>Activity</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Activity" onPress={() => setTimeline(true)} disabled={!latest}
+          style={{ minWidth: 48, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, opacity: latest ? 1 : 0.5 }}>
+          <History size={18} color={tokens.accentInk} />
+          <Text style={{ color: tokens.accentInk, fontSize: 14, fontFamily: fonts.semiBold }}>Activity</Text>
+        </Pressable>
       </View>
-      <View style={styles.status}>
-        <View style={[styles.dot, live && styles.dotLive]} />
-        <Text style={shared.muted}>{live ? "Live" : "Connecting…"}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
+        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
       </View>
       {problem ? (
-        <View style={styles.banner}>
-          <Text style={shared.error}>{problem}</Text>
-          {unpaired && <Pressable onPress={() => void onUnpaired()}><Text style={styles.bannerAction}>Pair again</Text></Pressable>}
-        </View>
+        <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
+          actionLabel={unpaired ? "Pair again" : undefined} onAction={unpaired ? () => void onUnpaired() : undefined} />
       ) : null}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={0}>
         <FlatList
           ref={list}
           data={runs}
           keyExtractor={(run) => run.id}
-          contentContainerStyle={styles.turns}
+          contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
+          keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
-          ListEmptyComponent={<Text style={[shared.muted, styles.empty]}>Ask {counterpart.name} anything. What needs your approval shows up here.</Text>}
+          ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} />}
         />
-        <View style={[styles.composer, { paddingBottom: 10 + insets.bottom }]}>
+        <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, gap: 8, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
           <TextInput
-            style={[shared.input, styles.input]} value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
-            placeholderTextColor={colors.muted} multiline maxLength={16_000} editable={!unpaired}
+            accessibilityLabel={`Message ${counterpart.name}`} style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 10, backgroundColor: tokens.field, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: fonts.sans, color: tokens.text, maxHeight: 140 }}
+            value={draft} onChangeText={setDraft} placeholder={`Message ${counterpart.name}…`}
+            placeholderTextColor={tokens.text3} multiline maxLength={16_000} editable={!unpaired}
           />
-          <View style={styles.actions}>
-            {active && <Pressable style={shared.buttonLine} onPress={() => void stop(active)}><Text style={shared.buttonLineText}>Stop</Text></Pressable>}
-            <Pressable style={[shared.button, (!draft.trim() || sending || unpaired) && styles.disabled]} disabled={!draft.trim() || sending || unpaired} onPress={() => void send()}>
-              <Text style={shared.buttonText}>{sending ? "Sending…" : "Send"}</Text>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+            {active ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Stop run" onPress={() => void stop(active)}
+                style={{ minHeight: 48, minWidth: 96, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderColor: tokens.lineStrong, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14 }}>
+                <Square size={16} color={tokens.text} fill={tokens.text} />
+                <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>Stop</Text>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{ disabled: !draft.trim() || sending || unpaired }}
+              disabled={!draft.trim() || sending || unpaired} onPress={() => void send()}
+              style={{ minHeight: 48, minWidth: 96, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 10, paddingHorizontal: 14, backgroundColor: tokens.primary, opacity: !draft.trim() || sending || unpaired ? 0.5 : 1 }}>
+              {sending ? <Text style={{ color: tokens.onPrimary, fontSize: 15, fontFamily: fonts.semiBold }}>Sending…</Text> : (
+                <>
+                  <Send size={16} color={tokens.onPrimary} />
+                  <Text style={{ color: tokens.onPrimary, fontSize: 15, fontFamily: fonts.semiBold }}>Send</Text>
+                </>
+              )}
             </Pressable>
           </View>
         </View>
@@ -222,8 +250,27 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
   );
 }
 
+function CopyButton({ text }: { text: string }) {
+  const { tokens } = useTheme();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={copied ? "Copied" : "Copy message"}
+      onPress={() => { void Clipboard.setStringAsync(text).then(() => setCopied(true)).catch(() => undefined); }}
+      style={{ minHeight: 40, minWidth: 40, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, alignSelf: "flex-start" }}>
+      {copied ? <Check size={15} color={tokens.success} /> : <Copy size={15} color={tokens.text3} />}
+      <Text style={{ color: copied ? tokens.success : tokens.text3, fontSize: 13, fontFamily: fonts.sans }}>{copied ? "Copied" : "Copy"}</Text>
+    </Pressable>
+  );
+}
+
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
 function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void> }) {
+  const { tokens } = useTheme();
   const messages = thread.messages.filter((message) => message.runId === run.id);
   const saved = messages.filter(({ role }) => role === "assistant");
   const live = run.status !== "finished" ? thread.drafts[run.id] : undefined;
@@ -232,27 +279,45 @@ function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: s
   const approvals = thread.approvals.filter((approval) => approval.runId === run.id);
   const waiting = approvals.some((approval) => approval.status === "pending");
   return (
-    <View style={styles.turn}>
+    <View style={{ gap: 8 }}>
       {messages.filter(({ role }) => role === "user").map((message) => {
         const automated = automatedRequest(run.origin, message.text);
         return automated
-          ? <Text key={message.id} style={styles.turnStatus}>{automated}</Text>
-          : <View key={message.id} style={[styles.bubble, styles.user]}><Text style={styles.userText}>{message.text}</Text></View>;
+          ? <Text key={message.id} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{automated}</Text>
+          : (
+            <View key={message.id} style={{ alignSelf: "flex-end", backgroundColor: tokens.userBubble, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, maxWidth: "88%" }}>
+              <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.sans, lineHeight: 22 }}>{message.text}</Text>
+            </View>
+          );
       })}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {[...answers, ...(partial ? [partial] : [])].map((text, index) => (
-        <View key={index} style={[styles.bubble, styles.agent]}><Text style={styles.agentText}>{text}</Text></View>
+        <View key={index} style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>
+          <View style={{ backgroundColor: tokens.surface, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10 }}>
+            <Markdown text={text} />
+          </View>
+          <CopyButton text={text} />
+        </View>
       ))}
-      {run.status === "queued" && <Text style={styles.turnStatus}>Queued</Text>}
-      {run.status === "running" && !partial && !waiting && <Text style={styles.turnStatus}>{name} is working…</Text>}
+      {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
+      {run.status === "running" && !partial && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
-        <Text style={styles.turnStatus}>{words(run.outcome ?? "Finished")}{run.error ? ` · ${run.error}` : ""}</Text>
+        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{words(run.outcome ?? "Finished")}{run.error ? ` · ${run.error}` : ""}</Text>
       )}
     </View>
   );
 }
 
+function proposedAccess(proposal: { files: string; web: boolean; apps: string[] }): string {
+  return [
+    ...proposal.apps,
+    ...(proposal.files === "none" ? [] : [proposal.files === "write" ? "read and write project files" : "read project files"]),
+    ...(proposal.web ? ["web pages"] : []),
+  ].join(", ");
+}
+
 function ApprovalCard({ approval, name, decide }: { approval: Approval; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void> }) {
+  const { tokens } = useTheme();
   const pending = approval.status === "pending";
   const [now, setNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
@@ -260,6 +325,8 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
   const [problem, setProblem] = useState("");
   const preview = approvalPreview(approval);
   const title = approvalTitle(approval, name);
+  const proposal = approval.tool === PROPOSE_COUNTERPART ? counterpartProposalSchema.safeParse(approval.input).data : undefined;
+  const suggested = proposal ? proposedAccess(proposal.access) : "";
   useEffect(() => {
     if (!pending) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -278,99 +345,81 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
     }
   }
   return (
-    <View style={[styles.approval, pending && styles.approvalPending]}>
-      <View style={styles.approvalHead}>
-        <Text style={styles.approvalKind}>{pending ? "Approval requested" : words(approval.status)}</Text>
-        <Text style={styles.tag}>{words(approval.actionClass)}</Text>
+    <View style={{ borderColor: pending ? tokens.accent : tokens.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: pending ? tokens.accentSurface : tokens.surface }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.bold, textTransform: "uppercase" }}>{pending ? "Approval requested" : words(approval.status)}</Text>
+        <Badge label={words(approval.actionClass)} tone="accent" />
       </View>
-      <Text style={styles.approvalTool}>{pending ? title : title.replace(" wants to ", " asked to ")}</Text>
-      {approval.tool === "write_file" && approval.counterpart?.workspace && <Text style={shared.muted}>In {approval.counterpart.workspace}</Text>}
-      {approval.actionClass === "commitment" && <Text style={shared.muted}>The commitment details are written by the assistant. Check that they match what it will do.</Text>}
-      <Text style={styles.code}>{full ? approvalInput(approval.input) : preview.lines.join("\n")}</Text>
-      {preview.more > 0 && <Pressable accessibilityRole="button" onPress={() => setFull(!full)}>
-        <Text style={styles.bannerAction}>{full ? "Show less" : `Show ${preview.more} more lines`}</Text>
-      </Pressable>}
+      <Text style={{ color: tokens.text, fontSize: 17, fontFamily: fonts.bold }}>{pending ? title : title.replace(" wants to ", " asked to ")}</Text>
+      {approval.tool === "write_file" && approval.counterpart?.workspace && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>In {approval.counterpart.workspace}</Text>}
+      {approval.actionClass === "commitment" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>The commitment details are written by the assistant. Check that they match what it will do.</Text>}
+      {proposal ? (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{approval.choice?.name ?? proposal.name} · {approval.choice?.role ?? proposal.role}</Text>
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>Handles: {proposal.responsibilities.join("; ")}</Text>
+          {suggested ? <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>Suggested access: {suggested}.</Text> : null}
+          {pending ? (
+            <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>
+              Access is granted on the computer. Approving from your phone creates it with no access.
+            </Text>
+          ) : approval.choice ? (
+            <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>
+              Created with the access chosen on the computer. Change it in OpenDual there.
+            </Text>
+          ) : (
+            <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>
+              Created with no access. Grant access on the computer in OpenDual.
+            </Text>
+          )}
+        </View>
+      ) : (
+        <>
+          <Text style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: tokens.text, backgroundColor: tokens.code, borderRadius: 6, padding: 8 }}>{full ? approvalInput(approval.input) : preview.lines.join("\n")}</Text>
+          {preview.more > 0 && <Pressable accessibilityRole="button" accessibilityLabel={full ? "Show less" : `Show ${preview.more} more lines`} onPress={() => setFull(!full)} style={{ minHeight: 48, justifyContent: "center" }}>
+            <Text style={{ color: tokens.accentInk, fontFamily: fonts.bold, textDecorationLine: "underline" }}>{full ? "Show less" : `Show ${preview.more} more lines`}</Text>
+          </Pressable>}
+        </>
+      )}
       {pending && (
-        <View style={styles.approvalActions}>
-          <Text style={shared.muted}>{seconds ? `Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Expiring"}</Text>
-          <Pressable style={shared.buttonLine} disabled={saving || !seconds} onPress={() => void answer("reject")}>
-            <Text style={shared.buttonLineText}>Decline</Text>
-          </Pressable>
-          <Pressable style={[shared.button, styles.approve]} disabled={saving || !seconds} onPress={() => void answer("approve")}>
-            <Text style={[shared.buttonText, styles.approveText]}>Approve</Text>
-          </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? `Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Expiring"}</Text>
+          <Button label="Decline" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
+          <Button label="Approve" disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
         </View>
       )}
-      {problem ? <Text style={shared.error}>{problem}</Text> : null}
+      {problem ? <Text style={{ color: tokens.warn, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20 }}>{problem}</Text> : null}
     </View>
   );
 }
 
 function Timeline({ run, thread, close }: { run: Run; thread: Thread; close: () => void }) {
+  const { tokens } = useTheme();
   const rows = thread.events.flatMap((event) => {
     if (event.runId !== run.id) return [];
     const line = describeEvent(event);
     return line ? [{ ...line, seq: event.seq, at: event.at }] : [];
   });
   return (
-    <View style={shared.screen}>
-      <View style={shared.header}>
-        <Text style={shared.headerTitle}>Activity</Text>
-        <Pressable onPress={close}><Text style={shared.headerAction}>Done</Text></Pressable>
+    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 56, paddingHorizontal: 16, backgroundColor: tokens.bgRail, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
+        <Text style={{ color: tokens.text, fontSize: 18, fontFamily: fonts.bold }}>Activity</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Done" onPress={close} style={{ minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ color: tokens.accentInk, fontSize: 15, fontFamily: fonts.semiBold }}>Done</Text>
+        </Pressable>
       </View>
-      <ScrollView contentContainerStyle={styles.timeline}>
-        <Text style={styles.timelineSummary}>Latest request · {words(run.outcome ?? run.status)}</Text>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
+        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.bold }}>Latest request · {words(run.outcome ?? run.status)}</Text>
         {rows.length ? rows.map((row) => (
-          <View key={row.seq} style={styles.timelineRow}>
-            <View style={[styles.dot, row.tone === "good" && styles.dotLive, row.tone === "warn" && styles.dotWarn]} />
+          <View key={row.seq} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: row.tone === "good" ? tokens.live : row.tone === "warn" ? tokens.warn : tokens.lineStrong }} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.timelineTitle}>{row.title}</Text>
-              {row.detail ? <Text style={shared.muted}>{row.detail}</Text> : null}
-              <Text style={shared.muted}>{timeFormat.format(row.at)}</Text>
+              <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{row.title}</Text>
+              {row.detail ? <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{row.detail}</Text> : null}
+              <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{timeFormat.format(row.at)}</Text>
             </View>
           </View>
-        )) : <Text style={shared.muted}>Each step and decision shows here as it happens.</Text>}
+        )) : <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>Each step and decision shows here as it happens.</Text>}
       </ScrollView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  who: { flex: 1, flexDirection: "row", alignItems: "center", gap: 9, marginHorizontal: 10 },
-  whoText: { flex: 1 },
-  whoName: { color: colors.railInk, fontSize: 16, fontWeight: "700" },
-  whoChat: { color: colors.railInk, opacity: 0.75, fontSize: 12 },
-  status: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: colors.surface },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.line },
-  dotLive: { backgroundColor: colors.live },
-  dotWarn: { backgroundColor: colors.warn },
-  banner: { padding: 14, gap: 6, backgroundColor: colors.surface, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  bannerAction: { color: colors.ink, fontWeight: "700", textDecorationLine: "underline" },
-  turns: { padding: 14, gap: 14 },
-  empty: { padding: 10 },
-  turn: { gap: 8 },
-  bubble: { borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, maxWidth: "88%" },
-  user: { alignSelf: "flex-end", backgroundColor: colors.rail },
-  userText: { color: colors.railInk, fontSize: 16, lineHeight: 22 },
-  agent: { alignSelf: "flex-start", backgroundColor: "#fff", borderColor: colors.line, borderWidth: 1 },
-  agentText: { color: colors.ink, fontSize: 16, lineHeight: 22 },
-  turnStatus: { color: colors.muted, fontSize: 13, fontStyle: "italic" },
-  approval: { borderColor: colors.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: colors.surface },
-  approvalPending: { borderColor: colors.accent, backgroundColor: colors.accentSurface },
-  approvalHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  approvalKind: { color: colors.muted, fontSize: 12, fontWeight: "700", textTransform: "uppercase" },
-  tag: { color: colors.onAccent, backgroundColor: colors.accent, fontSize: 12, fontWeight: "700", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: "hidden" },
-  approvalTool: { color: colors.ink, fontSize: 17, fontWeight: "700" },
-  code: { fontFamily: "monospace", fontSize: 13, color: colors.ink, backgroundColor: "#fff", borderRadius: 6, padding: 8 },
-  approvalActions: { flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" },
-  approve: { backgroundColor: colors.accent },
-  approveText: { color: colors.onAccent },
-  composer: { borderTopColor: colors.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, gap: 8, backgroundColor: colors.paper },
-  input: { maxHeight: 140 },
-  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  disabled: { opacity: 0.5 },
-  timeline: { padding: 16, gap: 14 },
-  timelineSummary: { color: colors.ink, fontSize: 15, fontWeight: "700" },
-  timelineRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
-  timelineTitle: { color: colors.ink, fontSize: 15, fontWeight: "600" },
-});

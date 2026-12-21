@@ -3,13 +3,14 @@ import { CompanionError } from "@opendual/companion-client";
 import { mergeConversations, statusOf } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type Conversation } from "@opendual/protocol";
 import type { CompanionCounterparts, PhoneCounterpart } from "@opendual/protocol/companion";
+import { Search } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, FlatList, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "./Avatar";
-import { colors, shared } from "./theme";
+import { Banner, Button, EmptyState, ErrorState, Header, SkeletonRows } from "./components";
+import { fonts, useTheme } from "./theme";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const REFRESH_MS = 5000;
 
 /** Who a desktop from before counterparts has: the default Dual alone. */
@@ -23,21 +24,29 @@ export interface OpenChat {
   counterpart: PhoneCounterpart;
 }
 
-export function ConversationsScreen({ client, name, people, setPeople, who, setWho, onOpen, onUnpair }: {
-  client: CompanionClient;
-  name: string;
-  /** Everyone and whose chats are listed. Kept by the app, so coming back from a chat returns to the same counterpart. */
+export function profileOf(people: CompanionCounterparts, id: string): PhoneCounterpart | undefined {
+  return people.counterparts.find((item) => item.id === id);
+}
+
+export interface ConversationsData {
   people: CompanionCounterparts;
-  setPeople: (people: CompanionCounterparts) => void;
   who: string;
   setWho: (id: string) => void;
-  onOpen: (chat: OpenChat) => void;
-  onUnpair: () => Promise<void>;
-}) {
-  const insets = useSafeAreaInsets();
+  items: Conversation[];
+  loading: boolean;
+  problem: { text: string; unpaired: boolean } | undefined;
+  offline: string;
+  waiting: CompanionCounterparts["activity"];
+  workingIds: Set<string>;
+  load: () => Promise<void>;
+}
+
+/** Counterparts, their activity and the selected Dual's chats. Kept by the app so Chats and Inbox share one fetch. */
+export function useConversationsData(client: CompanionClient): ConversationsData {
+  const [people, setPeople] = useState(solo);
+  const [who, setWho] = useState<string>(DEFAULT_COUNTERPART_ID);
   const [chats, setChats] = useState<{ who: string; items: Conversation[] }>();
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<{ text: string; unpaired: boolean }>();
   const [offline, setOffline] = useState("");
   const asked = useRef(0);
@@ -67,10 +76,10 @@ export function ConversationsScreen({ client, name, people, setPeople, who, setW
     } finally {
       if (mine === asked.current) setLoading(false);
     }
-  }, [client, who, setWho, setPeople, fail]);
+  }, [client, who, fail]);
   useEffect(() => { void load(); }, [load]);
 
-  // What needs the owner can come up while this screen is open. One request at a time, and only while the app is in front.
+  // What needs the owner can come up while the app is open. One request at a time, and only while the app is in front.
   const unpaired = problem?.unpaired ?? false;
   useEffect(() => {
     if (unpaired) return;
@@ -100,13 +109,51 @@ export function ConversationsScreen({ client, name, people, setPeople, who, setW
       clearTimeout(timer);
       state.remove();
     };
-  }, [client, load, setPeople, fail, unpaired]);
+  }, [client, load, fail, unpaired]);
 
-  const profileOf = (id: string) => people.counterparts.find((item) => item.id === id);
-  const current = profileOf(who) ?? people.counterparts[0] ?? solo.counterparts[0]!;
+  return {
+    people, who, setWho,
+    items: chats?.who === who ? chats.items : [],
+    loading, problem, offline,
+    waiting: people.activity.filter((item) => item.state === "waiting"),
+    workingIds: new Set(people.activity.filter((item) => item.state === "working").map((item) => item.conversationId)),
+    load,
+  };
+}
+
+type Row =
+  | { kind: "header"; id: string; label: string }
+  | { kind: "chat"; id: string; item: Conversation };
+
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+function groupLabel(at: number): string {
+  const day = new Date(at);
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (start === todayStart) return "Today";
+  if (start === todayStart - 86_400_000) return "Yesterday";
+  return dayFormat.format(at);
+}
+
+export function ConversationsScreen({ client, data, onOpen, onUnpair }: {
+  client: CompanionClient;
+  data: ConversationsData;
+  onOpen: (chat: OpenChat) => void;
+  onUnpair: () => Promise<void>;
+}) {
+  const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [creating, setCreating] = useState(false);
+  const [createProblem, setCreateProblem] = useState("");
+  const [query, setQuery] = useState("");
+  const { people, who, setWho, items, loading, problem, offline, workingIds, load } = data;
+  const unpaired = problem?.unpaired ?? false;
+
+  const current = profileOf(people, who) ?? people.counterparts[0] ?? solo.counterparts[0]!;
   const status = statusOf(current.id, people.activity);
-  const waiting = people.activity.filter((item) => item.state === "waiting");
-  const items = chats?.who === who ? chats.items : [];
 
   async function create() {
     setCreating(true);
@@ -118,108 +165,89 @@ export function ConversationsScreen({ client, name, people, setPeople, who, setW
     } catch (error) {
       // It may have been created anyway, so show the list again before another try.
       if (error instanceof CompanionError && error.outcomeUnknown) await load();
-      fail(error, "Could not start a chat.");
+      setCreateProblem(error instanceof Error ? error.message : "Could not start a chat.");
       setCreating(false);
     }
   }
 
+  const filtered = query.trim()
+    ? items.filter((item) => item.title.toLowerCase().includes(query.trim().toLowerCase()))
+    : items;
+  const rows: Row[] = [];
+  let lastGroup = "";
+  for (const item of filtered) {
+    const label = groupLabel(item.createdAt);
+    if (label !== lastGroup) { rows.push({ kind: "header", id: `h-${label}`, label }); lastGroup = label; }
+    rows.push({ kind: "chat", id: item.id, item });
+  }
+
   return (
-    <View style={shared.screen}>
-      <View style={shared.header}>
-        <Text style={shared.headerTitle}>OpenDual</Text>
-        <Pressable accessibilityRole="button" onPress={() => Alert.alert("Unpair this phone?", `“${name}” will need a new pairing code to connect again.`, [
-          { text: "Cancel", style: "cancel" },
-          { text: "Unpair", style: "destructive", onPress: () => void onUnpair() },
-        ])}><Text style={shared.headerAction}>Unpair</Text></Pressable>
-      </View>
-      {(problem || offline !== "") && (
-        <View style={styles.banner} accessibilityLiveRegion="polite">
-          <Text style={shared.error}>{problem?.text ?? offline}</Text>
-          {unpaired && <Pressable accessibilityRole="button" onPress={() => void onUnpair()}><Text style={styles.bannerAction}>Pair again</Text></Pressable>}
-        </View>
-      )}
-      {waiting.length > 0 && (
-        <View style={styles.waiting}>
-          <Text style={styles.label}>Waiting for you</Text>
-          {waiting.map((item) => {
-            const counterpart = profileOf(item.counterpartId);
-            return counterpart && (
-              <Pressable key={item.conversationId} accessibilityRole="button" style={styles.waitingRow}
-                onPress={() => onOpen({ conversation: { id: item.conversationId, title: item.title }, counterpart })}>
-                <Avatar profile={counterpart} size={30} />
-                <View style={styles.grow}>
-                  <Text style={styles.title} numberOfLines={1}>{counterpart.name}</Text>
-                  <Text style={shared.muted} numberOfLines={1}>{item.title}</Text>
-                </View>
-                <Text style={styles.warn}>Needs your approval</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <Header title="OpenDual" />
+      {problem || offline !== "" ? (
+        <Banner tone="warn" text={problem?.text ?? `Couldn’t refresh. ${offline}`}
+          actionLabel={unpaired ? "Pair again" : undefined} onAction={unpaired ? () => void onUnpair() : undefined} />
+      ) : null}
+      {createProblem ? <Banner tone="error" text={createProblem} actionLabel="Retry" onAction={() => { setCreateProblem(""); void create(); }} /> : null}
       {people.counterparts.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.picker} contentContainerStyle={styles.pickerRow} accessibilityRole="radiogroup">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup"
+          style={{ flexGrow: 0, borderBottomColor: tokens.line, borderBottomWidth: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 10, gap: 4 }}>
           {people.counterparts.map((item) => {
             const { text, tone } = statusOf(item.id, people.activity);
             return (
-              <Pressable key={item.id} style={[styles.person, item.id === current.id && styles.personOn]} onPress={() => setWho(item.id)}
-                accessibilityRole="radio" accessibilityState={{ checked: item.id === current.id }} accessibilityLabel={`${item.name}, ${item.role}. ${text}`}>
+              <Pressable key={item.id} onPress={() => setWho(item.id)} accessibilityRole="radio" accessibilityState={{ checked: item.id === current.id }}
+                accessibilityLabel={`${item.name}, ${item.role}. ${text}`}
+                style={{ width: 78, minHeight: 48, alignItems: "center", gap: 5, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 12, backgroundColor: item.id === current.id ? tokens.surface : "transparent" }}>
                 <View>
                   <Avatar profile={item} size={44} />
-                  {tone !== "idle" && <View style={[styles.badge, tone === "waiting" && styles.badgeWaiting]} />}
+                  {tone !== "idle" && <View style={{ position: "absolute", right: -1, bottom: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: tokens.bg, backgroundColor: tone === "waiting" ? tokens.warn : tokens.live }} />}
                 </View>
-                <Text style={styles.personName} numberOfLines={1}>{item.name}</Text>
+                <Text style={{ color: tokens.text, fontSize: 13, fontFamily: fonts.semiBold }} numberOfLines={1}>{item.name}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
       )}
-      <View style={styles.about}>
-        <Text style={styles.aboutName}>{current.name}</Text>
-        <Text style={[shared.muted, status.tone === "waiting" && styles.warn]} numberOfLines={1}>{current.role} · {status.text}</Text>
+      <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, gap: 1 }}>
+        <Text style={{ color: tokens.text, fontSize: 19, fontFamily: fonts.bold }} numberOfLines={1}>{current.name}</Text>
+        <Text style={{ color: status.tone === "waiting" ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.sans }} numberOfLines={1}>{current.role} · {status.text}</Text>
       </View>
-      <FlatList
-        data={items}
-        keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}
-        contentContainerStyle={items.length ? undefined : styles.empty}
-        ListEmptyComponent={loading || problem ? undefined : <Text style={shared.muted}>No chats with {current.name} yet. Start one below.</Text>}
-        renderItem={({ item }) => (
-          <Pressable style={styles.row} accessibilityRole="button" onPress={() => onOpen({ conversation: item, counterpart: current })}>
-            <Text style={[styles.title, styles.grow]} numberOfLines={1}>{item.title}</Text>
-            <Text style={shared.muted}>{dateFormat.format(item.createdAt)}</Text>
-          </Pressable>
-        )}
-      />
-      <View style={[styles.footer, { paddingBottom: 16 + insets.bottom }]}>
-        <Pressable style={[shared.button, (creating || unpaired) && styles.disabled]} accessibilityRole="button" disabled={creating || unpaired} onPress={() => void create()}>
-          <Text style={shared.buttonText}>{creating ? "Starting…" : `New chat with ${current.name}`}</Text>
-        </Pressable>
+      <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: tokens.line, borderRadius: 10, backgroundColor: tokens.field, paddingHorizontal: 12, minHeight: 48 }}>
+          <Search size={18} color={tokens.text3} />
+          <TextInput accessibilityLabel="Search chats" placeholder="Search chats" placeholderTextColor={tokens.text3}
+            value={query} onChangeText={setQuery} style={{ flex: 1, fontSize: 16, fontFamily: fonts.sans, color: tokens.text }} />
+        </View>
+      </View>
+      {loading && !items.length ? <SkeletonRows count={5} /> : problem && !items.length ? (
+        <ErrorState message={problem.text} onRetry={() => void load()} />
+      ) : (
+        <FlatList<Row>
+          data={rows}
+          keyExtractor={(row) => row.id}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={tokens.accentInk} />}
+          ListEmptyComponent={query.trim()
+            ? <EmptyState title="No matches" body={`No chats with ${current.name} match “${query.trim()}”.`} actionLabel="Clear search" onAction={() => setQuery("")} />
+            : <EmptyState title={`No chats with ${current.name} yet`} body="Tap New chat below to start one, or create a chat on your computer and it will appear here." />}
+          renderItem={({ item: row }) => row.kind === "header" ? (
+            <Text style={{ color: tokens.text3, fontSize: 13, fontFamily: fonts.semiBold, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 }}>{row.label}</Text>
+          ) : (
+            <Pressable accessibilityRole="button" accessibilityLabel={`${row.item.title}${workingIds.has(row.item.id) ? ". Working" : ""}`}
+              onPress={() => onOpen({ conversation: row.item, counterpart: current })}
+              style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, minHeight: 56, paddingVertical: 12, borderBottomColor: tokens.line, borderBottomWidth: 1 }, pressed && { backgroundColor: tokens.railHover }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: tokens.text, fontSize: 16, fontFamily: fonts.semiBold }} numberOfLines={1}>{row.item.title}</Text>
+                {workingIds.has(row.item.id) ? <Text style={{ color: tokens.accentInk, fontSize: 13, fontFamily: fonts.sans }}>Working…</Text> : null}
+              </View>
+              <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{timeFormat.format(row.item.createdAt)}</Text>
+            </Pressable>
+          )}
+        />
+      )}
+      <View style={{ padding: 16, paddingBottom: 16 + insets.bottom, borderTopColor: tokens.line, borderTopWidth: 1, backgroundColor: tokens.bg }}>
+        <Button label={creating ? "Starting…" : `New chat with ${current.name}`} disabled={creating || unpaired} loading={creating} onPress={() => void create()} />
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  banner: { padding: 14, gap: 6, backgroundColor: colors.surface, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  bannerAction: { color: colors.ink, fontWeight: "700", textDecorationLine: "underline" },
-  label: { color: colors.muted, fontSize: 13, fontWeight: "600" },
-  waiting: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, backgroundColor: colors.surface, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  waitingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
-  warn: { color: colors.warn, fontSize: 13, fontWeight: "600" },
-  picker: { flexGrow: 0, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  pickerRow: { paddingHorizontal: 10, paddingVertical: 10, gap: 4 },
-  person: { width: 78, alignItems: "center", gap: 5, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 12 },
-  personOn: { backgroundColor: colors.surface },
-  personName: { color: colors.ink, fontSize: 13, fontWeight: "600" },
-  badge: { position: "absolute", right: -1, bottom: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.paper, backgroundColor: colors.live },
-  badgeWaiting: { backgroundColor: colors.warn },
-  about: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8, gap: 1 },
-  aboutName: { color: colors.ink, fontSize: 19, fontWeight: "700" },
-  empty: { paddingHorizontal: 16, paddingVertical: 12 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 15, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  grow: { flex: 1 },
-  title: { color: colors.ink, fontSize: 16, fontWeight: "600" },
-  footer: { padding: 16, borderTopColor: colors.line, borderTopWidth: 1 },
-  disabled: { opacity: 0.5 },
-});
