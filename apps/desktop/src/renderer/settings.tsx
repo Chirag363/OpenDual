@@ -384,7 +384,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
           </fieldset>}
         </>}
-        {tab === "mcp" && <McpSection api={api} />}
+        {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} />}
         {tab === "spending" && <SpendingSection api={api} />}
