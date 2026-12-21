@@ -281,7 +281,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         setSettings(shared);
         setSaved(shared);
       }
-      setFeedback({ text: withKey ? "Settings and API key saved. The local host restarted." : "Settings saved." });
+      setFeedback({ text: withKey ? "Settings and API key saved. OpenDual restarted." : "Settings saved." });
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : "Could not save settings.", error: true });
     } finally {
@@ -343,10 +343,10 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         }} />
       <button type="button" className="button button-line" disabled={!key.trim() || !credential.available || busy} onClick={() => void submitKey(key)}>Save key</button>
     </div>
-    <p className="settings-note">{credential.source === "stored" ? `Encrypted on this device${credential.origin ? `, sent only to ${credential.origin}` : ""}. ` : ""}
+    <p className="settings-note">{credential.source === "stored" ? `${server ? `Saved on ${server}, where only OpenDual can read it` : "Encrypted on this device"}${credential.origin ? `, sent only to ${credential.origin}` : ""}. ` : ""}
       {settings && presetOf(settings).keys && credential.source === "missing" && <>Create one at <button type="button" className="link-button"
         onClick={() => void api.openLink(presetOf(settings).keys!).catch(() => {})}>{new URL(presetOf(settings).keys!).hostname}</button>. </>}
-      Saving or removing a key restarts the local host and stops active runs.</p>
+      Saving or removing a key restarts OpenDual and stops active runs.</p>
     {credential.source === "stored" && <button type="button" className="quiet-button" disabled={busy} onClick={() => void submitKey(null)}>Remove saved key</button>}
     {!credential.available && <p className="inline-error">Secure storage is unavailable on this device.</p>}
   </div>;
@@ -435,7 +435,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                       {([
                         { id: "subscription", label: "Subscriptions" },
                         { id: "key", label: "API keys" },
-                        { id: "local", label: "On this computer" },
+                        { id: "local", label: server ? `On ${server}` : "On this computer" },
                       ] as { id: PresetGroup; label: string }[]).map((group) => (
                         <optgroup key={group.id} label={group.label}>
                           {presets.filter((preset) => groupOf(preset) === group.id).map((preset) => (
