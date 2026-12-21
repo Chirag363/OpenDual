@@ -151,8 +151,11 @@ function buildGroups(items: Conversation[]): ChatGroup[] {
   return groups;
 }
 
-export function ConversationsScreen({ client, data, onOpen, onUnpair }: {
+export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, onSwitch }: {
   client: CompanionClient;
+  /** The name of the computer these chats are on. */
+  computer: string;
+  onSwitch: () => void;
   data: ConversationsData;
   onOpen: (chat: OpenChat) => void;
   onUnpair: () => Promise<void>;
@@ -341,7 +344,8 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair }: {
 
   return (
     <View style={[styles.screen, { backgroundColor: tokens.bg }]}>
-      <Header title="OpenDual" actions={headerActions} />
+      <Header title="OpenDual" subtitle={computer} actions={headerActions}
+        onSubtitle={{ label: `Showing ${computer}. Switch computer or server.`, press: onSwitch }} />
       {problem || offline !== "" ? (
         <Banner
           tone="warn"

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Badge, Banner, BottomSheet, Button, Card, EmptyState, Header, ListRow, SegmentedControl } from "./components";
+import { ComputerList } from "./ComputerList";
+import type { Computers } from "./computers";
 import { profileOf, type ConversationsData, type OpenChat } from "./ConversationsScreen";
 import { fonts, useTheme, type ThemePreference } from "./theme";
 import appConfig from "../app.json";
@@ -57,13 +59,19 @@ export function RoutinesScreen() {
   );
 }
 
-export function SettingsScreen({ deviceName, onUnpair }: { deviceName: string; onUnpair: () => Promise<void> }) {
+export function SettingsScreen({ deviceName, computer, computers, onShow, onAdd, onUnpair }: {
+  deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
+}) {
   const { tokens, preference, setPreference } = useTheme();
   const [confirming, setConfirming] = useState(false);
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title="Settings" />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <View style={{ gap: 8 }}>
+          <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>Computers and servers</Text>
+          <ComputerList computers={computers} onShow={onShow} onAdd={onAdd} />
+        </View>
         <View style={{ gap: 8 }}>
           <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>Appearance</Text>
           <SegmentedControl<ThemePreference> accessibilityLabel="Appearance"
@@ -77,14 +85,14 @@ export function SettingsScreen({ deviceName, onUnpair }: { deviceName: string; o
           <ListRow title="This phone" subtitle={deviceName} />
           <ListRow title="Version" subtitle={appConfig.expo.version} />
         </Card>
-        <Button label="Unpair this phone" variant="destructive" onPress={() => setConfirming(true)} />
+        <Button label={`Unpair from ${computer}`} variant="destructive" onPress={() => setConfirming(true)} />
         <Text style={{ color: tokens.text3, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>
-          Unpairing removes this phone’s pairing from the phone. You’ll need a new pairing code to connect again.
+          Unpairing removes {computer} from this phone. You’ll need a new pairing code to connect to it again. Your other computers stay paired.
         </Text>
       </ScrollView>
-      <BottomSheet visible={confirming} title="Unpair this phone?" onClose={() => setConfirming(false)}>
+      <BottomSheet visible={confirming} title={`Unpair from ${computer}?`} onClose={() => setConfirming(false)}>
         <Text style={{ color: tokens.text2, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20, textAlign: "center" }}>
-          “{deviceName}” will need a new pairing code to connect again.
+          “{deviceName}” will need a new pairing code to connect to {computer} again.
         </Text>
         <Button label="Unpair" variant="destructive" onPress={() => { setConfirming(false); void onUnpair(); }} />
         <Button label="Cancel" variant="secondary" onPress={() => setConfirming(false)} />
