@@ -2,7 +2,7 @@
 // which React Native and Node 24 both provide, so the phone app and the tests run the same code.
 import type { StreamEvent } from "@opendual/protocol";
 import {
-  companionResponseSchema, companionResults, streamFrameSchema, type CompanionCounterparts, type CompanionOp, type CompanionRequest,
+  companionResponseSchema, companionResults, streamFrameSchema, type CompanionCounterparts, type CompanionOp, type CompanionRequestInput,
 } from "@opendual/protocol/companion";
 import { envelopeSchema, newId, open, seal, type Pairing, type Random } from "@opendual/secure-channel";
 import type { z } from "zod";
@@ -27,7 +27,7 @@ export class CompanionError extends Error {
 export const UNPAIRED_CLOSE = 4401;
 
 /** `op` is written separately so TypeScript infers the operation from it, and with it the arguments and result. */
-export type CallInput<K extends CompanionOp> = { op: K } & Omit<Extract<CompanionRequest, { op: K }>, "t" | "id" | "op">;
+export type CallInput<K extends CompanionOp> = { op: K } & Omit<Extract<CompanionRequestInput, { op: K }>, "t" | "id" | "op">;
 export type CallResult<K extends CompanionOp> = z.infer<(typeof companionResults)[K]>;
 
 export interface ClientOptions {
@@ -49,13 +49,20 @@ export interface StreamHandlers {
 }
 
 const plainMessage = (status: number): string => {
+  if (status === 400) return "OpenDual on the computer did not accept that request. Update or restart OpenDual there, then try again.";
   if (status === 401) return "This phone is no longer paired with OpenDual. Pair it again from the desktop.";
   if (status === 409) return "OpenDual could not confirm that request. Check that this phone's clock is set automatically, then check the conversation before trying again.";
+  if (status === 413) return "This message is too large. Attach smaller files.";
   if (status === 429) return "Too many requests. Wait a moment and try again.";
   return "OpenDual could not complete that request.";
 };
 
 const ACCEPTED_AFTER_MS = 700;
+
+/** Why a loopback pairing cannot be reached from a phone: the server is only listening to itself, in SSH mode. */
+const loopbackHint = (urls: string[]): string => urls.some((url) => url.includes("127.0.0.1") || url.includes("localhost"))
+  ? " The server is in SSH mode — run `sudo opendual phone-access tailscale` on the server, or keep an SSH tunnel to 127.0.0.1:45433 active on the phone."
+  : "";
 
 export function companionClient(options: ClientOptions) {
   const { pairing, random } = options;
@@ -73,7 +80,9 @@ export function companionClient(options: ClientOptions) {
     // later one away, so a request never runs twice.
     const body = JSON.stringify(seal(pairing.key, pairing.deviceId, "request", { ...input, t: now(), id }, random));
     let reached = false;
+    const tried: string[] = [];
     for (const index of order()) {
+      tried.push(pairing.urls[index]!);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       let status: number;
@@ -107,8 +116,8 @@ export function companionClient(options: ClientOptions) {
       return parsed.data as CallResult<K>;
     }
     throw new CompanionError(0, reached
-      ? "OpenDual did not answer in time. Check the conversation before trying again."
-      : "Cannot reach OpenDual. Make sure this phone is on the same network as the computer, and phone access is on.", reached);
+      ? `OpenDual did not answer in time. Check the conversation before trying again. Tried: ${tried.join(", ")}.${loopbackHint(tried)}`
+      : `Cannot reach OpenDual. Tried: ${tried.join(", ")}. Check that this phone is on the same Wi-Fi or tailnet as the computer, and that phone access is on.${loopbackHint(tried)}`, reached);
   }
 
   /** Who the owner can talk to, or undefined when the desktop is from before phones knew about counterparts. */
@@ -159,7 +168,9 @@ export function companionClient(options: ClientOptions) {
       }
     });
     socket.addEventListener("close", (event: CloseEvent) => end(event.code, event.reason));
-    socket.addEventListener("error", () => end(1006, "The connection to OpenDual dropped."));
+    socket.addEventListener("error", () => end(1006, connected
+      ? "The connection to OpenDual dropped."
+      : `Cannot reach OpenDual. Tried: ${pairing.urls[index]}.${loopbackHint([pairing.urls[index]!])}`));
     return () => {
       ended = true;
       clearTimeout(accepted);

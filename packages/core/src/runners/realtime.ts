@@ -1,5 +1,6 @@
 import type { Settings } from "@opendual/protocol";
 import { z } from "zod";
+import { firstPlainText } from "../attachments.ts";
 import { ProviderBreaker } from "../guards.ts";
 import { runAgent } from "../loop.ts";
 import type { Memory, Runner } from "../orchestrator.ts";
@@ -17,7 +18,12 @@ const DEADLINE_MS = 20_000;
 /** A message as plain text, or nothing for a tool result or a reply that only called tools. */
 function spoken(message: MessageParam): MessageParam[] {
   if (typeof message.content === "string") return [message];
-  if (message.role === "user" || !message.content) return [];
+  if (!message.content) return [];
+  // What the owner said, without any attachment: a live turn has no room for a file's contents or an image.
+  if (message.role === "user") {
+    const said = firstPlainText(message.content);
+    return said ? [{ role: "user", content: said }] : [];
+  }
   const text = message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
   return text ? [{ role: "assistant", content: text }] : [];
 }

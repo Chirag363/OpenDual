@@ -39,6 +39,8 @@ sudo journalctl -u opendual-host -u opendual-phone
 
 ## Pair a phone
 
+`setup` asks how your phone will connect and writes the answer to `/etc/opendual/phone-mode`. The install default is `ssh`; the recommended path is Tailscale.
+
 For Tailscale, first connect the VPS and the phone to your tailnet. Restrict access using your tailnet policy. The companion binds to the VPS IPv4 address on `tailscale0`. The host stays on loopback.
 
 ```sh
@@ -48,7 +50,14 @@ sudo opendual devices
 sudo opendual revoke DEVICE_ID
 ```
 
-Scan the QR in the OpenDual phone app. In SSH mode, the companion binds to loopback. To pair in that mode, establish a local SSH forward on the phone from port 45433 to the VPS's `127.0.0.1:45433`, keep the tunnel active, then pair. Switch back with `sudo opendual phone-access ssh`. The administrative commands use a filesystem-protected Unix socket on the VPS.
+Scan the QR in the OpenDual phone app. In SSH mode (the advanced alternative), the companion binds to loopback on the VPS only, so a code pointing at `127.0.0.1` cannot be reached by the phone by itself. To pair in that mode, forward the phone's port 45433 to the VPS's `127.0.0.1:45433` from an SSH client on the phone (SSH `-L 45433:127.0.0.1:45433`), keep the tunnel active while pairing and using the app, then pair. Switch back with `sudo opendual phone-access ssh`. The administrative commands use a filesystem-protected Unix socket on the VPS.
+
+Troubleshooting pairing:
+
+- The QR code shows `127.0.0.1`: the server is in SSH mode. Run `sudo opendual phone-access tailscale`, then `sudo opendual pair` again, or keep an SSH tunnel to `127.0.0.1:45433` active on the phone.
+- The phone cannot reach the server: make sure the phone is connected to the same tailnet (or, in SSH mode, the same Wi-Fi with the tunnel active).
+- Check both services with `sudo opendual health`.
+- A pairing code expires after 5 minutes: generate a new one with `sudo opendual pair`.
 
 You can also turn phone access on or off and pair a phone from the desktop app. Turning it on there always uses the Tailscale address. `sudo opendual phone-access` replaces that choice.
 

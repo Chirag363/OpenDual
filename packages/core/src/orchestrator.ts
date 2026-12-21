@@ -1,7 +1,8 @@
 // The orchestrator: takes a trigger, picks the runner for it, and runs it in its conversation's lane, one run at a
 // time per lane. It owns the run lifecycle: queueing, starting, approvals, finishing, and recovery after a
 // crash. Storage, time, ids and memory are adapters the host passes in, so this stays portable.
-import type { Approval, ApprovalDecision, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
+import { firstPlainText, messageContent } from "./attachments.ts";
 import type { HistoryRequest, RunResult } from "./loop.ts";
 import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
@@ -31,6 +32,8 @@ export interface Trigger {
   conversationId: string;
   text: string;
   origin: RunOrigin;
+  /** What the owner attached to a typed message. Speech, schedules and hand-offs never carry any. */
+  attachments?: readonly Attachment[];
 }
 
 /** The kind of scheduled run, for runs a routine started. Reminder and follow-up runs get restricted tools. */
@@ -203,14 +206,15 @@ export class Orchestrator {
         && waiting.lane === "realtime" && waiting.status === "queued" && waiting.id !== active);
       if (stale.length > 0) {
         const ids = new Set(stale.map((waiting) => waiting.id));
+        // Only what the owner said: an attachment's contents are never carried into the merged live turn.
         const said = this.store.listMessages(run.conversationId).flatMap(({ runId, message }) =>
-          ids.has(runId) && message.role === "user" && typeof message.content === "string" ? [message.content] : []);
+          ids.has(runId) && message.role === "user" ? [firstPlainText(message.content)] : []).filter(Boolean);
         text = [...said, text].join("\n");
       }
     }
     const event = this.store.transaction(() => {
       this.store.saveRun(run);
-      this.store.appendMessage(run.id, run.createdAt, { role: "user", content: text });
+      this.store.appendMessage(run.id, run.createdAt, { role: "user", content: messageContent(text, trigger.attachments) });
       onQueued?.(run);
       return this.append(run, { type: "run.updated", run });
     });
@@ -336,7 +340,8 @@ export class Orchestrator {
           const request = this.store.listMessages(run.conversationId).find((stored) => stored.runId === run.id)?.message.content;
           return this.submit({
             conversationId: run.conversationId, origin: { type: "hand_off", runId: run.id },
-            text: handOffMessage(typeof request === "string" ? request : "", task),
+            // Only what the owner typed: a file's contents are not part of the request the background run quotes.
+            text: handOffMessage(firstPlainText(request), task),
           });
         },
       });

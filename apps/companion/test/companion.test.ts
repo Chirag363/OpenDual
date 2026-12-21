@@ -228,7 +228,7 @@ describe("allowlist and replay", () => {
   it("refuses request bodies larger than any valid request", async () => {
     const app = await setup();
     const big = await fetch(`${app.base}/v1/call`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ c: "x".repeat(200 * 1024) }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ c: "x".repeat(300 * 1024) }),
     });
     expect(big.status).toBe(413);
   });
@@ -292,6 +292,44 @@ describe("send and execute", () => {
     expect(audit).toContain('"op":"send"');
     expect(audit).not.toContain('"op":"decide"');
     expect(audit).not.toContain("Save a value.");
+  });
+
+  it("forwards attachments, and logs how many and how large they were but never what they were", async () => {
+    const app = await setup([say("Seen.")]);
+    const { device } = await paired(app);
+    const created = await device.request({ op: "createConversation", title: "Phone chat" });
+    const conversation = companionResults.createConversation.parse(created.reply?.ok && created.reply.value);
+    const attachments = [
+      { kind: "text", name: "private-notes.txt", mediaType: "text/plain", text: "SECRET FILE BODY" },
+      { kind: "image", name: "private-photo.png", mediaType: "image/png", data: "iVBORw0KGgo=" },
+    ];
+
+    const sent = await device.request({ op: "send", conversationId: conversation.id, text: "What is this?", attachments });
+    const run = companionResults.send.parse(sent.reply?.ok && sent.reply.value);
+    await expect.poll(async () => ((await fetch(`http://127.0.0.1:${app.hostPort}/v1/runs/${run.id}`, { headers: { Authorization: `Bearer ${readToken(app.hostDir)}` } })
+      .then((response) => response.json())) as { status: string }).status).toBe("finished");
+
+    const audit = await readFile(join(app.dataDir, "audit.jsonl"), "utf8");
+    expect(audit).toContain('"files":2');
+    expect(audit).toContain('"bytes":28');
+    expect(audit).not.toContain("private-notes.txt");
+    expect(audit).not.toContain("private-photo.png");
+    expect(audit).not.toContain("SECRET FILE BODY");
+  });
+
+  it("still refuses a request body the phone cannot send", async () => {
+    const app = await setup();
+    const { device } = await paired(app);
+    const created = await device.request({ op: "createConversation", title: "Phone chat" });
+    const conversation = companionResults.createConversation.parse(created.reply?.ok && created.reply.value);
+    const big = await fetch(`${app.base}/v1/call`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(device.body({
+        op: "send", conversationId: conversation.id, text: "",
+        attachments: [{ kind: "text", name: "big.txt", mediaType: "text/plain", text: "x".repeat(200 * 1024) }],
+      })),
+    });
+    expect(big.status).toBe(413);
   });
 });
 

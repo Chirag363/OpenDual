@@ -11,6 +11,7 @@ import { counterpartTemplates } from "./counterpart-templates.ts";
 import { acceptProposal, counterpartTools, createProfile, requireRoom, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { RequestError } from "./request-error.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
+import { attachmentsOf, plainText } from "@opendual/core/attachments";
 import { codexModels } from "@opendual/core/providers/codex";
 import { DEFAULT_OPENAI_BASE_URL, OPENCODE_BASE_URL, embed, listModels, openCodeModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
@@ -102,6 +103,8 @@ interface Subscription {
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 /** A counterpart edit can carry an uploaded avatar, which is capped at 128 KB before JSON overhead. */
 const COUNTERPART_BYTES = 256 * 1024;
+/** A message can carry attachments, which are capped at 900,000 characters before JSON overhead. */
+const PRESENCE_BYTES = 1_200_000;
 /** How much finished work the Inbox lists. */
 const RECENT_RUNS = 50;
 const USAGE_DAYS = 30;
@@ -485,7 +488,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     requireAuth(request);
     if (request.method === "GET" && url.pathname === "/v1/events") return openEventStream(url, request, response);
     if (request.method === "POST" && url.pathname === "/v1/presence/events") {
-      const { presence, event } = await readJson(request, presenceRequestSchema);
+      const { presence, event } = await readJson(request, presenceRequestSchema, PRESENCE_BYTES);
       if (ownerEvents.has(event.type) && !presence.can.includes("owner")) {
         throw new RequestError(403, "Only an owner presence can send this event.");
       }
@@ -495,7 +498,10 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           requireRunnable(event.conversationId, event.type === "owner.message");
           requireStarted(event.conversationId);
           const origin = { type: event.type === "owner.speech" ? "speech" : "message", presence: presence.kind } as const;
-          const run = manager.submit({ conversationId: event.conversationId, text: event.text, origin });
+          const run = manager.submit({
+            conversationId: event.conversationId, text: event.text, origin,
+            ...(event.type === "owner.message" && event.attachments.length ? { attachments: event.attachments } : {}),
+          });
           if (!run) throw new RequestError(503, "The host cannot start new runs.");
           return respond(response, 202, run);
         }
@@ -699,9 +705,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
       if (action === "messages" && method === "GET") {
         const messages: TranscriptMessage[] = store.listMessages(id).flatMap(({ id: messageId, runId, createdAt, message }) => {
           if (message.role === "system") return [];
-          const text = typeof message.content === "string" ? message.content :
-            message.content?.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
-          return text ? [{ id: messageId, conversationId: id, runId, role: message.role, text, createdAt }] : [];
+          // What was typed or answered, never a file's contents; the attachments travel beside it in full.
+          const text = plainText(message.content);
+          const attachments = message.role === "user" ? attachmentsOf(message.content) : [];
+          if (!text && !attachments.length) return [];
+          return [{
+            id: messageId, conversationId: id, runId, role: message.role, text, createdAt,
+            ...(attachments.length ? { attachments } : {}),
+          }];
         });
         return respond(response, 200, messages);
       }

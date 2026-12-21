@@ -3,18 +3,18 @@ import { CompanionError } from "@opendual/companion-client";
 import { mergeConversations, statusOf } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type Conversation } from "@opendual/protocol";
 import type { CompanionCounterparts, PhoneCounterpart } from "@opendual/protocol/companion";
+import { ChevronRight, MessageSquarePlus, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Avatar } from "./Avatar";
-import { colors, shared } from "./theme";
+import { Banner, EmptyState, ErrorState, Header, SkeletonRows } from "./components";
+import { fonts, useTheme } from "./theme";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const REFRESH_MS = 5000;
 
 /** Who a desktop from before counterparts has: the default Dual alone. */
 export const solo: CompanionCounterparts = {
-  counterparts: [{ id: DEFAULT_COUNTERPART_ID, name: "OpenDual", role: "Your assistant", templateId: "personal", color: undefined }],
+  counterparts: [{ id: DEFAULT_COUNTERPART_ID, name: "OpenDual", role: "Your assistant", templateId: "personal", color: undefined, avatar: undefined }],
   activity: [],
 };
 
@@ -23,21 +23,29 @@ export interface OpenChat {
   counterpart: PhoneCounterpart;
 }
 
-export function ConversationsScreen({ client, name, people, setPeople, who, setWho, onOpen, onUnpair }: {
-  client: CompanionClient;
-  name: string;
-  /** Everyone and whose chats are listed. Kept by the app, so coming back from a chat returns to the same counterpart. */
+export function profileOf(people: CompanionCounterparts, id: string): PhoneCounterpart | undefined {
+  return people.counterparts.find((item) => item.id === id);
+}
+
+export interface ConversationsData {
   people: CompanionCounterparts;
-  setPeople: (people: CompanionCounterparts) => void;
   who: string;
   setWho: (id: string) => void;
-  onOpen: (chat: OpenChat) => void;
-  onUnpair: () => Promise<void>;
-}) {
-  const insets = useSafeAreaInsets();
+  items: Conversation[];
+  loading: boolean;
+  problem: { text: string; unpaired: boolean } | undefined;
+  offline: string;
+  waiting: CompanionCounterparts["activity"];
+  workingIds: Set<string>;
+  load: () => Promise<void>;
+}
+
+/** Counterparts, their activity and the selected Dual's chats. Kept by the app so Chats and Inbox share one fetch. */
+export function useConversationsData(client: CompanionClient): ConversationsData {
+  const [people, setPeople] = useState(solo);
+  const [who, setWho] = useState<string>(DEFAULT_COUNTERPART_ID);
   const [chats, setChats] = useState<{ who: string; items: Conversation[] }>();
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<{ text: string; unpaired: boolean }>();
   const [offline, setOffline] = useState("");
   const asked = useRef(0);
@@ -67,10 +75,10 @@ export function ConversationsScreen({ client, name, people, setPeople, who, setW
     } finally {
       if (mine === asked.current) setLoading(false);
     }
-  }, [client, who, setWho, setPeople, fail]);
+  }, [client, who, fail]);
   useEffect(() => { void load(); }, [load]);
 
-  // What needs the owner can come up while this screen is open. One request at a time, and only while the app is in front.
+  // What needs the owner can come up while the app is open. One request at a time, and only while the app is in front.
   const unpaired = problem?.unpaired ?? false;
   useEffect(() => {
     if (unpaired) return;
@@ -100,16 +108,70 @@ export function ConversationsScreen({ client, name, people, setPeople, who, setW
       clearTimeout(timer);
       state.remove();
     };
-  }, [client, load, setPeople, fail, unpaired]);
+  }, [client, load, fail, unpaired]);
 
-  const profileOf = (id: string) => people.counterparts.find((item) => item.id === id);
-  const current = profileOf(who) ?? people.counterparts[0] ?? solo.counterparts[0]!;
+  return {
+    people, who, setWho,
+    items: chats?.who === who ? chats.items : [],
+    loading, problem, offline,
+    waiting: people.activity.filter((item) => item.state === "waiting"),
+    workingIds: new Set(people.activity.filter((item) => item.state === "working").map((item) => item.conversationId)),
+    load,
+  };
+}
+
+interface ChatGroup {
+  id: string;
+  label: string;
+  items: Conversation[];
+}
+
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+const yearFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+function groupLabel(at: number): string {
+  const day = new Date(at);
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (start === todayStart) return "Today";
+  if (start === todayStart - 86_400_000) return "Yesterday";
+  return day.getFullYear() === now.getFullYear() ? dayFormat.format(at) : yearFormat.format(at);
+}
+
+function buildGroups(items: Conversation[]): ChatGroup[] {
+  const groups: ChatGroup[] = [];
+  for (const item of items) {
+    const label = groupLabel(item.createdAt);
+    const last = groups.at(-1);
+    if (last?.label === label) last.items.push(item);
+    else groups.push({ id: `g-${label}`, label, items: [item] });
+  }
+  return groups;
+}
+
+export function ConversationsScreen({ client, data, onOpen, onUnpair }: {
+  client: CompanionClient;
+  data: ConversationsData;
+  onOpen: (chat: OpenChat) => void;
+  onUnpair: () => Promise<void>;
+}) {
+  const { tokens } = useTheme();
+  const [creating, setCreating] = useState(false);
+  const [createProblem, setCreateProblem] = useState("");
+  const [query, setQuery] = useState("");
+  const { people, who, setWho, items, loading, problem, offline, waiting, workingIds, load } = data;
+  const unpaired = problem?.unpaired ?? false;
+
+  const current = profileOf(people, who) ?? people.counterparts[0] ?? solo.counterparts[0]!;
   const status = statusOf(current.id, people.activity);
-  const waiting = people.activity.filter((item) => item.state === "waiting");
-  const items = chats?.who === who ? chats.items : [];
+  const currentWaiting = waiting.filter((item) => item.counterpartId === current.id);
 
   async function create() {
+    if (creating || unpaired) return;
     setCreating(true);
+    setCreateProblem("");
     try {
       const conversation = await client.call({
         op: "createConversation", title: "From my phone", ...(current.id !== DEFAULT_COUNTERPART_ID && { counterpartId: current.id }),
@@ -118,108 +180,352 @@ export function ConversationsScreen({ client, name, people, setPeople, who, setW
     } catch (error) {
       // It may have been created anyway, so show the list again before another try.
       if (error instanceof CompanionError && error.outcomeUnknown) await load();
-      fail(error, "Could not start a chat.");
+      setCreateProblem(error instanceof Error ? error.message : "Could not start a chat.");
       setCreating(false);
     }
   }
 
-  return (
-    <View style={shared.screen}>
-      <View style={shared.header}>
-        <Text style={shared.headerTitle}>OpenDual</Text>
-        <Pressable accessibilityRole="button" onPress={() => Alert.alert("Unpair this phone?", `“${name}” will need a new pairing code to connect again.`, [
-          { text: "Cancel", style: "cancel" },
-          { text: "Unpair", style: "destructive", onPress: () => void onUnpair() },
-        ])}><Text style={shared.headerAction}>Unpair</Text></Pressable>
-      </View>
-      {(problem || offline !== "") && (
-        <View style={styles.banner} accessibilityLiveRegion="polite">
-          <Text style={shared.error}>{problem?.text ?? offline}</Text>
-          {unpaired && <Pressable accessibilityRole="button" onPress={() => void onUnpair()}><Text style={styles.bannerAction}>Pair again</Text></Pressable>}
-        </View>
-      )}
-      {waiting.length > 0 && (
-        <View style={styles.waiting}>
-          <Text style={styles.label}>Waiting for you</Text>
-          {waiting.map((item) => {
-            const counterpart = profileOf(item.counterpartId);
-            return counterpart && (
-              <Pressable key={item.conversationId} accessibilityRole="button" style={styles.waitingRow}
-                onPress={() => onOpen({ conversation: { id: item.conversationId, title: item.title }, counterpart })}>
-                <Avatar profile={counterpart} size={30} />
-                <View style={styles.grow}>
-                  <Text style={styles.title} numberOfLines={1}>{counterpart.name}</Text>
-                  <Text style={shared.muted} numberOfLines={1}>{item.title}</Text>
-                </View>
-                <Text style={styles.warn}>Needs your approval</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+  const trimmed = query.trim().toLowerCase();
+  const filtered = trimmed
+    ? items.filter((item) => item.title.toLowerCase().includes(trimmed))
+    : items;
+  const groups = buildGroups(filtered);
+
+  const statusColor = status.tone === "waiting" ? tokens.warn : status.tone === "working" ? tokens.live : tokens.lineStrong;
+  const statusBg = status.tone === "waiting" ? tokens.warnSurface : status.tone === "working" ? tokens.accentSurface : tokens.raised;
+  const statusInk = status.tone === "waiting" ? tokens.warn : status.tone === "working" ? tokens.accentInk : tokens.text2;
+
+  const headerActions = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`New chat with ${current.name}`}
+      accessibilityState={{ disabled: creating || unpaired, busy: creating }}
+      disabled={creating || unpaired}
+      onPress={() => void create()}
+      style={({ pressed }) => [
+        styles.newChatIcon,
+        {
+          backgroundColor: tokens.primary,
+          opacity: creating || unpaired ? 0.5 : pressed ? 0.8 : 1,
+        },
+      ]}
+    >
+      {creating ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <Plus size={21} color={tokens.onPrimary} strokeWidth={2.4} />}
+    </Pressable>
+  );
+
+  const listHeader = (
+    <View style={styles.listHeader}>
       {people.counterparts.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.picker} contentContainerStyle={styles.pickerRow} accessibilityRole="radiogroup">
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          accessibilityRole="radiogroup"
+          contentContainerStyle={styles.switcher}
+        >
           {people.counterparts.map((item) => {
             const { text, tone } = statusOf(item.id, people.activity);
+            const selected = item.id === current.id;
             return (
-              <Pressable key={item.id} style={[styles.person, item.id === current.id && styles.personOn]} onPress={() => setWho(item.id)}
-                accessibilityRole="radio" accessibilityState={{ checked: item.id === current.id }} accessibilityLabel={`${item.name}, ${item.role}. ${text}`}>
+              <Pressable
+                key={item.id}
+                onPress={() => setWho(item.id)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={`${item.name}, ${item.role}. ${text}`}
+                style={[
+                  styles.switcherItem,
+                  {
+                    backgroundColor: selected ? tokens.surface : "transparent",
+                    borderColor: selected ? tokens.lineStrong : "transparent",
+                  },
+                ]}
+              >
                 <View>
-                  <Avatar profile={item} size={44} />
-                  {tone !== "idle" && <View style={[styles.badge, tone === "waiting" && styles.badgeWaiting]} />}
+                  <Avatar profile={item} size={42} state={tone} />
+                  {tone !== "idle" && (
+                    <View
+                      style={[
+                        styles.presenceDot,
+                        {
+                          borderColor: selected ? tokens.surface : tokens.bg,
+                          backgroundColor: tone === "waiting" ? tokens.warn : tokens.live,
+                        },
+                      ]}
+                    />
+                  )}
                 </View>
-                <Text style={styles.personName} numberOfLines={1}>{item.name}</Text>
+                <Text
+                  style={{
+                    color: selected ? tokens.text : tokens.text2,
+                    fontSize: 12,
+                    fontFamily: selected ? fonts.semiBold : fonts.sans,
+                  }}
+                  numberOfLines={1}
+                >
+                  {item.name}
+                </Text>
               </Pressable>
             );
           })}
         </ScrollView>
       )}
-      <View style={styles.about}>
-        <Text style={styles.aboutName}>{current.name}</Text>
-        <Text style={[shared.muted, status.tone === "waiting" && styles.warn]} numberOfLines={1}>{current.role} · {status.text}</Text>
+
+      {/* Selected counterpart spotlight card */}
+      <View style={[styles.heroCard, { backgroundColor: tokens.surface, borderColor: tokens.line }]}>
+        <Avatar profile={current} size={48} state={status.tone} />
+        <View style={styles.heroInfo}>
+          <Text style={[styles.heroName, { color: tokens.text }]} numberOfLines={1}>{current.name}</Text>
+          <Text style={[styles.heroRole, { color: tokens.text2 }]} numberOfLines={1}>{current.role}</Text>
+        </View>
+        <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
+          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+          <Text style={[styles.statusText, { color: statusInk }]} numberOfLines={1}>{status.text}</Text>
+        </View>
       </View>
-      <FlatList
-        data={items}
-        keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}
-        contentContainerStyle={items.length ? undefined : styles.empty}
-        ListEmptyComponent={loading || problem ? undefined : <Text style={shared.muted}>No chats with {current.name} yet. Start one below.</Text>}
-        renderItem={({ item }) => (
-          <Pressable style={styles.row} accessibilityRole="button" onPress={() => onOpen({ conversation: item, counterpart: current })}>
-            <Text style={[styles.title, styles.grow]} numberOfLines={1}>{item.title}</Text>
-            <Text style={shared.muted}>{dateFormat.format(item.createdAt)}</Text>
-          </Pressable>
-        )}
-      />
-      <View style={[styles.footer, { paddingBottom: 16 + insets.bottom }]}>
-        <Pressable style={[shared.button, (creating || unpaired) && styles.disabled]} accessibilityRole="button" disabled={creating || unpaired} onPress={() => void create()}>
-          <Text style={shared.buttonText}>{creating ? "Starting…" : `New chat with ${current.name}`}</Text>
+
+      {/* Subtle shortcut if this Dual has an approval waiting */}
+      {currentWaiting.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${currentWaiting[0]!.title}, needs approval`}
+          onPress={() => onOpen({ conversation: { id: currentWaiting[0]!.conversationId, title: currentWaiting[0]!.title }, counterpart: current })}
+          style={({ pressed }) => [
+            styles.waitingCard,
+            { backgroundColor: tokens.warnSurface, borderColor: tokens.warnLine, opacity: pressed ? 0.85 : 1 },
+          ]}
+        >
+          <View style={[styles.statusDot, { backgroundColor: tokens.warn }]} />
+          <View style={styles.grow}>
+            <Text style={[styles.waitingTitle, { color: tokens.warn }]} numberOfLines={1}>
+              {currentWaiting.length === 1 ? "Approval waiting" : `${currentWaiting.length} approvals waiting`}
+            </Text>
+            <Text style={[styles.waitingSub, { color: tokens.text2 }]} numberOfLines={1}>{currentWaiting[0]!.title}</Text>
+          </View>
+          <ChevronRight size={18} color={tokens.warn} />
         </Pressable>
+      )}
+
+      {/* Search bar */}
+      <View style={[styles.searchBox, { borderColor: tokens.line, backgroundColor: tokens.field }]}>
+        <Search size={17} color={tokens.text3} />
+        <TextInput
+          accessibilityLabel="Search chats"
+          placeholder="Search conversations…"
+          placeholderTextColor={tokens.text3}
+          value={query}
+          onChangeText={setQuery}
+          style={[styles.searchInput, { color: tokens.text }]}
+        />
+        {query ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            onPress={() => setQuery("")}
+            style={styles.clearButton}
+          >
+            <X size={16} color={tokens.text3} />
+          </Pressable>
+        ) : null}
       </View>
+
+      {filtered.length > 0 && (
+        <View style={styles.sectionMeta}>
+          <Text style={[styles.sectionMetaText, { color: tokens.text3 }]}>
+            {trimmed ? `${filtered.length} matching` : `${items.length} ${items.length === 1 ? "chat" : "chats"}`}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+
+  return (
+    <View style={[styles.screen, { backgroundColor: tokens.bg }]}>
+      <Header title="OpenDual" actions={headerActions} />
+      {problem || offline !== "" ? (
+        <Banner
+          tone="warn"
+          text={problem?.text ?? `Couldn’t refresh. ${offline}`}
+          actionLabel={unpaired ? "Pair again" : undefined}
+          onAction={unpaired ? () => void onUnpair() : undefined}
+        />
+      ) : null}
+      {createProblem ? (
+        <Banner
+          tone="error"
+          text={createProblem}
+          actionLabel="Retry"
+          onAction={() => { setCreateProblem(""); void create(); }}
+        />
+      ) : null}
+
+      {loading && !items.length ? (
+        <>
+          {listHeader}
+          <SkeletonRows count={5} />
+        </>
+      ) : problem && !items.length ? (
+        <ErrorState message={problem.text} onRetry={() => void load()} />
+      ) : (
+        <FlatList<ChatGroup>
+          data={groups}
+          keyExtractor={(group) => group.id}
+          ListHeaderComponent={listHeader}
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={tokens.accentInk} />}
+          ListEmptyComponent={trimmed ? (
+            <EmptyState
+              title="No matches"
+              body={`No chats with ${current.name} match “${query.trim()}”.`}
+              actionLabel="Clear search"
+              onAction={() => setQuery("")}
+            />
+          ) : (
+            <EmptyState
+              title={`No chats with ${current.name} yet`}
+              body="Tap the + button above to start a conversation, or create one on your computer."
+              actionLabel={`New chat with ${current.name}`}
+              onAction={() => void create()}
+            />
+          )}
+          renderItem={({ item: group }) => (
+            <View style={styles.group}>
+              <Text style={[styles.groupLabel, { color: tokens.text3 }]}>{group.label}</Text>
+              <View style={[styles.groupCard, { backgroundColor: tokens.surface, borderColor: tokens.line }]}>
+                {group.items.map((item, index) => {
+                  const working = workingIds.has(item.id);
+                  const isLast = index === group.items.length - 1;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.title}${working ? ". Working" : ""}`}
+                      onPress={() => onOpen({ conversation: item, counterpart: current })}
+                      style={({ pressed }) => [
+                        styles.chatRow,
+                        !isLast && { borderBottomColor: tokens.line, borderBottomWidth: StyleSheet.hairlineWidth },
+                        pressed && { backgroundColor: tokens.railHover },
+                      ]}
+                    >
+                      <View style={[styles.chatIcon, { backgroundColor: working ? tokens.accentSurface : tokens.raised }]}>
+                        <MessageSquarePlus size={16} color={working ? tokens.accentInk : tokens.text2} />
+                      </View>
+                      <View style={styles.grow}>
+                        <Text style={[styles.chatTitle, { color: tokens.text }]} numberOfLines={1}>{item.title}</Text>
+                        {working ? (
+                          <View style={styles.workingRow}>
+                            <View style={[styles.workingDot, { backgroundColor: tokens.live }]} />
+                            <Text style={[styles.workingText, { color: tokens.accentInk }]}>Working…</Text>
+                          </View>
+                        ) : (
+                          <Text style={[styles.chatTime, { color: tokens.text3 }]}>{timeFormat.format(item.createdAt)}</Text>
+                        )}
+                      </View>
+                      <ChevronRight size={17} color={tokens.text3} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  banner: { padding: 14, gap: 6, backgroundColor: colors.surface, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  bannerAction: { color: colors.ink, fontWeight: "700", textDecorationLine: "underline" },
-  label: { color: colors.muted, fontSize: 13, fontWeight: "600" },
-  waiting: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, backgroundColor: colors.surface, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  waitingRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
-  warn: { color: colors.warn, fontSize: 13, fontWeight: "600" },
-  picker: { flexGrow: 0, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  pickerRow: { paddingHorizontal: 10, paddingVertical: 10, gap: 4 },
-  person: { width: 78, alignItems: "center", gap: 5, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 12 },
-  personOn: { backgroundColor: colors.surface },
-  personName: { color: colors.ink, fontSize: 13, fontWeight: "600" },
-  badge: { position: "absolute", right: -1, bottom: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.paper, backgroundColor: colors.live },
-  badgeWaiting: { backgroundColor: colors.warn },
-  about: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8, gap: 1 },
-  aboutName: { color: colors.ink, fontSize: 19, fontWeight: "700" },
-  empty: { paddingHorizontal: 16, paddingVertical: 12 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 15, borderBottomColor: colors.line, borderBottomWidth: 1 },
-  grow: { flex: 1 },
-  title: { color: colors.ink, fontSize: 16, fontWeight: "600" },
-  footer: { padding: 16, borderTopColor: colors.line, borderTopWidth: 1 },
-  disabled: { opacity: 0.5 },
+  screen: { flex: 1 },
+  grow: { flex: 1, minWidth: 0 },
+  newChatIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 4,
+  },
+  listContent: { paddingBottom: 28 },
+  listHeader: { paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  switcher: { gap: 8, paddingBottom: 2 },
+  switcherItem: {
+    width: 76,
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  presenceDot: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+  },
+  heroCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  heroInfo: { flex: 1, minWidth: 0, gap: 2 },
+  heroName: { fontSize: 18, fontFamily: fonts.bold },
+  heroRole: { fontSize: 13, fontFamily: fonts.sans },
+  statusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 12, fontFamily: fonts.semiBold },
+  waitingCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  waitingTitle: { fontSize: 13, fontFamily: fonts.semiBold },
+  waitingSub: { fontSize: 12, fontFamily: fonts.sans },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    minHeight: 46,
+  },
+  searchInput: { flex: 1, fontSize: 15, fontFamily: fonts.sans, paddingVertical: 10 },
+  clearButton: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  sectionMeta: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 2, paddingTop: 2 },
+  sectionMetaText: { fontSize: 12, fontFamily: fonts.semiBold, textTransform: "uppercase", letterSpacing: 0.6 },
+  group: { paddingHorizontal: 16, paddingTop: 12, gap: 6 },
+  groupLabel: { fontSize: 12, fontFamily: fonts.semiBold, paddingHorizontal: 4, letterSpacing: 0.3 },
+  groupCard: { borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+  chatRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 62,
+  },
+  chatIcon: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  chatTitle: { fontSize: 15, fontFamily: fonts.semiBold },
+  chatTime: { fontSize: 12, fontFamily: fonts.sans, marginTop: 2 },
+  workingRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
+  workingDot: { width: 6, height: 6, borderRadius: 3 },
+  workingText: { fontSize: 12, fontFamily: fonts.medium },
 });

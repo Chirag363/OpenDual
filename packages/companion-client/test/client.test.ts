@@ -79,6 +79,20 @@ it("pairs, sends, streams and sees the automatically executed run finish", async
   expect(state.messages.map((message) => message.text)).toEqual(["Save a value.", "Saved the value."]);
 }, 15_000); // a real host, companion and stream: about 1.5 s alone, near 5 s when the whole suite runs in parallel
 
+it("names the addresses it tried, and the SSH-mode fix for a loopback pairing, when none answers", async () => {
+  const pairing = parsePairingLink((await world()).companion.pair().link);
+  const client = companionClient({ pairing: { ...pairing, urls: ["http://127.0.0.1:9"] }, random, timeoutMs: 1000 });
+  const error = await client.call({ op: "conversations" }).catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(CompanionError);
+  expect(error).toMatchObject({ status: 0, outcomeUnknown: false });
+  const text = (error as CompanionError).message;
+  expect(text).toContain("Cannot reach OpenDual. Tried: http://127.0.0.1:9.");
+  expect(text).toContain("same Wi-Fi or tailnet");
+  expect(text).toContain("SSH mode");
+  expect(text).toContain("sudo opendual phone-access tailscale");
+  expect(text).toContain("SSH tunnel to 127.0.0.1:45433");
+});
+
 it("falls back to the next address when one cannot be reached", async () => {
   const app = await world();
   const { client } = await pairedClient(app, (pairing) => ({ ...pairing, urls: ["http://127.0.0.1:9", ...pairing.urls] }));

@@ -48,7 +48,7 @@ Add more tools in **Settings → MCP servers**. Adding one restarts the local ho
   { id: "problems", title: "When something is wrong", text: `Open **Settings → Status**. It shows the local host, the model, connected apps and phone access, with **Test connection**, **Reconnect** and **Restart host**. Restarting stops work in progress.
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.` },
-  { id: "limits", title: "What OpenDual can't do yet", text: `- Take file attachments, images or voice in the desktop chat.
+  { id: "limits", title: "What OpenDual can't do yet", text: `- Take voice messages in chat.
 - Join meetings.
 - Use a Claude subscription.` },
 ];

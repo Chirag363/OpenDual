@@ -1,5 +1,7 @@
+import { attachmentSchema } from "./attachments.ts";
 import { appGrantSchema, activitySchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
 import { z } from "zod";
+export * from "./attachments.ts";
 export * from "./counterparts.ts";
 export * from "./grants.ts";
 export * from "./providers.ts";
@@ -97,6 +99,8 @@ export const updateConversationSchema = z.strictObject({ model: configuredModelS
 export const messageSchema = z.object({
   id: z.int().positive(), conversationId: idSchema, runId: idSchema,
   role: z.enum(["user", "assistant"]), text: z.string(), createdAt: timestamp,
+  /** What the owner attached, in full, so a client can show it again. Absent on messages without attachments. */
+  attachments: z.array(attachmentSchema).optional(),
 });
 const hostOutcomeSchema = z.union([outcomeSchema, z.enum(["interrupted", "host_error"])]);
 export const routineOverviewSchema = z.array(z.object({

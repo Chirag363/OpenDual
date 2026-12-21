@@ -81,6 +81,6 @@ Open **Settings → Status**. It shows the local host, the model, connected apps
 
 ## What OpenDual can't do yet
 
-- Take file attachments, images or voice in the desktop chat.
+- Take voice messages in chat.
 - Join meetings.
 - Use a Claude subscription.

@@ -106,6 +106,7 @@ async function start() {
     const before = host.servers.active;
     const result = await change(...args);
     if (host.servers.active === before) return result; // the same host as before: nothing on screen is stale
+    if (host.remote) void phone.stop().catch(() => {}); // local phone access pairs with this computer only
     setTimeout(() => { if (!window.isDestroyed()) window.webContents.reload(); }, 150);
     return result;
   };
@@ -115,7 +116,7 @@ async function start() {
     [channels.enableAppRoutine]: service.enableAppRoutine,
     [channels.routines]: service.routines, [channels.schedule]: service.schedule, [channels.enableRoutine]: service.enableRoutine,
     [channels.updateRoutine]: service.updateRoutine, [channels.runRoutine]: service.runRoutine, [channels.deleteRoutine]: service.deleteRoutine,
-    [channels.conversation]: service.conversation, [channels.send]: service.send,
+    [channels.conversation]: service.conversation, [channels.send]: (id, text, attachments) => service.send(id, text, attachments),
     [channels.stop]: service.stop, [channels.decide]: service.decide,
     [channels.workspace]: service.workspace,
     [channels.counterparts]: service.counterparts, [channels.templates]: service.templates, [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,
