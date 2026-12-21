@@ -46,8 +46,10 @@ export interface DesktopApi {
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */
   reportBadAnswer(runId: string): Promise<EvalCase>;
   workspace(): Promise<FolderStatus>;
-  /** Asks the owner for a folder in a system window. Null when they close it. */
-  chooseFolder(): Promise<FolderStatus | null>;
+  /** On this computer, asks the owner for a folder in a system window. Null when they close it. On a server, uses `path`, one of its own folders. */
+  chooseFolder(path?: string): Promise<FolderStatus | null>;
+  /** The folders a server offers for its project folder. */
+  folders(): Promise<string[]>;
   counterparts(): Promise<CounterpartProfile[]>;
   templates(): Promise<CounterpartTemplate[]>;
   createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
@@ -127,6 +129,7 @@ export const channels = {
   openLink: "opendual:open-link",
   workspace: "opendual:workspace",
   chooseFolder: "opendual:choose-folder",
+  folders: "opendual:folders",
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
   inbox: "opendual:inbox",

@@ -207,6 +207,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       if ((await workspace()).path !== path) await control("setFolder", path);
       return workspace();
     },
+    /** The folders a server offers. On this computer the owner picks one in a system window instead. */
+    folders: () => control("folders"),
     credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),
     async models(provider: unknown, baseUrl?: unknown) {
       const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });

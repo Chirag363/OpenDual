@@ -122,8 +122,10 @@ async function start() {
     [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.prompt]: service.prompt, [channels.spending]: service.spending, [channels.evals]: service.evals,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
-    // The path comes from the system window, never from the page.
-    [channels.chooseFolder]: async () => {
+    [channels.folders]: service.folders,
+    // On this computer the path comes from the system window, never from the page. A server takes only its own project folders.
+    [channels.chooseFolder]: async (path) => {
+      if (host.remote) return service.setFolder(path);
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
       return canceled || !filePaths[0] ? null : service.setFolder(filePaths[0]);
     },
