@@ -110,6 +110,10 @@ export interface DesktopApi {
   remote(): Promise<RemoteState>;
   /** Uses the host on another computer, over SSH. Without a token, reads it from the server with passwordless sudo. */
   connectRemote(input: ServerInput): Promise<ConnectResult>;
+  /** Asks for a private key file. Null when the owner cancels. */
+  chooseSshKey(): Promise<string | null>;
+  /** This app's own SSH key, made the first time. */
+  ownSshKey(): Promise<{ keyFile: string; publicKey: string }>;
   /** Switches to a saved server, or with null to this computer. The window reloads onto it. */
   switchComputer(id: string | null): Promise<RemoteState>;
   removeRemote(id: string): Promise<RemoteState>;
@@ -184,7 +188,7 @@ export const channels = {
   pairPhone: "opendual:pair-phone",
   revokePhone: "opendual:revoke-phone",
   cancelPairing: "opendual:cancel-pairing",
-  remote: "opendual:remote", connectRemote: "opendual:connect-remote", switchComputer: "opendual:switch-computer", removeRemote: "opendual:remove-remote",
+  remote: "opendual:remote", connectRemote: "opendual:connect-remote", chooseSshKey: "opendual:choose-ssh-key", ownSshKey: "opendual:own-ssh-key", switchComputer: "opendual:switch-computer", removeRemote: "opendual:remove-remote",
   status: "opendual:status",
   restartHost: "opendual:restart-host",
   openDataFolder: "opendual:open-data-folder",

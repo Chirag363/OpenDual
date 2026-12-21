@@ -164,6 +164,17 @@ export class RemoteHost {
     appendFileSync(file, `${before && !before.endsWith("\n") ? "\n" : ""}${line}\n`, { mode: 0o600 });
   }
 
+  /** This app's own SSH key, made on first use. The public half goes on the server. */
+  static async ownKey(directory: string): Promise<{ keyFile: string; publicKey: string }> {
+    const keyFile = join(directory, "opendual_ed25519");
+    if (!existsSync(keyFile)) {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const { error } = await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "opendual", "-f", keyFile]);
+      if (error) throw new Error("Could not make an SSH key. Turn on the OpenSSH Client in Windows optional features.");
+    }
+    return { keyFile, publicKey: readFileSync(`${keyFile}.pub`, "utf8").trim() };
+  }
+
   /** Opens a tunnel from a free local port to the server's host port. Resolves with the local port. */
   async open(): Promise<number> {
     const config = this.current();
@@ -205,6 +216,14 @@ export class RemoteHost {
 
 /** A server's key as ssh writes it to known_hosts, and the short form shown to the owner. */
 export interface HostKey { fingerprint: string; line: string }
+
+/** A file ssh can sign in with. The .pub half and PuTTY's own format are easy to pick by mistake. */
+export function checkKeyFile(path: string): string {
+  if (!/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(readFileSync(path, "utf8").trimStart())) {
+    throw new Error("That is not an OpenSSH private key. Choose the key without .pub at the end; export a PuTTY .ppk key in OpenSSH format first.");
+  }
+  return path;
+}
 
 function run(program: string, args: string[]): Promise<{ error: Error | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {

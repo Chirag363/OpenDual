@@ -10,7 +10,7 @@ import { webLink } from "../shared/web-link.ts";
 import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";
-import { RemoteHost } from "./remote.ts";
+import { checkKeyFile, RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
@@ -129,6 +129,11 @@ async function start() {
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
       return canceled || !filePaths[0] ? null : service.setFolder(filePaths[0]);
     },
+    [channels.chooseSshKey]: async () => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: "Choose your private SSH key", defaultPath: join(app.getPath("home"), ".ssh"), properties: ["openFile", "showHiddenFiles"] });
+      return canceled || !filePaths[0] ? null : checkKeyFile(filePaths[0]);
+    },
+    [channels.ownSshKey]: () => RemoteHost.ownKey(join(data, "ssh")),
     [channels.openLink]: (value) => {
       const url = webLink(value);
       if (!url) throw new Error("That link could not be opened.");

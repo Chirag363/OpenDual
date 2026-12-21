@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { loginOptions, RemoteHost, remoteInputSchema } from "../src/main/remote.ts";
+import { checkKeyFile, loginOptions, RemoteHost, remoteInputSchema } from "../src/main/remote.ts";
 
 let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "opendual-login-")); });
@@ -21,6 +21,14 @@ it("refuses a key path or port ssh could misread", () => {
   for (const bad of [{ port: 0 }, { port: 1.5 }, { keyFile: "key" }, { keyFile: `${directory}/a\nb` }]) {
     expect(remoteInputSchema.safeParse({ ...input, ...bad }).success).toBe(false);
   }
+});
+
+it("makes its own key once, and tells a private key from its public half", async () => {
+  const first = await RemoteHost.ownKey(directory);
+  expect(first.publicKey).toMatch(/^ssh-ed25519 \S+ opendual$/);
+  expect(await RemoteHost.ownKey(directory)).toEqual(first);
+  expect(checkKeyFile(first.keyFile)).toBe(first.keyFile);
+  expect(() => checkKeyFile(`${first.keyFile}.pub`)).toThrow("not an OpenSSH private key");
 });
 
 it("adds an accepted server key without touching the ones already known", async () => {
