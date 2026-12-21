@@ -50,7 +50,8 @@ export const controlResults = {
   appTools: z.array(appToolSettingSchema), setAppToolClass: z.null(),
   mcpServers: mcpServersSchema, removeMcpServer: mcpServersSchema,
   addMcpServer: z.object({ servers: mcpServersSchema, tools: z.number() }),
-  setFolder: z.null(),
+  /** The folders a server's project folder can be. Empty where any folder may be chosen. */
+  folders: z.array(z.string()), setFolder: z.null(),
   phone: phoneStateSchema, setPhone: phoneStateSchema, revokePhone: phoneStateSchema,
   pairPhone: pairingViewSchema, cancelPairing: z.null(),
 };

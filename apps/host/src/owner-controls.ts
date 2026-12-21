@@ -1,11 +1,13 @@
 // The owner's controls over one computer's Dual: keys, apps, MCP servers, the project folder and phones. The desktop
 // app runs this for its own host, and a server's host runs the same for itself (POST /v1/control), each with its own data.
+import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DEFAULT_OPENAI_BASE_URL } from "@opendual/core/providers/openai";
 import { keyKinds, settingsSchema, type KeyKind } from "@opendual/protocol";
 import type { AppsState, ControlMethod, ControlResult, CredentialState, PairingView, PhoneState } from "@opendual/protocol/controls";
 import { connectApp, disconnectApp, listAppTools, listConnections, searchApps } from "@opendual/tools/apps";
 import { z } from "zod";
-import { addServer, appToolClasses, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
+import { addServer, appToolClasses, isInside, listServers, removeServer, setAppToolClass, setWorkspaceFolder, usableFolder } from "./tools-config.ts";
 
 /** Where this computer keeps the owner's keys: the system's secure storage on a desktop, a private file on a server. */
 export interface KeyVault {
@@ -29,6 +31,8 @@ export interface OwnerControlOptions {
   dataDir: string;
   vault: KeyVault;
   phone?: PhoneControl;
+  /** On a server: the folder its project folder must be in. MCP servers there are web addresses only, never commands. */
+  serverRoot?: string;
   /** Whether a run is going, or waiting for the owner. */
   busy(): Promise<boolean>;
   /** Tools and keys are read when the host starts, so a change to them restarts it. */
@@ -50,7 +54,7 @@ function secret(input: unknown, problem: string): string | null {
   return result.data;
 }
 
-export function ownerControls({ dataDir, vault, phone, busy, restart }: OwnerControlOptions): OwnerControls {
+export function ownerControls({ dataDir, vault, phone, serverRoot, busy, restart }: OwnerControlOptions): OwnerControls {
   let pending: Promise<unknown> = Promise.resolve();
   /** One change at a time, each followed by the restart that puts it to use. */
   function update<T>(change: () => T | Promise<T>): Promise<T> {
@@ -79,6 +83,31 @@ export function ownerControls({ dataDir, vault, phone, busy, restart }: OwnerCon
   const phones = () => {
     if (!phone) throw new Error("Phone access is not available here.");
     return phone;
+  };
+  /** A server's folder may be named by its path or by its name alone, and is made if it is not there yet. */
+  const chosenFolder = (path: string) => {
+    if (serverRoot === undefined) return usableFolder(dataDir, path);
+    const root = realpathSync.native(serverRoot);
+    const wanted = resolve(root, path);
+    const outside = `Choose a folder in ${serverRoot}.`;
+    if (!isInside(root, wanted)) throw new Error(outside);
+    if (!existsSync(wanted)) {
+      let parent: string;
+      try {
+        parent = realpathSync.native(dirname(wanted));
+      } catch {
+        throw new Error("That folder could not be made. Make the folder it goes in first.");
+      }
+      if (!isInside(root, parent)) throw new Error(outside); // a link that leads out
+      try {
+        mkdirSync(wanted);
+      } catch {
+        throw new Error("That folder could not be made.");
+      }
+    }
+    const folder = usableFolder(dataDir, wanted);
+    if (!isInside(root, folder)) throw new Error(outside); // a link that leads out
+    return folder;
   };
   return {
     credential: async (kind, baseUrl) => vault.info(kindSchema.parse(kind), keyOrigin(baseUrl)),
@@ -120,6 +149,9 @@ export function ownerControls({ dataDir, vault, phone, busy, restart }: OwnerCon
     mcpServers: () => listServers(dataDir),
     /** Saves a server that answered. */
     async addMcpServer(input) {
+      if (serverRoot !== undefined && (input as { command?: unknown } | null)?.command) {
+        throw new Error("On a server, add MCP servers by web address.");
+      }
       const tools = await update(() => addServer(dataDir, input, vault));
       return { servers: await listServers(dataDir), tools };
     },
@@ -127,12 +159,18 @@ export function ownerControls({ dataDir, vault, phone, busy, restart }: OwnerCon
       await update(() => removeServer(dataDir, name));
       return listServers(dataDir);
     },
+    async folders() {
+      if (serverRoot === undefined) return [];
+      const root = realpathSync.native(serverRoot);
+      return [root, ...readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+        .map(({ name }) => join(root, name)).sort()];
+    },
     /** Makes `path` the project folder. The restart would cut off work, so nothing may be running. */
     async setFolder(path) {
       const wanted = z.string().trim().min(1).max(4096).parse(path);
       await update(async () => {
         if (await busy()) throw new Error("OpenDual is still working, or waiting for your answer. Finish or stop that first.");
-        setWorkspaceFolder(dataDir, usableFolder(dataDir, wanted));
+        setWorkspaceFolder(dataDir, chosenFolder(wanted));
       });
       return null;
     },
