@@ -8,35 +8,52 @@ import {
   runsSchema, sendMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
-import type { ControlMethod, ControlResult } from "@opendual/protocol/controls";
+import { controlResponseSchema, controlResults, type ControlMethod, type ControlResult } from "@opendual/protocol/controls";
 import { ownerControls, type PhoneControl } from "@opendual/host/owner-controls";
+import { isInside } from "@opendual/host/tools-config";
 import { z } from "zod";
 import { realpathSync } from "node:fs";
-import { isInside } from "@opendual/host/tools-config";
-import type { FolderStatus } from "../shared/bridge.ts";
+import type { AppsState, FolderStatus } from "../shared/bridge.ts";
 import { isOpenAiPage, webLink } from "../shared/web-link.ts";
 import type { Credentials } from "./credentials.ts";
 import { RemoteHost, remoteInputSchema } from "./remote.ts";
 import type { Supervisor } from "./supervisor.ts";
 
+/** Checking an MCP server or an app can take a while; the host has its own, shorter limits. */
+const CONTROL_MS = 60_000;
+
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
 
 export function hostService(supervisor: Supervisor, credentials: Credentials, openExternal: (url: string) => Promise<void>, phone?: PhoneControl) {
-  /** This computer's own keys, apps, MCP servers, folder and phones. They work without its host, so a broken key can be replaced. */
+  /** This computer's keys, apps, MCP servers, folder and phones. They work without its host, so a broken key can be replaced. */
   const own = ownerControls({
     dataDir: supervisor.dataDirectory, vault: credentials, phone,
-    busy: async () => (await (await supervisor.client()).request("/v1/inbox", inboxSchema)).active.length > 0,
-    restart: () => supervisor.restart(),
+    busy: async () => (await (await supervisor.local()).request("/v1/inbox", inboxSchema)).active.length > 0,
+    restart: () => supervisor.restartLocal(),
   });
+  /** The same controls on the computer the window shows. A server runs them in its own host, on its own keys and data. */
   async function control<M extends ControlMethod>(method: M, ...args: unknown[]): Promise<ControlResult<M>> {
-    // These settings live on this computer; a server would not get them.
-    if (supervisor.remote) throw new Error(`This is set on ${supervisor.remote.name}, not here. On the server, run: sudo opendual setup`);
-    return own[method](...args);
+    const server = supervisor.remote;
+    if (!server) return own[method](...args);
+    const client = await supervisor.client();
+    const answer = await client.request("/v1/control", controlResponseSchema, { method, args }, "POST", CONTROL_MS).catch((error: unknown) => {
+      if ((error as { status?: unknown }).status !== 404) throw error;
+      throw new Error(`OpenDual on ${server.name} is older than this app, so this cannot be set from here yet. Update OpenDual on the server first.`);
+    });
+    const value = controlResults[method].parse(answer.value) as ControlResult<M>;
+    if (answer.restarting) await supervisor.restarted(answer.started);
+    return value;
   }
-  const folderStatus = (status: WorkspaceStatus): FolderStatus =>
-    ({ ...status, own: status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path) });
+  const folderStatus = (status: WorkspaceStatus): FolderStatus => ({
+    ...status, own: !supervisor.remote && status.path !== null && isInside(realpathSync.native(supervisor.dataDirectory), status.path),
+  });
   const workspace = async () => folderStatus(await (await supervisor.client()).request("/v1/workspace", workspaceStatusSchema));
+  // The list of apps shows even when a server cannot say which are connected.
+  const apps = (): Promise<AppsState> => control("apps").catch((error: unknown) => {
+    if (!supervisor.remote) throw error;
+    return { key: { source: "missing", available: true }, connections: [], error: error instanceof Error ? error.message : "Could not read your apps." };
+  });
   return {
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
@@ -220,7 +237,7 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       const value = settingsSchema.parse(input);
       return (await supervisor.client()).request("/v1/settings", settingsSchema, value, "PUT");
     },
-    apps: () => control("apps"),
+    apps,
     searchApps: (query: unknown) => control("searchApps", query),
     /** Opens the app's sign-in page in the owner's browser. */
     async connectApp(slug: unknown) {
