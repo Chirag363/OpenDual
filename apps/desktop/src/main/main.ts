@@ -205,8 +205,9 @@ async function start() {
     }
     return;
   }
-  void host.client().catch(() => {});
-  if (phone.enabled && !host.remote) void phone.start().catch(() => {}); // a failure shows in Settings
+  void host.local().catch(() => {});
+  if (host.remote) void host.client().catch(() => {});
+  if (phone.enabled) void phone.start().catch(() => {}); // a failure shows in Settings
   await window.loadFile(mainFile);
 }
 
