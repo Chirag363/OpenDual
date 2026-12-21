@@ -4,13 +4,8 @@ import { dirname } from "node:path";
 import { safeStorage } from "electron";
 import { keyKinds, type KeyKind } from "@opendual/protocol";
 import { z } from "zod";
+import { environmentKeys, workerEnvironment, type SavedKeys } from "@opendual/host/saved-keys";
 import type { CredentialState } from "../shared/bridge.ts";
-import { workerEnvironment, type SavedKeys } from "@opendual/host/saved-keys";
-
-const environmentKeys: Record<KeyKind, string[]> = {
-  anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
-  "openai-compatible": ["OPENAI_API_KEY"],
-};
 
 const mcpTokenSchema = z.object({ name: z.string(), url: z.string(), token: z.string().min(1) });
 
