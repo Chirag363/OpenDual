@@ -23,6 +23,7 @@ preflight() {
         command -v "$tool" >/dev/null || fail "Install $tool first."
     done
     [[ $(node -p 'process.versions.node.split(".")[0]') == 24 ]] || fail "Install Node.js 24."
+    [[ ! -d $data/host || $(stat -c %u "$data/host") != 10001 ]] || fail "OpenDual already runs here with Docker. Use one kind of install on a server."
     [[ $(df -Pk /opt | awk 'NR==2 {print $4}') -ge 1048576 ]] || fail "At least 1 GiB free disk is required in /opt."
 }
 
