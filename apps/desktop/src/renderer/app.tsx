@@ -584,7 +584,10 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
-      {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => {
+        setSettingsOpen(false);
+        void api.counterparts().then(setProfiles).catch(() => {}); // their access may have changed there
+      }} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
       {dualOpen && dual?.dual && <DualPage api={api} dual={dual.dual} profiles={profiles} dismiss={() => setDualOpen(false)} saved={(state) => { setDual(state); setDualOpen(false); }} reload={reload} />}

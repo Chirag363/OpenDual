@@ -299,7 +299,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   }
 
   async function execute(tool: Tool, input: unknown): Promise<{ content: string; isError: boolean }> {
-    const timeout = AbortSignal.timeout(limits.toolTimeoutMs);
+    const timeoutMs = tool.timeoutMs ?? limits.toolTimeoutMs;
+    const timeout = AbortSignal.timeout(timeoutMs);
     const toolSignal = AbortSignal.any([signal, timeout]);
     const aborted = whenAborted(toolSignal).then(() => { throw new Error("aborted"); });
     try {
@@ -310,7 +311,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       }), aborted]);
       return { content, isError: false };
     } catch (error) {
-      if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${limits.toolTimeoutMs} ms.`, isError: true };
+      if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${timeoutMs} ms.`, isError: true };
       return { content: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true };
     }
   }

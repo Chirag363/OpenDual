@@ -17,9 +17,10 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   list_counterparts: { label: "See your other Duals", detail: "Lists who handles what and what each may use" },
   propose_counterpart: { label: "Propose a new Dual", detail: "Shows a card where you name it and choose what it may use", alwaysAsks: true },
   list_files: { label: "List files", detail: "Shows what is in your project folder" },
-  read_file: { label: "Read a file", detail: "Opens text files in your project folder" },
-  write_file: { label: "Save a file", detail: "Creates or replaces a file in your project folder" },
+  read_file: { label: "Read and search files", detail: "Opens text files in your project folder and finds text in them" },
+  write_file: { label: "Save a file", detail: "Creates, changes or replaces a file in your project folder" },
   git_changes: { label: "Read code changes", detail: "Shows what changed in your project since the last commit" },
+  web_search: { label: "Search the web", detail: "Uses your AI model's own search, which some providers charge a little for" },
   web_fetch: { label: "Open a web page", detail: "Reads a public page by its address" },
   run_shell: { label: "Run a command", detail: "Runs one command in your project folder", alwaysAsks: true },
 };

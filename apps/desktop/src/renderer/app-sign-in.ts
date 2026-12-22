@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from "react";
+import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
+import { errorText } from "../shared/model-setup.ts";
+import { appName } from "./app-name.ts";
+
+const POLL_MS = 2000;
+/** Composio drops a sign-in that is not finished in ten minutes. */
+const GIVE_UP_MS = 600_000;
+
+/** An account that worked once and needs the owner to sign in again. A sign-in never finished is not one. */
+export const needsSignIn = ({ status }: AppConnection) => status === "EXPIRED" || status === "INACTIVE" || status === "REVOKED";
+
+/**
+ * How a sign-in went, from the accounts before it and now. Every sign-in makes a new account, even for the same person.
+ * When it replaces an account, another sign-in that was already open does not count: its access would go to the wrong account.
+ */
+export function signInOutcome(app: string, before: readonly AppConnection[], now: readonly AppConnection[], replaces?: string): AppConnection | "failed" | undefined {
+  const old = new Map(before.map((item) => [item.id, item.status]));
+  const changed = now.filter((item) => item.app === app && old.get(item.id) !== item.status);
+  return changed.find((item) => item.status === "ACTIVE" && (!replaces || item.id === replaces || !old.has(item.id)))
+    ?? (changed.some((item) => !old.has(item.id) && (item.status === "FAILED" || item.status === "EXPIRED")) ? "failed" : undefined);
+}
+
+const count = (value: number, one: string) => `${value} ${one}${value === 1 ? "" : "s"}`;
+
+/** Signs in to an app in the browser and watches for it to finish. Signing in again gives what used the old account the new one. */
+export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => void) {
+  const [waiting, setWaiting] = useState<{ app: string; before: AppConnection[]; replaces?: string }>();
+  const [starting, setStarting] = useState("");
+  const [problem, setProblem] = useState("");
+  const [done, setDone] = useState<{ account: AppConnection; again: boolean; text: string }>();
+  const report = useRef(changed);
+  report.current = changed;
+
+  async function start(app: string, replaces?: string) {
+    setStarting(app);
+    setProblem("");
+    setDone(undefined);
+    try {
+      const { connections, error } = await api.apps();
+      if (error) throw new Error(error);
+      await api.connectApp(app);
+      setWaiting({ app, before: connections, ...(replaces && { replaces }) });
+    } catch (error) {
+      setProblem(errorText(error, `Could not connect ${appName(app)}.`));
+    } finally {
+      setStarting("");
+    }
+  }
+
+  /** Gives the bots and automations of an account that stopped working a working one, then drops the old one. */
+  async function move(account: AppConnection, from: string) {
+    try {
+      if (account.id !== from) {
+        const { bots, automations } = await api.moveAppAccess({ from, to: account.id });
+        const used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
+        setDone({ account, again: true, text: `${appName(account.app)} works again${used ? `, also for the ${used} that used it` : ""}.` });
+        report.current(await api.disconnectApp(from).catch(() => api.apps()));
+      } else setDone({ account, again: true, text: `${appName(account.app)} works again.` });
+    } catch (error) {
+      setProblem(`You are signed in, but your bots still use the old sign-in. ${errorText(error, "Try again.")}`);
+    }
+  }
+
+  useEffect(() => {
+    if (!waiting) return;
+    const { app, before, replaces } = waiting;
+    const started = Date.now();
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      const state = await api.apps().catch(() => undefined);
+      if (!live) return;
+      const outcome = state && !state.error && signInOutcome(app, before, state.connections, replaces);
+      if (state && !state.error) report.current(state);
+      if (!outcome && Date.now() - started < GIVE_UP_MS) {
+        timer = setTimeout(() => void check(), POLL_MS);
+        return;
+      }
+      setWaiting(undefined);
+      if (!outcome || outcome === "failed") setProblem(`Signing in to ${appName(app)} did not finish. Try again.`);
+      else if (replaces) void move(outcome, replaces);
+      else setDone({ account: outcome, again: false, text: `${appName(app)} is connected.` });
+    };
+    timer = setTimeout(() => void check(), POLL_MS);
+    return () => { live = false; clearTimeout(timer); };
+    // Only a new sign-in starts a new watch.
+  }, [api, waiting]);
+
+  return { start, move, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), starting, problem, done };
+}

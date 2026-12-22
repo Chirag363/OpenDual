@@ -3,7 +3,7 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { X } from "lucide-react";
 import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Dual, Settings } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
-import { appName } from "./apps.tsx";
+import { appName } from "./app-name.ts";
 import { avatarPresetForTemplate, colorKey } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import { FolderPicker } from "./folder.tsx";
@@ -148,7 +148,7 @@ export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
             {dual && <><dt>Area</dt><dd>{dual.areas.find(({ id }) => id === draft.areaId)?.name ?? "None"}</dd></>}
             <dt>Handles</dt><dd>{draft.responsibilities.split("\n").filter((line) => line.trim()).join(", ") || "Nothing listed yet"}</dd>
             <dt>Files</dt><dd>{input?.workspace ? `${input.workspace.access === "write" ? "Read and write" : "Read only"} in ${input.workspace.root}` : "No access"}</dd>
-            <dt>Web pages</dt><dd>{draft.web ? "Can open them" : "No access"}</dd>
+            <dt>Web</dt><dd>{draft.web ? "Searches and opens pages" : "No access"}</dd>
             <dt>Apps</dt><dd>{draft.apps.map((item) => `${appName(item.app)}${item.label ? ` (${item.label})` : ""}: available actions`).join(", ") || "None"}</dd>
             {draft.servers.length > 0 && <><dt>MCP servers</dt><dd>{draft.servers.map((item) => item.name).join(", ")}</dd></>}
             <dt>Without asking</dt><dd>It uses everything listed here on its own, including saving, sending and changing things</dd>

@@ -66,6 +66,7 @@ const api: DesktopApi = {
   searchApps: (query) => ipcRenderer.invoke(channels.searchApps, query),
   connectApp: (slug) => ipcRenderer.invoke(channels.connectApp, slug),
   disconnectApp: (id) => ipcRenderer.invoke(channels.disconnectApp, id),
+  moveAppAccess: (input) => ipcRenderer.invoke(channels.moveAppAccess, input),
   appTools: (app) => ipcRenderer.invoke(channels.appTools, app),
   setAppToolClass: (slug, toolClass) => ipcRenderer.invoke(channels.setAppToolClass, slug, toolClass),
   mcpServers: () => ipcRenderer.invoke(channels.mcpServers),

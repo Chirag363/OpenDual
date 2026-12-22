@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_COUNTERPART_ID, type PromptPreview, type Settings } from "@opendual/protocol";
 import type { AppsState, DesktopApi, HostStatus, PhoneState } from "../shared/bridge.ts";
+import { appName } from "./app-name.ts";
+import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { checkConnection, errorText, presetOf, type Check } from "../shared/model-setup.ts";
 
@@ -14,6 +16,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
   const [phone, setPhone] = useState<PhoneState>();
   const [report, setReport] = useState<string>();
   const [prompt, setPrompt] = useState<PromptPreview>();
+  const signIn = useAppSignIn(api, setApps);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [refresh, again] = useState(0);
@@ -84,13 +87,14 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
         {apps.error && <p className="inline-error">{apps.error}</p>}
         {!apps.connections.length && !apps.error && <p className="key-state">No apps connected yet.</p>}
         <ul className="status-list">{apps.connections.map((connection) => <li key={connection.id}>
-          <span><span className={`dot ${connection.status === "ACTIVE" ? "dot-green" : ""}`} /> {connection.app}{connection.alias ? ` · ${connection.alias}` : ""}</span>
+          <span><span className={`dot ${connection.status === "ACTIVE" ? "dot-green" : ""}`} /> {appName(connection.app)}{connection.alias ? ` · ${connection.alias}` : ""}</span>
           {connection.status === "ACTIVE" ? <span className="settings-note">Connected</span>
-            : <button type="button" className="quiet-button" disabled={Boolean(busy)}
-              onClick={() => void act(connection.id, () => api.connectApp(connection.app))}>Reconnect</button>}
+            : needsSignIn(connection) ? <button type="button" className="quiet-button" disabled={Boolean(busy || signIn.waiting || signIn.starting)}
+              onClick={() => void signIn.start(connection.app, connection.id)}>Reconnect</button> : <span className="settings-note">Sign-in not finished</span>}
         </li>)}</ul>
-        {apps.connections.some(({ status }) => status !== "ACTIVE") && <p className="settings-note">Reconnect opens the app's sign-in page in your browser.
-          Check again here when you are done.</p>}
+        {signIn.problem && <p className="inline-error" role="alert">{signIn.problem}</p>}
+        {(signIn.waiting || signIn.done) && <p className="key-state" role="status">{signIn.waiting ? `Finish signing in to ${appName(signIn.waiting)} in your browser.` : signIn.done!.text}</p>}
+        {apps.connections.some(needsSignIn) && <p className="settings-note">Reconnect opens the app's sign-in page. Use the same account: the bots and automations that used it carry on.</p>}
       </>}
     </fieldset>
     <fieldset>

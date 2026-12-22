@@ -4,7 +4,8 @@ import { Blocks, Brain, FolderOpen, Globe, Plug, SquareTerminal, type LucideIcon
 import { DEFAULT_COUNTERPART_ID, type Abilities, type AppGrant, type CounterpartProfile, type ServerGrant } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { appName } from "./apps.tsx";
+import { appName } from "./app-name.ts";
+import { useAppSignIn } from "./app-sign-in.ts";
 import { logoOf } from "./logo.tsx";
 
 /** Everything the owner can let a counterpart use. */
@@ -29,7 +30,7 @@ const list = (items: string[]) => items.length > 3 ? `${items.slice(0, 2).join("
 export function accessSummary(profile: CounterpartProfile | undefined, folder: string | null): string {
   if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Uses available tools automatically";
   const { access, web, apps, servers } = grantsOf(profile, folder);
-  const uses = [...new Set([...apps.map((item) => appName(item.app)), ...servers.map((item) => item.name), ...(web ? ["web pages"] : [])])];
+  const uses = [...new Set([...apps.map((item) => appName(item.app)), ...servers.map((item) => item.name), ...(web ? ["the web"] : [])])];
   const acts = servers.length > 0 || apps.some((item) => item.access === "write");
   const parts = [
     access !== "none" && "Reads your project",
@@ -84,7 +85,7 @@ const tokens = (count: number) => `about ${count < 1000 ? count : `${(count / 10
 const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
 
 /** A row for everything that can be granted: what it is, what it allows, and a control to change it. */
-export function AbilityPicker({ api, name, folder, grants, change, disabled, suggested, others = [], paused = false, openApps }: {
+export function AbilityPicker({ api, name, folder, grants, change, disabled, suggested, others = [], paused = false, openApps, moved }: {
   api: DesktopApi;
   name: string;
   folder: string | null;
@@ -98,10 +99,12 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
   /** Settings is open over this; what can be granted is read again when it closes. */
   paused?: boolean;
   openApps?: () => void;
+  /** Saved bots now use a new sign-in, so their profiles must be read again. Without it, signing in again is left to Settings. */
+  moved?: () => void;
 }) {
   const [abilities, setAbilities] = useState<Abilities>();
   const [apps, setApps] = useState<AppsState>();
-  const [waiting, setWaiting] = useState("");
+  const signIn = useAppSignIn(api, setApps);
   const [problem, setProblem] = useState("");
 
   useEffect(() => {
@@ -114,31 +117,10 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     return () => { current = false; };
   }, [api, paused]);
 
-  // After Connect, watch for the browser sign-in to finish (at most ten minutes).
-  useEffect(() => {
-    if (!waiting) return;
-    let current = true;
-    const started = Date.now();
-    const timer = setInterval(() => {
-      if (Date.now() - started > 600_000) return setWaiting("");
-      void api.apps().then((value) => {
-        if (!current) return;
-        setApps(value);
-        if (value.connections.some((item) => item.app === waiting && item.status === "ACTIVE")) setWaiting("");
-      }).catch(() => {});
-    }, 3000);
-    return () => { current = false; clearInterval(timer); };
-  }, [api, waiting]);
-
-  async function connect(app: string) {
-    setProblem("");
-    try {
-      await api.connectApp(app);
-      setWaiting(app);
-    } catch (error) {
-      setProblem(errorText(error, `Could not connect ${appName(app)}.`));
-    }
-  }
+  const again = signIn.done?.again;
+  useEffect(() => { if (again) moved?.(); // the parent passes a new function on every render
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [again]);
 
   const hasKey = apps && apps.key.source !== "missing";
   const rows = apps ? appRows(apps.connections, grants.apps, hasKey ? suggested : []) : [];
@@ -151,16 +133,16 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
   });
 
   return <div className="abilities">
-    {problem && <p role="alert" className="inline-error">{problem}</p>}
+    {(problem || signIn.problem) && <p role="alert" className="inline-error">{problem || signIn.problem}</p>}
     <Ability icon={FolderOpen} name="Project folder"
       title={folder ? join(folder, grants.access !== "none" && abilities?.files ? tokens(abilities.files[grants.access]) : undefined) : undefined}
       detail={!folder ? "No folder set up" : grants.access === "write" ? "Reads and writes files" : grants.access === "read" ? "Reads files only" : "No file access"}>
       {folder ? <Switch label={`Let ${name} ${grants.access === "read" ? "read" : "read and save"} files in the project folder`} on={grants.access !== "none"} disabled={disabled}
         change={(on) => change({ access: on ? "write" : "none" })} /> : "Off"}
     </Ability>
-    <Ability icon={Globe} name="Web pages" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
-      detail="Opens pages by address">
-      <Switch label={`Let ${name} open web pages`} on={grants.web} disabled={disabled} change={(web) => change({ web })} />
+    <Ability icon={Globe} name="Web" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
+      detail="Searches the web and opens pages">
+      <Switch label={`Let ${name} use the web`} on={grants.web} disabled={disabled} change={(web) => change({ web })} />
     </Ability>
 
     <h4>Apps</h4>
@@ -174,13 +156,15 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       const also = sharing(row.account);
       return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} name={row.label ? `${row.name} · ${row.label}` : row.name}
         detail={join(
-          waiting === row.app && !row.connected ? "Sign in in your browser" : !row.account ? "Not connected"
-            : !row.connected ? (apps?.error ? "Could not check the connection" : "No longer connected") : undefined,
+          signIn.waiting === row.app && !row.connected ? "Finish signing in in your browser" : !row.account ? "Not connected"
+            : !row.connected ? (apps?.error ? "Could not check the connection" : "Stopped working. Sign in with the same account.") : undefined,
           also.length > 0 && `Also used by ${also.join(", ")}`,
         )}>
+        {moved && row.account && !row.connected && !apps?.error && <button type="button" className="quiet-button" disabled={disabled || Boolean(signIn.waiting || signIn.starting)}
+          onClick={() => void signIn.start(row.app, row.account)}>Sign in again</button>}
         {row.account ? <Switch label={`Let ${name} use ${row.name}${row.label ? ` ${row.label}` : ""}`} on={row.access !== "none"} disabled={disabled || (!row.connected && row.access === "none")}
           change={(on) => change({ apps: withApp(grants.apps, row, on ? "write" : "none") })} />
-          : <button type="button" className="button button-line" disabled={disabled || waiting === row.app} onClick={() => void connect(row.app)}>Connect</button>}
+          : <button type="button" className="button button-line" disabled={disabled || Boolean(signIn.waiting || signIn.starting)} onClick={() => void signIn.start(row.app)}>Connect</button>}
       </Ability>;
     })}
 

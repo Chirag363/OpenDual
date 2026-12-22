@@ -1,7 +1,7 @@
 // OpenDual's feature guide: the one text behind the opendual_help tool and docs/guide.md, which a test writes from it.
 // Describe only what works today, with the names the app shows.
 
-export const topicIds = ["models", "apps", "automations", "bots", "files", "memory", "phone", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
+export const topicIds = ["models", "apps", "automations", "bots", "files", "web", "memory", "phone", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
   { id: "models", title: "Choose a model", text: `1. Open **Settings → Model** and pick a provider.
@@ -10,10 +10,10 @@ export const guide: readonly { id: (typeof topicIds)[number]; title: string; tex
 
 A Claude subscription can't be used; Claude needs an API key. Each bot can have its own model, and one chat can use a different one.` },
   { id: "apps", title: "Connect Gmail, Calendar and other apps", text: `1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
-2. Find the app and choose **Connect**, then sign in on the page that opens in your browser.
-3. To let a bot use the account, open its panel, go to **Abilities** and turn the account on, as read only or read and write.
+2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
+3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
-If an account stops working, choose **Reconnect** in **Settings → Status**. Apps you connected inside ChatGPT are not used here.` },
+If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.` },
   { id: "automations", title: "Automations and reminders", text: `Ask in a chat, for example "every weekday at 8, summarize my new email", or open **Automations** in the sidebar and choose **New automation**. There you can also edit, pause, run or delete one, and see reminders.
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
@@ -32,7 +32,14 @@ Or ask your Dual in a chat, for example "make me a bot that tracks my invoices".
 Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.` },
   { id: "files", title: "Project folder", text: `Choose the one folder OpenDual's file tools work in under **Settings → Project folder**. Until you choose one, files go in OpenDual's own folder.
 
-After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.` },
+After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.
+
+Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. They work with text files; PDF, Word and Excel files can't be read yet. Hidden files, installed packages and build folders are left out of a search.` },
+  { id: "web", title: "Search the web", text: `Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.
+
+Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
+
+Only the question is sent for a search, not your chat.` },
   { id: "memory", title: "Memory and notes about you", text: `Tell your Dual to remember something, or to forget it. **Settings → Memory** lists saved facts; there you can share one with your other bots or forget it. Each bot otherwise has its own memory.
 
 **Settings → About you** holds your name, time zone and the notes every Dual follows.` },
@@ -53,8 +60,8 @@ One phone can hold several computers and servers. Tap the name under **OpenDual*
 The first time, OpenDual shows the server's own key for you to accept. Switch between this computer and your servers at the bottom of the sidebar.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Adding one restarts the local host, which stops work in progress.` },
-  { id: "spending", title: "Spending and limits", text: `**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.` },
+  { id: "spending", title: "Spending and limits", text: `**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 
 **Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.` },

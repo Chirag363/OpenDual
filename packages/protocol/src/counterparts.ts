@@ -148,7 +148,7 @@ export const counterpartProfileSchema = z.strictObject({
   }).nullable().optional(),
   apps: z.array(appGrantSchema).max(50).refine(unique<AppGrant>((item) => item.account), "Grant each account once.").optional(),
   servers: z.array(serverGrantSchema).max(50).refine(unique<ServerGrant>((item) => item.name), "Grant each server once.").optional(),
-  /** May open public web pages, under the owner's approval rules. */
+  /** May search the web and open public pages, under the owner's approval rules. */
   web: z.boolean().optional(),
   mode: z.enum(["copilot", "supervised", "autonomous"]),
   status: z.enum(["active", "archived"]),

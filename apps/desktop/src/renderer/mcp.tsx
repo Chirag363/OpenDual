@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BookOpen, Globe, GitPullRequest, Library, Server, Terminal, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Plug, Plus, Search, Server, Terminal, Trash2 } from "lucide-react";
 import { Logo } from "./logo.tsx";
+import { findServers, mcpPresets, presetLogo, presetOf, type McpPreset } from "./mcp-catalog.ts";
 import type { DesktopApi, McpServerInfo } from "../shared/bridge.ts";
 
 const message = (error: unknown, fallback: string) => error instanceof Error
@@ -9,22 +10,12 @@ const message = (error: unknown, fallback: string) => error instanceof Error
 
 const commandExample = (windows: boolean) => `${windows ? "cmd.exe /d /c " : ""}npx -y @modelcontextprotocol/server-memory`;
 
-interface Preset { name: string; title: string; about: string; url: string; token: "none" | "optional" | "required"; tokenUrl?: string; icon: LucideIcon }
-/** Remote servers that work with no sign-in or with a token pasted once. */
-const presets: Preset[] = [
-  { name: "context7", title: "Context7", about: "Current docs for code libraries", url: "https://mcp.context7.com/mcp", token: "none", icon: Library },
-  { name: "deepwiki", title: "DeepWiki", about: "Ask about GitHub repos", url: "https://mcp.deepwiki.com/mcp", token: "none", icon: BookOpen },
-  { name: "github", title: "GitHub", about: "Issues and pull requests", url: "https://api.githubcopilot.com/mcp/", token: "required",
-    tokenUrl: "https://github.com/settings/personal-access-tokens", icon: GitPullRequest },
-  { name: "huggingface", title: "Hugging Face", about: "Models, datasets and Spaces", url: "https://huggingface.co/mcp", token: "optional",
-    tokenUrl: "https://huggingface.co/settings/tokens", icon: Globe },
-];
-
 export function McpSection({ api, server: remote }: { api: DesktopApi; server?: string }) {
   const [servers, setServers] = useState<McpServerInfo[]>();
   const [kind, setKind] = useState<"url" | "command">("url");
   const [form, setForm] = useState({ name: "", url: "", token: "", command: "" });
-  const [tokenFor, setTokenFor] = useState<Preset>();
+  const [tokenFor, setTokenFor] = useState<McpPreset>();
+  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
@@ -55,7 +46,7 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
     }
   }
 
-  function pick(preset: Preset) {
+  function pick(preset: McpPreset) {
     if (preset.token === "none") return void add({ name: preset.name, url: preset.url });
     setKind("url");
     setTokenFor(preset);
@@ -68,68 +59,85 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
     void add(kind === "url" ? { name: form.name, url: form.url, ...(form.token ? { token: form.token } : {}) } : { name: form.name, command: form.command });
   }
 
-  const added = new Set(servers?.map((server) => server.name));
+  const wanted = query.trim();
+  const matches = findServers(wanted).filter((preset) => !servers?.some((server) => server.name === preset.name || server.target === preset.url));
+  const mine = servers?.filter((server) => !wanted || `${server.name} ${presetOf(server.target)?.title ?? ""} ${server.target}`.toLowerCase().includes(wanted.toLowerCase())) ?? [];
+  const lists = [
+    { label: "Ready to use", presets: matches.filter(({ token }) => token !== "required") },
+    { label: "Needs a token", presets: matches.filter(({ token }) => token === "required") },
+  ].filter(({ presets }) => presets.length > 0);
+
+  const addForm = <>
+    <h4 className="apps-heading">{tokenFor ? `Add ${tokenFor.title}` : "Add your own"}</h4>
+    <form className="mcp-form" onSubmit={submit}>
+      {!tokenFor && !remote && <div className="segmented" role="radiogroup" aria-label="Server type">
+        <label><input type="radio" name="mcp-kind" checked={kind === "url"} onChange={() => setKind("url")} /><Server aria-hidden="true" />Web address</label>
+        <label><input type="radio" name="mcp-kind" checked={kind === "command"} onChange={() => setKind("command")} /><Terminal aria-hidden="true" />Command on this computer</label>
+      </div>}
+      {!tokenFor && <div className="settings-grid">
+        <label>Name<input required maxLength={32} pattern="[A-Za-z0-9\-]+" placeholder="my-server" value={form.name}
+          onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+        {kind === "url" ? <label>Address<input required type="url" maxLength={2048} placeholder="https://example.com/mcp" value={form.url}
+          onChange={(event) => setForm({ ...form, url: event.target.value })} /></label>
+          : <label>Command<input required maxLength={1000} placeholder={commandExample(navigator.platform.startsWith("Win"))} value={form.command}
+            onChange={(event) => setForm({ ...form, command: event.target.value })} /></label>}
+      </div>}
+      {kind === "url" && <label className="mcp-token">{tokenFor?.token === "required" ? "Token" : "Token (optional)"}
+        <input ref={tokenInput} type="password" autoComplete="off" required={tokenFor?.token === "required"} maxLength={4096}
+          placeholder={tokenFor ? "Paste the token here" : "Sent as a Bearer token in the Authorization header"} value={form.token} onChange={(event) => setForm({ ...form, token: event.target.value })} />
+      </label>}
+      <div className="mcp-actions">
+        {tokenFor?.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(tokenFor.tokenUrl!)}>Create a {tokenFor.title} token</button>}
+        {tokenFor && <button type="button" className="quiet-button" onClick={() => { setTokenFor(undefined); setForm({ name: "", url: "", token: "", command: "" }); }}>Cancel</button>}
+        <button type="submit" className="button button-primary">{busy && !mcpPresets.some((preset) => preset.name === busy && preset.token === "none") ? "Checking" : "Add server"}</button>
+      </div>
+    </form>
+    {kind === "command" && <p className="settings-note">Put a part that contains spaces in double quotes.</p>}
+  </>;
+
   return (
     <div>
       <fieldset disabled={Boolean(busy)}>
         <legend>MCP servers</legend>
-        <p className="settings-note">Give OpenDual tools from any server that speaks MCP. Adding one checks that it answers, then restarts OpenDual.
+        <p className="settings-note">Extra tools for your Dual. Adding one restarts OpenDual.
           {remote && ` These are ${remote}'s own, separate from this computer's.`}</p>
-        {servers && servers.length > 0 && <ul className="device-list">
-          {servers.map((server) => <li key={server.name} className="connected">
-            <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.signedIn ? " · token saved" : ""}</small></span>
-            <button type="button" className="quiet-button" onClick={() => {
-              setBusy(server.name);
-              void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))
-                .finally(() => setBusy(""));
-            }}>Remove</button>
-          </li>)}
-        </ul>}
-        {servers?.length === 0 && <p className="key-state">No servers added yet.</p>}
+        <label className="settings-search catalog-search"><Search aria-hidden="true" />
+          <input type="search" aria-label="Search MCP servers" placeholder="Search servers, for example GitHub" maxLength={100} value={query}
+            onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
         {done && <p className="key-state" role="status">{done}</p>}
         {problem && <p className="inline-error" role="alert">{problem}</p>}
+        {tokenFor && addForm}
 
-        <h4 className="apps-heading">Quick add</h4>
-        <ul className="app-grid">
-          {presets.map((preset) => {
-            const on = added.has(preset.name);
-            return <li key={preset.name} className={`app-card ${on ? "app-card-on" : ""}`}>
-              <Logo id={preset.name} name={preset.title} icon={preset.icon} />
-              <span className="app-text"><strong>{preset.title}</strong>
-                <small>{on ? <><span className="dot dot-green" aria-hidden="true" />Added</> : preset.token === "required" ? "Needs a token" : preset.about}</small>
-              </span>
-              {!on && <button type="button" className="button button-line app-connect" onClick={() => pick(preset)}>{busy === preset.name ? "Checking" : "Add"}</button>}
+        {mine.length > 0 && <>
+          <h4 className="apps-heading">Added</h4>
+          <ul className="connected-list">{mine.map((server) => {
+            const preset = presetOf(server.target);
+            // Two servers can share a listed address, so one the owner named keeps its name.
+            const title = preset?.name === server.name ? preset.title : server.name;
+            return <li key={server.name} className="connected-row">
+              <Logo id={preset ? presetLogo(preset) : ""} name={server.name} icon={Plug} />
+              <span className="app-text"><strong>{title}</strong>{!preset && <small title={server.target}>{server.target}</small>}</span>
+              <button type="button" className="icon-button" aria-label={`Remove ${title}`} title="Remove" onClick={() => {
+                setBusy(server.name);
+                void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))
+                  .finally(() => setBusy(""));
+              }}><Trash2 aria-hidden="true" /></button>
             </li>;
-          })}
-        </ul>
+          })}</ul>
+        </>}
+        {lists.map(({ label, presets }) => <Fragment key={label}>
+          <h4 className="apps-heading">{label}</h4>
+          <ul className="app-grid">{presets.map((preset) => <li key={preset.name} className="app-card">
+            <Logo id={presetLogo(preset)} name={preset.title} />
+            <span className="app-text"><strong>{preset.title}</strong><small>{busy === preset.name ? "Checking" : preset.about}</small></span>
+            <button type="button" className="icon-button app-add" aria-label={`Add ${preset.title}`} onClick={() => pick(preset)}><Plus aria-hidden="true" /></button>
+          </li>)}</ul>
+        </Fragment>)}
+        {wanted && !lists.length && !mine.length && <p className="key-state" role="status">No server matches “{wanted}”. If you know its address, add it below.</p>}
 
-        <h4 className="apps-heading">{tokenFor ? `Add ${tokenFor.title}` : "Add your own"}</h4>
-        <form className="mcp-form" onSubmit={submit}>
-          {!tokenFor && !remote && <div className="segmented" role="radiogroup" aria-label="Server type">
-            <label><input type="radio" name="mcp-kind" checked={kind === "url"} onChange={() => setKind("url")} /><Server aria-hidden="true" />Web address</label>
-            <label><input type="radio" name="mcp-kind" checked={kind === "command"} onChange={() => setKind("command")} /><Terminal aria-hidden="true" />Command on this computer</label>
-          </div>}
-          <div className="settings-grid">
-            <label>Name<input required maxLength={32} pattern="[A-Za-z0-9\-]+" placeholder="my-server" value={form.name}
-              onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-            {kind === "url" ? <label>Address<input required type="url" maxLength={2048} placeholder="https://example.com/mcp" value={form.url}
-              onChange={(event) => setForm({ ...form, url: event.target.value })} /></label>
-              : <label>Command<input required maxLength={1000} placeholder={commandExample(navigator.platform.startsWith("Win"))} value={form.command}
-                onChange={(event) => setForm({ ...form, command: event.target.value })} /></label>}
-          </div>
-          {kind === "url" && <label className="mcp-token">{tokenFor?.token === "required" ? "Token" : "Token (optional)"}
-            <input ref={tokenInput} type="password" autoComplete="off" required={tokenFor?.token === "required"} maxLength={4096}
-              placeholder="Sent as a Bearer token in the Authorization header" value={form.token} onChange={(event) => setForm({ ...form, token: event.target.value })} />
-          </label>}
-          <div className="mcp-actions">
-            {tokenFor?.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(tokenFor.tokenUrl!)}>Create a {tokenFor.title} token</button>}
-            {tokenFor && <button type="button" className="quiet-button" onClick={() => { setTokenFor(undefined); setForm({ name: "", url: "", token: "", command: "" }); }}>Cancel</button>}
-            <button type="submit" className="button button-primary">{busy && !presets.some((preset) => preset.name === busy && preset.token === "none") ? "Checking" : "Add server"}</button>
-          </div>
-        </form>
-        {kind === "command" && <p className="settings-note">Put a part that contains spaces in double quotes.</p>}
+        {!tokenFor && addForm}
         <p className="settings-note">{remote ? `Tokens entered here are saved on ${remote}, where only OpenDual can read them. A server takes web addresses only, not commands.`
-          : "Server settings are saved in tools.json. Tokens entered here are encrypted for this device."}</p>
+          : "Tokens are encrypted on this device."} Logos belong to their owners.</p>
       </fieldset>
     </div>
   );

@@ -41,6 +41,8 @@ it("names who asks and previews a file write as added lines, with hidden directi
   const long = approvalPreview(approval("write_file", { path: "a", content: Array(50).fill("l").join("\n") }));
   expect(long.lines).toHaveLength(41);
   expect(long.more).toBe(10);
+  const edit = approval("write_file", { path: "a.ts", edits: [{ find: "old\u202e", replace: "new\nline" }] });
+  expect(approvalPreview(edit)).toEqual({ kind: "diff", lines: ["+++ a.ts", "- old\\u202e", "+ new", "+ line"], more: 0 });
   expect(approvalPreview(approval("save", { text: "x" })).kind).toBe("json");
 });
 
@@ -73,7 +75,7 @@ it("sums up a counterpart's access for the composer in plain words", () => {
   expect(accessSummary({ ...scoped, workspace: { root: "/work", access: "read" } }, "/work")).toBe("Reads your project · cannot write");
   expect(accessSummary(scoped, "/moved")).toBe("No file access");
   const gmail = { account: "ca_1", app: "gmail", access: "read" } as const;
-  expect(accessSummary({ ...scoped, apps: [gmail], web: true }, "/work")).toBe("Reads your project · uses Gmail and web pages · acts automatically");
+  expect(accessSummary({ ...scoped, apps: [gmail], web: true }, "/work")).toBe("Reads your project · uses Gmail and the web · acts automatically");
   expect(accessSummary({ ...scoped, workspace: null, apps: [gmail] }, "/work")).toBe("Uses Gmail · acts automatically");
   expect(accessSummary({ ...scoped, workspace: null, apps: [{ ...gmail, access: "write" }] }, "/work")).toBe("Uses Gmail · acts automatically");
 });

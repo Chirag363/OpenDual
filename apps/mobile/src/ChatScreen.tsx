@@ -426,7 +426,7 @@ function proposedAccess(proposal: { files: string; web: boolean; apps: string[] 
   return [
     ...proposal.apps,
     ...(proposal.files === "none" ? [] : ["read and save project files"]),
-    ...(proposal.web ? ["web pages"] : []),
+    ...(proposal.web ? ["the web"] : []),
   ].join(", ");
 }
 

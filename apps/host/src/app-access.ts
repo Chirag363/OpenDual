@@ -1,0 +1,35 @@
+import type { MoveAppAccess, MovedAppAccess } from "@opendual/protocol";
+import type { AppConnection } from "@opendual/tools/apps";
+import { RequestError } from "./request-error.ts";
+import type { SqliteStore } from "./sqlite-store.ts";
+
+/**
+ * Signing in to an app again makes a new account, and every grant names the old one. This gives the bots and app
+ * automations that used `from` the new account instead. Only an account that no longer works is replaced, and only by
+ * a working one of the same app, so this cannot widen what a bot reaches while its own account still works.
+ */
+export function moveAppAccess(store: SqliteStore, connections: readonly AppConnection[], { from, to }: MoveAppAccess): MovedAppAccess {
+  const next = connections.find((item) => item.id === to && item.status === "ACTIVE");
+  if (!next) throw new RequestError(409, "That account is not connected yet. Finish signing in first.");
+  const old = connections.find((item) => item.id === from);
+  if (from === to || old?.status === "ACTIVE") throw new RequestError(409, "The old account still works, so nothing was moved.");
+  if (old && old.app !== next.app) throw new RequestError(409, "Those accounts are for different apps.");
+  return store.transaction(() => {
+    const bots: string[] = [];
+    for (const profile of store.listCounterparts()) {
+      const grant = profile.apps?.find((item) => item.account === from && item.app === next.app);
+      if (!grant) continue;
+      const others = profile.apps!.filter((item) => item !== grant);
+      const { label: _old, ...kept } = grant;
+      const label = next.alias?.trim().slice(0, 80);
+      // Access already given to the new account is the owner's latest word on it.
+      const apps = others.some((item) => item.account === to) ? others : [...others, { ...kept, account: to, ...(label && { label }) }];
+      store.updateCounterpart({ ...profile, apps, revision: profile.revision + 1 });
+      bots.push(profile.name);
+    }
+    const drafts = store.watches.drafts;
+    const moved = drafts.all().filter((item) => item.account === from && item.app === next.app);
+    for (const state of moved) drafts.save({ ...state, account: to, revision: state.revision + 1, skipped: undefined });
+    return { bots, automations: moved.length };
+  });
+}

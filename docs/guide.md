@@ -13,10 +13,10 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 ## Connect Gmail, Calendar and other apps
 
 1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
-2. Find the app and choose **Connect**, then sign in on the page that opens in your browser.
-3. To let a bot use the account, open its panel, go to **Abilities** and turn the account on, as read only or read and write.
+2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
+3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
-If an account stops working, choose **Reconnect** in **Settings → Status**. Apps you connected inside ChatGPT are not used here.
+If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.
 
 ## Automations and reminders
 
@@ -45,6 +45,16 @@ Open its panel to change its name, area and job, its **Abilities**, its model or
 Choose the one folder OpenDual's file tools work in under **Settings → Project folder**. Until you choose one, files go in OpenDual's own folder.
 
 After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.
+
+Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. They work with text files; PDF, Word and Excel files can't be read yet. Hidden files, installed packages and build folders are left out of a search.
+
+## Search the web
+
+Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.
+
+Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
+
+Only the question is sent for a search, not your chat.
 
 ## Memory and notes about you
 
@@ -77,11 +87,11 @@ The first time, OpenDual shows the server's own key for you to accept. Switch be
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Adding one restarts the local host, which stops work in progress.
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.
 
 ## Spending and limits
 
-**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.
+**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.
 
 ## Where your data is
 

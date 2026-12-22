@@ -121,7 +121,7 @@ export function acceptProposal(options: NewCounterpartOptions, approval: Approva
 function accessOf({ workspace, web, apps = [], servers = [] }: Pick<CounterpartProfile, "workspace" | "web" | "apps" | "servers">): string {
   return [
     ...(workspace ? [`project folder (${workspace.access === "write" ? "read and write" : "read only"})`] : []),
-    ...(web ? ["web pages"] : []),
+    ...(web ? ["the web"] : []),
     ...apps.map(({ app, label, access }) => `${app}${label ? ` (${label})` : ""}, ${access === "write" ? "read and act" : "read only"}`),
     ...servers.map(({ name }) => `MCP server ${name}`),
   ].join("; ") || "nothing yet";

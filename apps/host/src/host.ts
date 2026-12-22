@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
+import { moveAppAccess } from "./app-access.ts";
 import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { RequestError } from "./request-error.ts";
+import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
 import { codexModels } from "@opendual/core/providers/codex";
@@ -22,7 +24,7 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
+  createGrantSchema, moveAppAccessSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -217,7 +219,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     };
     const grantable: Grantable | undefined = loaded && {
       unavailable: loaded.unavailable,
-      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
+      workspace, web: loaded.tools.filter((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
     return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable }, token, store, release);
@@ -227,7 +229,13 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
   }
 }
 
-async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; grantable?: Grantable }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; grantable?: Grantable }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+  // Tools given to replace the defaults are the whole set, so only the default ones get a search; a stand-in wins.
+  const search: Tool | undefined = given.grantable && !given.tools.some(({ name }) => name === WEB_SEARCH) ? webSearchTool({
+    store, settings: () => settings(), provider: (current) => modelProvider(current),
+    redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
+  }) : undefined;
+  const options: typeof given = search ? { ...given, tools: [...given.tools, search], grantable: { ...given.grantable, web: [...given.grantable?.web ?? [], search] } } : given;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -452,6 +460,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     return profile;
   }
 
+  /** Stops what a counterpart is running, and with `queued` what is waiting too. */
+  function stopRuns(id: string, queued: boolean): void {
+    const chats = new Set(store.listConversations(id).map((chat) => chat.id));
+    for (const run of store.unfinishedRuns()) {
+      if (chats.has(run.conversationId) && (queued || run.status === "running")) manager.stop(run);
+    }
+  }
+
   function requireRunnable(conversationId: string, typed: boolean): void {
     const conversation = found(store.getConversation(conversationId));
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
@@ -639,12 +655,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
           if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
           // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
           const halted = store.held(id) !== undefined;
-          if (halted || id !== DEFAULT_COUNTERPART_ID) {
-            const chats = new Set(store.listConversations(id).map((chat) => chat.id));
-            for (const run of store.unfinishedRuns()) {
-              if (chats.has(run.conversationId) && (halted || run.status === "running")) manager.stop(run);
-            }
-          }
+          if (halted || id !== DEFAULT_COUNTERPART_ID) stopRuns(id, halted);
           return respond(response, 200, updated);
         }
       }
@@ -761,6 +772,18 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
         return respond(response, 201, routine);
       }
+    }
+    if (collection === "app-access" && id === undefined && method === "POST") {
+      const input = await readJson(request, moveAppAccessSchema);
+      const apps = options.grantable?.apps;
+      if (!apps) throw new RequestError(409, "Connect the account in Settings first.");
+      const connections = await apps.connections(true).catch(() => { throw new RequestError(502, "Could not check your apps. Try again."); });
+      const using = store.listCounterparts().filter((profile) => profile.apps?.some((item) => item.account === input.from));
+      const moved = moveAppAccess(store, connections, input);
+      // As after any other edit: what started under the old profile can no longer use its tools.
+      for (const { id: bot } of using) stopRuns(bot, false);
+      if (moved.automations) void watches.check();
+      return respond(response, 200, moved);
     }
     if (collection === "app-routines" && !action) {
       const drafts = store.watches.drafts;

@@ -22,7 +22,7 @@ it("shows a proposed Dual with every suggested access off", () => {
   const html = card(approval);
   expect(html).toContain("Dual wants to create a new Dual, Invoice Tracker");
   expect(html).toContain("Find invoices");
-  expect(html).toContain("Suggested: Gmail, read and save project files, web pages.");
+  expect(html).toContain("Suggested: Gmail, read and save project files, the web.");
   // Everything the model wrote that takes effect is on the card.
   expect(html).toContain("Be brief. Be direct.");
   expect(html).toContain("Propose the next action yourself");
@@ -47,7 +47,7 @@ it("shows what was chosen once approved, and opens the new Dual", () => {
   const html = card({ ...approval, status: "approved", choice: { name: "Ivy", role: "Books", web: true } });
   expect(html).toContain("Ivy · Books");
   expect(html).toContain("Open Ivy");
-  expect(html).toMatch(/Can use<\/dt><dd>web pages/);
+  expect(html).toMatch(/Can use<\/dt><dd>the web/);
 });
 
 it("falls back to the plain card for a proposal it cannot read", () => {

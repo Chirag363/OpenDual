@@ -23,6 +23,8 @@ export interface Tool<I = unknown> {
    * the owner can answer: neither `autoApprove` nor a standing permission skips the question.
    */
   alwaysAsk?: boolean | "owner";
+  /** How long one call may take, when the usual limit is too short for it. */
+  timeoutMs?: number;
   run(input: I, context: ToolContext): Promise<string> | string;
 }
 

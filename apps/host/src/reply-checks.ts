@@ -13,13 +13,14 @@ const abilities: readonly Ability[] = [
   { words: /\b(?:calendars?|meetings|events)\b/iu, covers: app(/calendar|outlook/i), looked },
   { words: /\b(?:google docs?|google drive|drive)\b/iu, covers: app(/googledocs|googledrive|google_docs|google_drive/i), looked },
   { words: /\b(?:files?|folders?)\b/iu, covers: named("read_file", "list_files"), looked },
-  { words: /\b(?:web|internet|online|news|websites?)\b/iu, covers: named("web_fetch") },
+  { words: /\b(?:web|internet|online|news|websites?)\b/iu, covers: named("web_fetch", "web_search") },
   { words: /\b(?:automations?|routines?|cron(?: job)?s?|schedules?)\b/iu, covers: named("list_routines"), looked },
 ];
 
 const check = replyChecker(abilities);
+const WEB = new Set(["web_fetch", "web_search"]);
 
-/** Opening a web page is classed as external because it leaves this computer, but it changes nothing. */
+/** Opening a web page or searching is classed as external because it leaves this computer, but it changes nothing. */
 export const checkReply: ReplyChecker = (evidence) => check({
-  ...evidence, calls: evidence.calls.map((call) => call.tool === "web_fetch" ? { ...call, changes: false } : call),
+  ...evidence, calls: evidence.calls.map((call) => WEB.has(call.tool) ? { ...call, changes: false } : call),
 });
