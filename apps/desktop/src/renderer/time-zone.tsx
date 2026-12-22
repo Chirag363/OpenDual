@@ -9,42 +9,57 @@ export const cityOf = (zone: string) => renamed[zone] ?? zone.split("/").at(-1)!
 const named = (zone: string, style: "long" | "shortOffset", now: Date) =>
   new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: style }).formatToParts(now).find(({ type }) => type === "timeZoneName")?.value ?? "";
 
-/** The countries that use each zone, so "France" finds Paris. */
-let countries: Map<string, string> | undefined;
-function countriesOf(zone: string): string {
+/** The country each zone belongs to, and its codes, so "UK" works too. The browser knows one country for each zone. */
+let countries: Map<string, { name: string; codes: string[] }> | undefined;
+function countryOf(zone: string): { name: string; codes: string[] } {
   if (!countries) {
     countries = new Map();
     const names = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
-    for (let code = 0; code < 26 * 26; code++) {
-      const region = String.fromCharCode(65 + Math.floor(code / 26), 65 + code % 26);
-      const name = names.of(region);
+    for (let index = 0; index < 26 * 26; index++) {
+      const code = String.fromCharCode(65 + Math.floor(index / 26), 65 + index % 26);
+      const name = names.of(code);
       // TypeScript does not list getTimeZones for this target yet.
-      const locale = new Intl.Locale(`und-${region}`) as Intl.Locale & { getTimeZones?(): string[] | undefined };
-      if (name) for (const id of locale.getTimeZones?.() ?? []) countries.set(id, `${countries.get(id) ?? ""} ${name} `);
+      const locale = new Intl.Locale(`und-${code}`) as Intl.Locale & { getTimeZones?(): string[] | undefined };
+      if (name) for (const id of locale.getTimeZones?.() ?? []) countries.set(id, { name, codes: [...(countries.get(id)?.codes ?? []), code, ...(spoken[code] ?? [])] });
     }
   }
-  return countries.get(zone) ?? "";
+  return countries.get(zone) ?? { name: "", codes: [] };
 }
+/** Short names people type that are not the country's code. */
+const spoken: Record<string, string[]> = { US: ["USA", "America"], AE: ["UAE"], GB: ["Britain", "England"] };
 
-export interface ZoneChoice { id: string; city: string; country: string; name: string; offset: string; time: string }
-/** Every time zone as people know it: a city, the zone's name ("India Standard Time") and the time there now. */
-export const zoneChoices = (current: string, now = new Date()): ZoneChoice[] => zones(current).map((id) => ({
-  id, city: cityOf(id), country: countriesOf(id), name: named(id, "long", now), offset: named(id, "shortOffset", now),
-  time: now.toLocaleTimeString([], { timeZone: id, hour: "numeric", minute: "2-digit" }),
-}));
-/** Zones that match every word typed, in a city, country, zone name or offset. A whole word comes first ("India" is not Indianapolis), then cities that start with it. */
+export interface ZoneChoice { id: string; country: string; codes: string[]; city: string; name: string; offset: string; time: string }
+/** Every time zone under its country, in order: "India", then the city and the zone's name, and the time there now. */
+export const zoneChoices = (current: string, now = new Date()): ZoneChoice[] => zones(current).map((id) => {
+  const { name: country, codes } = countryOf(id);
+  return {
+    id, country: country || cityOf(id), codes, city: cityOf(id), name: named(id, "long", now), offset: named(id, "shortOffset", now),
+    time: now.toLocaleTimeString([], { timeZone: id, hour: "numeric", minute: "2-digit" }),
+  };
+}).sort((left, right) => left.country.localeCompare(right.country) || left.city.localeCompare(right.city));
+
+/**
+ * A country's name shows that country's zones and nothing else ("India" is not Indianapolis). Anything else matches
+ * every word typed in a country, city, zone name or offset: countries that start with it first, then cities.
+ */
 export function findZones(all: ZoneChoice[], query: string): ZoneChoice[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return all;
-  const typed = words.join(" ");
-  const rank = ({ city, country, name }: ZoneChoice) => ` ${city} ${country} ${name} `.toLowerCase().includes(` ${typed} `) ? 0 : city.toLowerCase().startsWith(typed) ? 1 : 2;
-  return all.filter(({ id, city, country, name, offset }) => {
-    const text = `${id.replaceAll("_", " ")} ${city} ${country} ${name} ${offset}`.toLowerCase();
-    return words.every((word) => text.includes(word));
+  const typed = query.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!typed) return all;
+  const named = all.filter(({ country, codes }) => [country, ...codes].some((name) => name.toLowerCase() === typed));
+  if (named.length) return named;
+  const rank = ({ country, city }: ZoneChoice) => country.toLowerCase().startsWith(typed) ? 0 : city.toLowerCase().startsWith(typed) ? 1 : 2;
+  return all.filter(({ id, country, city, name, offset }) => {
+    const text = `${country} ${city} ${id.replaceAll("_", " ")} ${name} ${offset}`.toLowerCase();
+    return typed.split(" ").every((word) => text.includes(word));
   }).sort((left, right) => rank(left) - rank(right));
 }
+/** A zone in one line: "India, Kolkata (GMT+5:30)". */
+export function zoneLabel(zone: string): string {
+  const { name } = countryOf(zone);
+  return `${name && name !== cityOf(zone) ? `${name}, ` : ""}${cityOf(zone)} (${named(zone, "shortOffset", new Date())})`;
+}
 
-/** A time zone to search for by city or country, instead of a list of four hundred. */
+/** A time zone to search for by country or city, instead of a list of four hundred. */
 export function TimeZoneField({ value, change, className = "", disabled }: { value: string; change: (zone: string) => void; className?: string; disabled?: boolean }) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
@@ -86,7 +101,7 @@ export function TimeZoneField({ value, change, className = "", disabled }: { val
     <div className="zone-box">
       <input id={id} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false} disabled={disabled}
         aria-activedescendant={open && found[active] ? `${id}-${active}` : undefined}
-        placeholder="Search a city or country" value={open ? query : `${cityOf(value)} (${named(value, "shortOffset", new Date())})`}
+        placeholder="Search your country" value={open ? query : zoneLabel(value)}
         onClick={show} onKeyDown={key} onBlur={close}
         onChange={(event) => {
           // While closed the box shows the chosen zone, so only what was just typed is the search.
@@ -97,9 +112,9 @@ export function TimeZoneField({ value, change, className = "", disabled }: { val
         }} />
       {open && <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Time zones" onMouseDown={(event) => event.preventDefault()}>
         {found.map((zone, index) => <li key={zone.id} id={`${id}-${index}`} role="option" aria-selected={zone.id === value} data-active={index === active || undefined} onClick={() => pick(zone)}>
-          <span><strong>{zone.city}</strong><small>{zone.name}</small></span><time>{zone.time}</time>
+          <span><strong>{zone.country}</strong><small>{zone.city === zone.country ? zone.name : `${zone.city}, ${zone.name}`}</small></span><time>{zone.time}</time>
         </li>)}
-        {!found.length && <li className="zone-none" role="presentation">No match. Try a large city nearby.</li>}
+        {!found.length && <li className="zone-none" role="presentation">No match. Try your country, or a large city.</li>}
       </ul>}
     </div>
   </div>;

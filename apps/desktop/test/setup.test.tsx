@@ -6,7 +6,7 @@ import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
 import { AreaPicker, onComputer, opensSetup, resumeAt, Setup, TeamFields } from "../src/renderer/setup.tsx";
-import { cityOf, findZones, zoneChoices } from "../src/renderer/time-zone.tsx";
+import { findZones, zoneChoices, zoneLabel } from "../src/renderer/time-zone.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
@@ -130,20 +130,22 @@ it("offers areas to tick, this profession's first, and takes ones the owner name
   expect(renderToStaticMarkup(<AreaPicker professions={all} jobs={[]} plan={own} change={() => {}} own="" setOwn={() => {}} />).match(/checked=""/g)).toHaveLength(3);
 });
 
-it("finds a time zone by city, country or offset, under the names people use", () => {
+it("lists time zones by country, and a country's name shows only that country", () => {
   const zones = zoneChoices("Asia/Calcutta", new Date("2026-12-22T05:00:00Z"));
-  const first = (query: string) => findZones(zones, query)[0]?.city;
-  expect(cityOf("Asia/Calcutta")).toBe("Kolkata");
-  expect(first("kolk")).toBe("Kolkata");
-  expect(first("calcutta")).toBe("Kolkata");
-  expect(first("india")).toBe("Kolkata");
-  expect(first("france")).toBe("Paris");
-  expect(first("germany")).toBe("Berlin");
-  expect(first("spain")).not.toBe("Port of Spain");
-  expect(first("5:30 india")).toBe("Kolkata");
-  expect(first("new york")).toBe("New York");
-  expect(findZones(zones, "atlantis")).toEqual([]);
-  expect(findZones(zones, "")).toHaveLength(zones.length);
+  const found = (query: string) => findZones(zones, query).map(({ country, city }) => `${country}: ${city}`);
+  for (const query of ["india", " India ", "calcutta", "kolk"]) expect(found(query)).toEqual(["India: Kolkata"]);
+  expect(found("ind")[0]).toBe("India: Kolkata"); // while still typing
+  expect(found("france")).toEqual(["France: Paris"]);
+  expect(found("uk")).toEqual(["United Kingdom: London"]);
+  expect(found("usa")).toContain("United States: New York");
+  expect(found("usa").every((zone) => zone.startsWith("United States: "))).toBe(true);
+  expect(found("new york")[0]).toBe("United States: New York");
+  expect(found("atlantis")).toEqual([]);
+  expect(found("")).toHaveLength(zones.length);
+  expect(zones.map(({ country }) => country)).toEqual(zones.map(({ country }) => country).sort((left, right) => left.localeCompare(right)));
+  expect(zoneLabel("Asia/Calcutta")).toBe("India, Kolkata (GMT+5:30)");
+  expect(zoneLabel("Asia/Singapore")).toBe("Singapore (GMT+8)");
+  expect(zoneChoices("UTC").find(({ id }) => id === "UTC")).toMatchObject({ country: "UTC", city: "UTC" });
 });
 
 it("offers each area's bots by what they do", () => {
