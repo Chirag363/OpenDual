@@ -1,10 +1,16 @@
 name: Server image
 
 # Publishing a reviewed release also publishes its server image. An owner can publish one from main by hand.
+# "latest" is what servers update to, so a build by hand moves it only when asked to.
 on:
   release:
     types: [released]
   workflow_dispatch:
+    inputs:
+      latest:
+        description: Also make it the version servers update to
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,5 +41,5 @@ jobs:
           push: true
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
-            ghcr.io/gatt101/opendual:latest
+            ${{ (github.event_name == 'release' || inputs.latest) && 'ghcr.io/gatt101/opendual:latest' || '' }}
             ghcr.io/gatt101/opendual:${{ github.event.release.tag_name || github.sha }}
