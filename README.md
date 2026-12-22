@@ -47,9 +47,9 @@
 
 Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDual/releases) and run it. There is no account to create. On first run, OpenDual asks for your name, helps you connect a model and lets you choose a project folder, then suggests a first task. You won't need a terminal. [Install OpenDual on Windows](docs/install.md) covers updates, uninstalling, where your data lives and how to report a problem. The [guide](docs/guide.md) covers each feature; your Dual reads the same text when you ask it how to do something. The first beta installer is not published yet. Until it is, run OpenDual from source.
 
-### Install on a Linux VPS
+### Install on a server
 
-Run OpenDual on an Ubuntu 24.04 x86-64 VPS for terminal chats and automations that keep running when your computer is off. Connect over SSH, or pair your phone over Tailscale. See [Install OpenDual on a VPS](docs/vps-install.md).
+Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, download one file, run `docker compose up -d`, then add the server in the desktop app and set it up there. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
 
 ### From source
 

@@ -127,7 +127,7 @@ restore_snapshot() {
 
 # Codex runs the owner's ChatGPT plan as the model. It is installed apart from the OpenDual release, pinned, and
 # signs in to a folder only the opendual account can read.
-codex_version=0.179.0
+codex_version=0.179.0 # also in deploy/docker/Dockerfile
 codex_bin=$root/codex/node_modules/.bin/codex
 codex_as_opendual() {
     (cd "$root/current" && runuser -u opendual -- env -i PATH="$PATH" HOME="$data/host" CODEX_HOME="$data/host/codex" \
