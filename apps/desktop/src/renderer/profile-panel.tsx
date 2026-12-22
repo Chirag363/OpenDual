@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
 import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type Dual, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -12,12 +12,6 @@ import { Avatar } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
 export type Tab = "profile" | "abilities" | "activity" | "memory";
-const dials = [
-  { key: "tone", left: "Gentle", right: "Direct" },
-  { key: "detail", left: "Brief", right: "Thorough" },
-  { key: "initiative", left: "Asks first", right: "Proposes and acts" },
-] as const;
-
 const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
   if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
@@ -30,8 +24,10 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return id === "default" ? "ChatGPT" : id;
 }
 
-export function ProfilePanel({ api, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
+export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
   api: DesktopApi;
+  dual: Dual | null | undefined;
+  openDual: () => void;
   profile: CounterpartProfile | undefined;
   profiles: CounterpartProfile[];
   settings: Settings | undefined;
@@ -75,6 +71,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   }, [api, id, tab]);
 
   const scoped = id !== DEFAULT_COUNTERPART_ID;
+  const area = dual?.areas.find((item) => item.id === profile?.areaId)?.name;
   const grant = ({ access, ...rest }: Partial<Grants>) => save({
     ...rest, ...(access && { workspace: access === "none" || !folder ? null : { root: folder, access } }),
   }, "Could not change what it can use.");
@@ -93,7 +90,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
   }
   const [moreVoice, setMoreVoice] = useState(false);
   const [moreHandles, setMoreHandles] = useState(false);
-  const nameOf = (owner: string) => profiles.find((item) => item.id === owner)?.name ?? "another counterpart";
+  const nameOf = (owner: string) => profiles.find((item) => item.id === owner)?.name ?? "another bot";
   return (
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
       <header className="panel-tabs">
@@ -109,7 +106,7 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
         <div className="panel-identity">
           <Avatar profile={profile} size={52} />
           <div><h2>{profile.name}</h2><span className="panel-role">{profile.role}</span>{profile.status === "archived" && <span className="panel-role status-waiting">Archived</span>}</div>
-          <button type="button" className="icon-button panel-edit" aria-label={`Edit ${profile.name}`} title="Edit name and personality" onClick={edit}><Pencil aria-hidden="true" /></button>
+          <button type="button" className="icon-button panel-edit" aria-label={`Edit ${profile.name}`} title="Edit" onClick={edit}><Pencil aria-hidden="true" /></button>
         </div>
         {profile.style && <div>
           <p className={`panel-voice${moreVoice ? " panel-voice-open" : ""}`}>{profile.style}</p>
@@ -120,15 +117,13 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
           )}
         </div>}
 
-        <section>
-          <h3>Personality</h3>
-          {profile.traits ? dials.map(({ key, left, right }) => (
-            <div className="dial" key={key}>
-              <div><span>{left}</span><span>{right}</span></div>
-              <div className="dial-track"><span style={{ left: `${profile.traits![key]}%` }} /></div>
-            </div>
-          )) : <p className="panel-note">Not set</p>}
-        </section>
+        {dual && <section>
+          <h3>{scoped ? "Part of your Dual" : "Your Dual"}</h3>
+          <p className="panel-note">{scoped
+            ? `${area ? `Works in ${area}. ` : ""}Follows your Dual's standards and voice.`
+            : `${dual.title}. ${dual.areas.map(({ name }) => name).join(", ")}.`}</p>
+          <button type="button" className="quiet-button panel-more" onClick={openDual}>{scoped ? "Open your Dual" : "Change your Dual"}</button>
+        </section>}
 
         {profile.responsibilities.length > 0 && <section>
           <h3>Handles</h3>
@@ -139,6 +134,11 @@ export function ProfilePanel({ api, profile, profiles, settings, thread, folder,
             </button>
           )}
         </section>}
+
+        {profile.playbook && <details className="panel-playbook">
+          <summary>How it does the job</summary>
+          <p>{profile.playbook}</p>
+        </details>}
 
         <section>
           <h3>Last {typeof usage === "object" ? usage.days : 30} days</h3>

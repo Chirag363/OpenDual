@@ -1,3 +1,4 @@
+import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
 import type { Approval, ApprovalDecision, Attachment, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
@@ -56,6 +57,11 @@ export interface DesktopApi {
   folders(): Promise<string[]>;
   counterparts(): Promise<CounterpartProfile[]>;
   templates(): Promise<CounterpartTemplate[]>;
+  /** Who the owner's Dual is. Null when the host is too old to have one. */
+  dual(): Promise<DualState | null>;
+  professions(): Promise<Profession[]>;
+  setUpDual(input: SetupDual): Promise<DualState>;
+  saveDual(dual: Dual): Promise<DualState>;
   createCounterpart(input: CreateCounterpart): Promise<CounterpartProfile>;
   updateCounterpart(id: string, changes: UpdateCounterpart): Promise<CounterpartProfile>;
   /** What this computer can grant a counterpart, besides connected apps. */
@@ -140,6 +146,7 @@ export const channels = {
   folders: "opendual:folders",
   counterparts: "opendual:counterparts",
   templates: "opendual:templates",
+  dual: "opendual:dual", professions: "opendual:professions", setUpDual: "opendual:set-up-dual", saveDual: "opendual:save-dual",
   inbox: "opendual:inbox",
   routines: "opendual:routines",
   appRoutines: "opendual:app-routines",

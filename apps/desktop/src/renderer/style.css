@@ -941,3 +941,48 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .skeleton-title { width: 56%; }
 .skeleton-meta { width: 82%; height: 10px; opacity: .7; }
 .skeleton-compact .skeleton-title { width: 70%; }
+
+/* The owner's Dual: its areas, voice and bots. */
+.voice-fields { display: grid; gap: 16px; margin-bottom: 20px; }
+.voice-fields fieldset, .team-area, .setup-access { min-width: 0; margin: 0; padding: 0; border: 0; }
+.voice-fields legend, .team-area legend, .setup-access legend { margin-bottom: 8px; padding: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-row label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text-2); font-size: 13px; cursor: pointer; }
+.choice-row label:hover { background: var(--raised); }
+.choice-row label:has(input:checked) { background: var(--raised); color: var(--text); }
+.choice-row label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: 2px; }
+.choice-row input { width: 14px; height: 14px; margin: 0; accent-color: var(--live); outline: none; }
+.voice-sample { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--raised); color: var(--text); font-size: 14px; line-height: 1.55; }
+.voice-sample p { margin: 0; }
+.voice-sample footer { margin-top: 6px; color: var(--text-3); font-size: 12px; }
+.area-fields { display: grid; gap: 8px; }
+.area-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+.area-field input { width: 100%; }
+.area-field small { grid-row: 2; color: var(--text-3); font-size: 12px; line-height: 1.4; }
+.area-field .icon-button { grid-column: 2; grid-row: 1; }
+.area-add { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.area-add svg { width: 14px; height: 14px; }
+.setup-title-field { margin-top: 16px; }
+.team-area + .team-area { margin-top: 24px; }
+.team-area > select { margin-top: 8px; }
+.team-bot { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.team-bot input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--live); }
+.team-bot > span { display: grid; gap: 2px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.team-bot strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.setup-access { margin-top: 24px; }
+.access-row { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); font-size: 13px; }
+.access-row strong { flex: 1; min-width: 0; font-weight: 500; }
+.access-web { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.access-web input { accent-color: var(--live); }
+.area-group { margin-top: 12px; }
+.area-group summary { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border-radius: 6px; color: var(--text-3); font-size: 12px; font-weight: 500; cursor: pointer; list-style: none; }
+.area-group summary::-webkit-details-marker { display: none; }
+.area-group summary:hover { color: var(--text); }
+.area-group summary > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.area-group summary svg { flex: none; width: 14px; height: 14px; transition: transform 120ms ease; }
+.area-group[open] summary svg { transform: rotate(90deg); }
+.area-group summary .presence { position: static; }
+.area-group[open] summary .presence { display: none; }
+.panel-playbook summary { color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer; }
+.panel-playbook p { margin: 8px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .area-group summary svg { transition: none; } }

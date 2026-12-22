@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import type { CodexStatus, Settings } from "@opendual/protocol";
+import type { CodexStatus, CounterpartTemplate, DualState, Profession, Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
-import { Setup } from "../src/renderer/setup.tsx";
+import { planFor, Setup, setupInput, TeamFields } from "../src/renderer/setup.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
@@ -13,14 +13,17 @@ const settings: Settings = {
 };
 const api = {} as DesktopApi;
 const owner = { name: "Ana", timeZone: "Europe/Ljubljana" };
-const render = (initial: Settings) => renderToStaticMarkup(<Setup api={api} initial={initial} finish={() => {}} />);
+const render = (initial: Settings, dual: DualState | null = null) => renderToStaticMarkup(<Setup api={api} initial={initial} dual={dual} finish={() => {}} />);
+const unnamed: DualState = { dual: null, fresh: true };
 
-it("starts with the owner, asks for no account, and resumes at the model once the owner is saved", () => {
-  const fresh = render(settings);
+it("starts with the owner, asks for no account, then asks what they do", () => {
+  const fresh = render(settings, unnamed);
   expect(fresh).toContain("First, who are you?");
   expect(fresh).toContain("No account and no sign-up");
-  expect(fresh).toContain("Step 1 of 4");
+  expect(fresh).toContain("Step 1 of 8");
   expect(fresh).toContain("Not awake yet");
+  expect(render({ ...settings, owner }, unnamed)).toContain("Ana, what do you do?");
+  // A host from before Duals had an identity still gets its model.
   const resumed = render({ ...settings, owner });
   expect(resumed).toContain("Hi Ana. Give your Dual a mind.");
   expect(resumed).toMatch(/circle-name"[^>]*>Ana</);
@@ -36,6 +39,45 @@ it("opens on the kind of model already saved, with a custom server's address", (
   const custom = { provider: "openai-compatible", baseUrl: "https://llm.example/v1", model: "qwen3" } as const;
   expect(picked(custom)).toBe("An API key");
   expect(render({ ...settings, owner, ...custom })).toContain("https://llm.example/v1");
+});
+
+it("asks a server that already has a model only what it does not know, and can be put off", () => {
+  const server = render({ ...settings, owner, setupDone: true }, unnamed);
+  expect(server).toContain("Step 1 of 6");
+  expect(server).toContain("Ana, what do you do?");
+  expect(server).toContain("Not now");
+});
+
+const engineer: Profession = {
+  id: "senior-engineer", title: "Senior engineer", description: "Builds software.", standards: "Evidence first.",
+  areas: [{ name: "Coding", jobs: ["code-reviewer", "test-writer"] }, { name: "Planning", jobs: ["status-reporter"] }],
+};
+
+it("ticks the first job in each area and sends only ticked bots with the access that was turned on", () => {
+  const plan = planFor(engineer);
+  expect(plan.bots.map(({ job, on }) => [job, on])).toEqual([["code-reviewer", true], ["test-writer", false], ["status-reporter", true]]);
+  const off = setupInput(plan, "/work");
+  expect(off.bots.map(({ templateId }) => templateId)).toEqual(["code-reviewer", "status-reporter"]);
+  for (const bot of off.bots) expect(Object.keys(bot).sort()).toEqual(["areaId", "id", "templateId"]);
+  // The same ids each time, so asking again after a lost answer creates nothing twice.
+  expect(setupInput(plan, "/work")).toEqual(off);
+  const [first, ...others] = plan.bots;
+  const granted = { ...plan, bots: [{ ...first!, files: "read" as const, web: true }, ...others] };
+  expect(setupInput(granted, "/work").bots[0]).toMatchObject({ workspace: { root: "/work", access: "read" }, web: true });
+  expect(setupInput(granted, null).bots[0]).not.toHaveProperty("workspace");
+  // Removing an area takes its bots with it.
+  expect(setupInput({ ...plan, areas: plan.areas.slice(1) }, null).bots.map(({ templateId }) => templateId)).toEqual(["status-reporter"]);
+  expect(planFor({ ...engineer, id: "other", title: "Something else" }).title).toBe("");
+});
+
+it("offers each area's bots by what they do", () => {
+  const job = (id: string, role: string): CounterpartTemplate => ({
+    id, version: 1, role, style: "", description: `${role} description`, responsibilities: [], suggestedTools: [], suggestedApps: [], suggestedRoutines: [], firstTask: "Go.", playbook: "Steps.",
+  });
+  const html = renderToStaticMarkup(<TeamFields plan={planFor(engineer)} change={() => {}} jobs={[job("code-reviewer", "Code reviewer"), job("test-writer", "Test writer"), job("status-reporter", "Status reporter")]} />);
+  expect(html.match(/checked=""/g)).toHaveLength(2);
+  expect(html).toContain("Add another bot to Planning");
+  expect(html).toContain("Code reviewer description");
 });
 
 it("shows each step of connecting ChatGPT", () => {

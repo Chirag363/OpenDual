@@ -60,7 +60,7 @@ export function ProposalBody({ api, proposal, pending, choice, folder, others, s
     <dl className="wizard-review">
       {!pending && <><dt>Name</dt><dd>{choice?.name ?? proposal.name} · {choice?.role ?? proposal.role}</dd></>}
       <dt>Handles</dt><dd><ul>{proposal.responsibilities.map((item, index) => <li key={index}>{item}</li>)}</ul></dd>
-      <dt>Style</dt><dd>{[proposal.style, ...traitLines(proposal.traits)].join(" ")}</dd>
+      <dt>Also</dt><dd>{[proposal.style, ...traitLines(proposal.traits)].join(" ")}</dd>
       {proposal.routines.length > 0 && <><dt>Automations</dt><dd><ul>{proposal.routines.map((routine, index) =>
         <li key={index}><strong>{routine.name}</strong> ({describeCron(routine.cron)}): {routine.prompt}</li>)}</ul>Created paused. Turn them on in Automations.</dd></>}
       {choice && <><dt>Can use</dt><dd>{given || "Nothing yet. Turn things on in its Abilities."}</dd></>}
