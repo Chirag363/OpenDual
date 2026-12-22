@@ -33,6 +33,14 @@ it("shows a proposed Dual with every suggested access off", () => {
   expect(html).not.toContain("templateId");
 });
 
+it("shows whose instructions a proposed bot follows and its area, on every card", () => {
+  const item: Approval = { ...approval, input: { ...(approval.input as object), templateId: "outreach-writer", area: "Selling" } };
+  expect(card(item)).toContain("outreach writer instructions");
+  expect(card(item)).toContain("<dt>Area</dt><dd>Selling</dd>");
+  expect(approvalPreview(item).lines).toEqual(expect.arrayContaining(["Area: Selling", expect.stringContaining("outreach writer")]));
+  expect(card(approval)).not.toContain("<dt>Follows</dt>");
+});
+
 it("shows what was chosen once approved, and opens the new Dual", () => {
   const html = card({ ...approval, status: "approved", choice: { name: "Ivy", role: "Books", web: true } });
   expect(html).toContain("Ivy · Books");

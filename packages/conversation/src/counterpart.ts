@@ -1,5 +1,5 @@
 // How a counterpart and what it asks for read in words and colour, the same on the desktop and the phone.
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile, type CounterpartProposal } from "@opendual/protocol";
 import { approvalInput, words } from "./text.ts";
 
 export type Color = NonNullable<CounterpartProfile["color"]>;
@@ -71,6 +71,14 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
 }
 
+/** Where a proposed bot's instructions come from and where it goes: both take effect, so every approval card shows them. */
+export function proposalFacts({ templateId, area }: Pick<CounterpartProposal, "templateId" | "area">): { label: string; text: string }[] {
+  return [
+    ...(templateId === "custom" ? [] : [{ label: "Follows", text: `OpenDual's ${templateId.replaceAll("-", " ")} instructions` }]),
+    ...(area ? [{ label: "Area", text: area }] : []),
+  ];
+}
+
 /** A file write reads as the lines it adds, a proposed Dual in words, and anything else as its full input. */
 export function approvalPreview(approval: Approval): { kind: "diff" | "text" | "json"; lines: string[]; more: number } {
   const input = approval.input as { path?: unknown; content?: unknown } | null;
@@ -81,7 +89,7 @@ export function approvalPreview(approval: Approval): { kind: "diff" | "text" | "
   const proposal = approval.tool === PROPOSE_COUNTERPART ? counterpartProposalSchema.safeParse(approval.input).data : undefined;
   if (proposal) {
     const lines = [
-      `Role: ${proposal.role}`, `Style: ${[proposal.style, ...traitLines(proposal.traits)].join(" ")}`, "Handles:", ...proposal.responsibilities.map((item) => `- ${item}`),
+      `Role: ${proposal.role}`, ...proposalFacts(proposal).map(({ label, text }) => `${label}: ${text}`), `Style: ${[proposal.style, ...traitLines(proposal.traits)].join(" ")}`, "Handles:", ...proposal.responsibilities.map((item) => `- ${item}`),
       ...(proposal.routines.length ? ["Automations, created paused:", ...proposal.routines.map(({ name, cron, prompt }) => `- ${name} (schedule ${cron}): ${prompt}`)] : []),
       ...(approval.status === "pending" ? ["", "Approving here creates it with no access to apps, files or the web. To choose what it may use, answer in the desktop app, or turn things on later in its Abilities."] : []),
     ];

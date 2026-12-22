@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, approvalPreview, approvalTitle, automatedRequest, describeEvent, emptyThread, mergeThread, receiveEvent, recordApproval, recordRun, words, type Thread,
+  approvalInput, approvalPreview, approvalTitle, automatedRequest, describeEvent, emptyThread, mergeThread, proposalFacts, receiveEvent, recordApproval, recordRun, words, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -471,6 +471,7 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
         <View style={{ gap: 6 }}>
           <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{approval.choice?.name ?? proposal.name} · {approval.choice?.role ?? proposal.role}</Text>
           <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>Handles: {proposal.responsibilities.join("; ")}</Text>
+          {proposalFacts(proposal).map(({ label, text }) => <Text key={label} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{label}: {text}</Text>)}
           {suggested ? <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>Suggested access: {suggested}.</Text> : null}
           {pending ? (
             <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>

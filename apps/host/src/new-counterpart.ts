@@ -129,6 +129,10 @@ function objections({ store, timeZone, now }: NewCounterpartOptions, proposal: z
   if (!counterpartTemplates.some(({ id }) => id === proposal.templateId)) {
     found.push(`templateId must be one of ${counterpartTemplates.map(({ id }) => id).join(", ")}.`);
   }
+  const areas = store.getDual()?.areas ?? [];
+  if (proposal.area && !areas.some(({ name }) => name.toLowerCase() === proposal.area!.toLowerCase())) {
+    found.push(areas.length ? `area must be one of ${areas.map(({ name }) => name).join(", ")}, or left out.` : "Leave area out: the owner has no areas yet.");
+  }
   for (const { name, cron } of proposal.routines) {
     if (!validSchedule({ cron, timeZone: timeZone() }, now())) found.push(`The schedule of "${name}" is not a valid five-field cron expression.`);
   }
