@@ -9,20 +9,37 @@ export const cityOf = (zone: string) => renamed[zone] ?? zone.split("/").at(-1)!
 const named = (zone: string, style: "long" | "shortOffset", now: Date) =>
   new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: style }).formatToParts(now).find(({ type }) => type === "timeZoneName")?.value ?? "";
 
-export interface ZoneChoice { id: string; city: string; name: string; offset: string; time: string }
+/** The countries that use each zone, so "France" finds Paris. */
+let countries: Map<string, string> | undefined;
+function countriesOf(zone: string): string {
+  if (!countries) {
+    countries = new Map();
+    const names = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+    for (let code = 0; code < 26 * 26; code++) {
+      const region = String.fromCharCode(65 + Math.floor(code / 26), 65 + code % 26);
+      const name = names.of(region);
+      // TypeScript does not list getTimeZones for this target yet.
+      const locale = new Intl.Locale(`und-${region}`) as Intl.Locale & { getTimeZones?(): string[] | undefined };
+      if (name) for (const id of locale.getTimeZones?.() ?? []) countries.set(id, `${countries.get(id) ?? ""} ${name} `);
+    }
+  }
+  return countries.get(zone) ?? "";
+}
+
+export interface ZoneChoice { id: string; city: string; country: string; name: string; offset: string; time: string }
 /** Every time zone as people know it: a city, the zone's name ("India Standard Time") and the time there now. */
 export const zoneChoices = (current: string, now = new Date()): ZoneChoice[] => zones(current).map((id) => ({
-  id, city: cityOf(id), name: named(id, "long", now), offset: named(id, "shortOffset", now),
+  id, city: cityOf(id), country: countriesOf(id), name: named(id, "long", now), offset: named(id, "shortOffset", now),
   time: now.toLocaleTimeString([], { timeZone: id, hour: "numeric", minute: "2-digit" }),
 }));
-/** Zones that match every word typed, in a city, region, zone name or offset. A whole word comes first ("India" is not Indianapolis), then cities that start with it. */
+/** Zones that match every word typed, in a city, country, zone name or offset. A whole word comes first ("India" is not Indianapolis), then cities that start with it. */
 export function findZones(all: ZoneChoice[], query: string): ZoneChoice[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return all;
   const typed = words.join(" ");
-  const rank = ({ city, name }: ZoneChoice) => ` ${city} ${name} `.toLowerCase().includes(` ${typed} `) ? 0 : city.toLowerCase().startsWith(typed) ? 1 : 2;
-  return all.filter(({ id, city, name, offset }) => {
-    const text = `${id.replaceAll("_", " ")} ${city} ${name} ${offset}`.toLowerCase();
+  const rank = ({ city, country, name }: ZoneChoice) => ` ${city} ${country} ${name} `.toLowerCase().includes(` ${typed} `) ? 0 : city.toLowerCase().startsWith(typed) ? 1 : 2;
+  return all.filter(({ id, city, country, name, offset }) => {
+    const text = `${id.replaceAll("_", " ")} ${city} ${country} ${name} ${offset}`.toLowerCase();
     return words.every((word) => text.includes(word));
   }).sort((left, right) => rank(left) - rank(right));
 }
@@ -71,7 +88,13 @@ export function TimeZoneField({ value, change, className = "", disabled }: { val
         aria-activedescendant={open && found[active] ? `${id}-${active}` : undefined}
         placeholder="Search a city or country" value={open ? query : `${cityOf(value)} (${named(value, "shortOffset", new Date())})`}
         onClick={show} onKeyDown={key} onBlur={close}
-        onChange={(event) => { if (!open) show(); setQuery(event.target.value); setActive(0); }} />
+        onChange={(event) => {
+          // While closed the box shows the chosen zone, so only what was just typed is the search.
+          const typed = open ? event.target.value : (event.nativeEvent as InputEvent).data ?? "";
+          if (!open) show();
+          setQuery(typed);
+          setActive(0);
+        }} />
       {open && <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Time zones" onMouseDown={(event) => event.preventDefault()}>
         {found.map((zone, index) => <li key={zone.id} id={`${id}-${index}`} role="option" aria-selected={zone.id === value} data-active={index === active || undefined} onClick={() => pick(zone)}>
           <span><strong>{zone.city}</strong><small>{zone.name}</small></span><time>{zone.time}</time>
