@@ -63,8 +63,8 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
       await client.call({ op: "setUpDual", ...setupInput(plan, null) });
       onDone({ bot: team[0]?.id, draft: team[0] && job(team[0].job)?.firstTask });
     } catch (error) {
-      // An earlier try, or another device, set the Dual up with other choices: show what is there.
-      if (error instanceof CompanionError && error.status === 409 && !error.outcomeUnknown) return onDone({});
+      // An earlier try, or another device, may have set the Dual up with other choices: then show what is there.
+      if (error instanceof CompanionError && error.status === 409 && (await client.counterparts().catch(() => undefined))?.dual) return onDone({});
       setProblem(error instanceof CompanionError && error.outcomeUnknown ? "OpenDual did not answer in time. Try again; nothing is created twice."
         : error instanceof Error ? error.message : "Could not create your bots.");
       setBusy(false);
