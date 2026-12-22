@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
 import { attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
@@ -559,7 +559,6 @@ export function App({ api }: { api: DesktopApi }) {
                   onChange={(event) => void attach("text", event.target.files?.[0])} />
                 <input ref={imagePicker} className="attach-file-input" type="file" accept={IMAGE_ACCEPT} aria-label="Choose a picture"
                   onChange={(event) => void attach("image", event.target.files?.[0])} />
-                <span role="img" className="multimodal-placeholder" title="Voice input coming soon" aria-label="Voice input coming soon"><Mic aria-hidden="true" /></span>
                 {me && settings && <ModelPicker key={`${who}:${draftKey}`} api={api} profile={me} chat={chat} settings={settings} working={activity.some((item) => item.counterpartId === who)}
                   pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
                   savedProfile={changed} reload={reload} openSettings={() => setSettingsOpen("model")}

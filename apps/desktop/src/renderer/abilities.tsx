@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import { Blocks, Brain, FolderOpen, Globe, Plug, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Blocks, FolderOpen, Globe, Plug, type LucideIcon } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Abilities, type AppGrant, type CounterpartProfile, type ServerGrant } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -180,10 +180,6 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     {abilities && missing.map((grant) => <Ability key={grant.name} icon={Plug} name={grant.name} detail="Not running">
       <Switch label={`Let ${name} use ${grant.name}`} on disabled={disabled} change={() => setServer(grant, false)} />
     </Ability>)}
-
-    <h4>Built in</h4>
-    <Ability icon={Brain} name="Its own memory" detail="Saves and recalls facts">Always on</Ability>
-    <Ability icon={SquareTerminal} name="Shell commands" detail="Not available yet">Off</Ability>
   </div>;
 }
 
@@ -193,7 +189,7 @@ function Switch({ label, on, disabled, change }: { label: string; on: boolean; d
 
 export function Ability({ icon: Icon, logo, name, detail, title, children }: { icon: LucideIcon; logo?: string; name: string; detail?: string; title?: string; children: ReactNode }) {
   return <div className="grant">
-    {logo ? <span className="app-icon app-logo grant-logo"><img src={logo} alt="" /></span> : <Icon aria-hidden="true" />}
+    {logo ? <span className="app-icon app-logo grant-logo"><img src={logo} alt="" /></span> : <span className="grant-icon"><Icon aria-hidden="true" /></span>}
     <span className="grant-text"><strong>{name}</strong>{detail && <span title={title ?? detail}>{detail}</span>}</span>
     <em>{children}</em>
   </div>;

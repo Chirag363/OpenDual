@@ -76,9 +76,11 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
 
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
-        <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
+        <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length > 0 && `${waiting.length} waiting`}</span>
       </button>
+      <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
 
+      <div className="sidebar-scroll">
       <div className="sidebar-label sidebar-label-row">Your Dual
         {dual && <button type="button" className="icon-button small-icon" aria-label={dual.dual ? "Change your Dual" : "Set up your Dual"} title={dual.dual ? "Change your Dual" : "Set up your Dual"}
           onClick={openDual}><UserRoundCog aria-hidden="true" /></button>}
@@ -115,20 +117,18 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
         ))}
         {!conversations.length && <p className="sidebar-empty">No chats yet</p>}
       </nav>
-
-      <div className="sidebar-label">Tools</div>
-      <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
+      </div>
       <footer className="sidebar-footer">
-        <div className="computer-switch" role="group" aria-label="Computer">
+        {!!computers?.servers.length && <div className="computer-switch" role="group" aria-label="Computer">
           <button type="button" title="This computer" aria-label="This computer" aria-pressed={!using} onClick={() => switchComputer(null)}><Monitor aria-hidden="true" /></button>
-          {computers?.servers.map(({ id, name, target }) => <button type="button" key={id} title={`${name} (${target})`} aria-label={name}
+          {computers.servers.map(({ id, name, target }) => <button type="button" key={id} title={`${name} (${target})`} aria-label={name}
             aria-pressed={using?.id === id} onClick={() => switchComputer(id)}><Server aria-hidden="true" /></button>)}
           <button type="button" className="computer-add" title="Add a server" aria-label="Add a server" onClick={addComputer}><Plus aria-hidden="true" /></button>
-        </div>
+        </div>}
         <button type="button" className="settings-button" onClick={settings}><SettingsIcon aria-hidden="true" />Settings</button>
         <span className="host-status" role="status"><span className={`dot ${connection === "live" ? "dot-green" : ""}`} />
           {connection === "live" ? (using ? `Connected to ${using.name}` : "Running on this computer")
-            : connection === "connecting" ? (using ? `Connecting to ${using.name}` : "Starting the local host") : (using ? `Reconnecting to ${using.name}` : "Reconnecting to the local host")}
+            : connection === "connecting" ? (using ? `Connecting to ${using.name}` : "Starting OpenDual") : (using ? `Reconnecting to ${using.name}` : "Reconnecting to OpenDual")}
         </span>
       </footer>
     </aside>

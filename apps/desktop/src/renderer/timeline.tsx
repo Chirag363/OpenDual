@@ -36,17 +36,18 @@ export function Timeline({ thread, close }: { thread: Thread; close?: () => void
     <div className="timeline">
       {close && <header className="timeline-heading"><h2>Run timeline</h2><button type="button" className="icon-button" aria-label="Hide run timeline" onClick={close}><X aria-hidden="true" /></button></header>}
       {run ? <>
-        <label className="run-select"><span className="sr-only">Run</span>
+        {thread.runs.length > 1 && <label className="run-select"><span className="sr-only">Run</span>
           <select value={selection ?? ""} onChange={(event) => select(event.target.value || null)}>
             <option value="">Latest run</option>
             {[...thread.runs].reverse().map((item) => <option key={item.id} value={item.id}>{runLabel(item)}</option>)}
           </select>
-        </label>
+        </label>}
         <div className="run-summary"><span aria-hidden="true" className={`dot ${run.outcome === "done" || run.status === "running" ? "dot-green" : ""}`} />{words(run.outcome ?? run.status)}</div>
         <div className="timeline-scroll">
-          {mainRows.length > 0 ? <EventItems rows={mainRows} /> : <p className="timeline-empty">No notable actions in this run.</p>}
-          {detailRows.length > 0 && <details className="timeline-details">
-            <summary>Details ({detailRows.length})</summary>
+          {mainRows.length > 0 && <EventItems rows={mainRows} />}
+          {!rows.length && <p className="timeline-empty">Nothing recorded for this run</p>}
+          {detailRows.length > 0 && <details className="timeline-details" key={`${run.id} ${mainRows.length > 0}`} open={!mainRows.length}>
+            <summary>{mainRows.length ? "More steps" : "Steps"} ({detailRows.length})</summary>
             <EventItems rows={detailRows} />
           </details>}
         </div>

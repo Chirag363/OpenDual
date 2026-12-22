@@ -72,12 +72,14 @@ export function Audit({ api, id, name, working, open }: { api: DesktopApi; id: s
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     {!entries && !problem && <SkeletonRows rows={4} label="Loading actions" />}
     {entries?.length === 0 && <p className="panel-note">Nothing yet.</p>}
+    {!!entries?.length && <p className="panel-note">Allowed by your approval rules, unless it says otherwise</p>}
     {!!entries?.length && <ol className="audit-list">
       {entries.map((entry) => {
         const note = auditNote(entry);
+        const usual = entry.result === "allowed" && !entry.grant && !note.warn;
         return <li key={entry.seq}>
           <strong>{auditTitle(entry, name)}</strong>
-          <span className={note.warn ? "status-waiting" : undefined}>{note.text}</span>
+          {!usual && <span className={note.warn ? "status-waiting" : undefined}>{note.text}</span>}
           <small><time dateTime={new Date(entry.at).toISOString()}>{when.format(entry.at)}</time>{started[entry.origin] && ` · ${started[entry.origin]}`} · <button type="button" className="link-button"
             onClick={() => open(entry.conversationId)}>{entry.title}</button></small>
         </li>;

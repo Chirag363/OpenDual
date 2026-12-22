@@ -117,14 +117,6 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
           )}
         </div>}
 
-        {dual && <section>
-          <h3>{scoped ? "Part of your Dual" : "Your Dual"}</h3>
-          <p className="panel-note">{scoped
-            ? `${area ? `Works in ${area}. ` : ""}Follows your Dual's standards and voice.`
-            : `${dual.title}. ${dual.areas.map(({ name }) => name).join(", ")}.`}</p>
-          <button type="button" className="quiet-button panel-more" onClick={openDual}>{scoped ? "Open your Dual" : "Change your Dual"}</button>
-        </section>}
-
         {profile.responsibilities.length > 0 && <section>
           <h3>Handles</h3>
           <ul className="panel-list">{(moreHandles ? profile.responsibilities : profile.responsibilities.slice(0, 3)).map((item) => <li key={item}>{item}</li>)}</ul>
@@ -141,9 +133,14 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
         </details>}
 
         <section>
-          <h3>Last {typeof usage === "object" ? usage.days : 30} days</h3>
-          {!usage ? <SkeletonRows rows={1} compact label="Loading usage" /> : <p className="panel-note">{usage === "failed" ? "Could not load usage." : usageText(usage)}</p>}
-          <p className="panel-note">Model: <span className="mono">{modelOf(profile, settings)}</span></p>
+          <h3>Details</h3>
+          <dl className="panel-facts">
+            {dual && !scoped && <div><dt>Work</dt><dd>{dual.title}</dd></div>}
+            {dual && (area || !scoped) && <div><dt>{scoped ? "Area" : "Areas"}</dt><dd>{scoped ? area : dual.areas.map(({ name }) => name).join(", ")}</dd></div>}
+            <div><dt>Model</dt><dd>{modelOf(profile, settings)}</dd></div>
+            <div><dt>Last {typeof usage === "object" ? usage.days : 30} days</dt><dd>{!usage ? "Loading" : usage === "failed" ? "Could not load usage" : usageText(usage)}</dd></div>
+          </dl>
+          {dual && <button type="button" className="quiet-button panel-more" title={scoped ? `${profile.name} follows its standards and voice` : undefined} onClick={openDual}>{scoped ? "Open your Dual" : "Change your Dual"}</button>}
         </section>
 
         {profile.status === "active" && <section>
@@ -166,7 +163,7 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
 
       {tab === "abilities" && profile && <div className="panel-body">
         {scoped ? <>
-          <p className="panel-note">What {profile.name} can use. Enabled tools act automatically, including sends and changes.
+          <p className="panel-note">{profile.name} uses what is on without asking, including to send and change things.
             {working && ` Saving stops what ${profile.name} is working on now.`}</p>
           {problem && <p role="alert" className="inline-error">{problem}</p>}
           <AbilityPicker api={api} name={profile.name} folder={folder} grants={grantsOf(profile, folder)} change={(next) => void grant(next)}
@@ -186,16 +183,16 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
       </>}
 
       {tab === "memory" && <div className="panel-body">
-        <p className="panel-note">{scoped ? "Private unless shared in Settings." : "Saved by the default Dual."}</p>
         {!facts && <SkeletonRows rows={3} label="Loading memory" />}
-        {facts?.length === 0 && <p className="panel-note">No memories yet. Tell {profile?.name ?? "your Dual"} what to remember in chat to add one.</p>}
+        {facts?.length === 0 && <p className="panel-note">No memories yet. Ask {profile?.name ?? "your Dual"} in a chat to remember something.</p>}
         {!!facts?.length && <div className="facts">{facts.map((fact) => <div className="fact" key={fact.id}>
-          <span>{fact.text} {fact.source === "learned" && <span className="action-tag">Learned</span>}</span>
-          <span className="panel-note">{fact.owner !== id ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</span>
+          <span>{fact.text}</span>
+          <div className="fact-meta"><small>{fact.source === "learned" && "Learned · "}{fact.owner !== id ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</small>
           {fact.owner === id && fact.source === "learned" && <button type="button" className="quiet-button"
             aria-label={`Forget learned fact: ${fact.text}`}
-            onClick={() => void api.changeFact(id, { action: "forget", factId: fact.id }).then(setFacts).catch(() => setProblem("Could not forget this fact."))}>Forget</button>}
+            onClick={() => void api.changeFact(id, { action: "forget", factId: fact.id }).then(setFacts).catch(() => setProblem("Could not forget this fact."))}>Forget</button>}</div>
         </div>)}</div>}
+        {!!facts?.length && <p className="panel-note">Share or pin facts under Memory in Settings</p>}
       </div>}
     </aside>
   );
@@ -210,6 +207,6 @@ function DailyLimit({ value, disabled, stops, save }: { value: number | null; di
       <label>Daily token limit<input type="number" min={1000} max={1_000_000_000} step={1} placeholder="No limit" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <button className="button button-line" disabled={disabled || next === value}>Save</button>
     </div>
-    <p className="panel-note">Stops at the limit. Reminders still arrive.{stops && " Saving stops its current work."}</p>
+    <p className="panel-note">Work stops at the limit, reminders still arrive.{stops && " Saving stops its current work."}</p>
   </form>;
 }
