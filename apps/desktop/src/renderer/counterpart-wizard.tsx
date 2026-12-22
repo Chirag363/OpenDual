@@ -22,12 +22,17 @@ export interface Draft extends Persona, Grants {
 export function creationInput(id: string, draft: Draft, folder: string | null): CreateCounterpart | undefined {
   const { template } = draft;
   if (!template || !draft.name.trim() || !lines(draft.responsibilities).length) return undefined;
+  // Left out, the host uses the template's own. So what the owner cleared is sent empty, but only to a host that knows
+  // playbooks: an older one refuses it.
+  const typed = (text: string) => text.trim() || template.playbook ? text.trim() : undefined;
+  const style = typed(draft.style);
+  const playbook = typed(draft.playbook);
   return {
     id, templateId: template.id, templateVersion: template.version,
-    name: draft.name.trim(), role: template.id === "custom" ? draft.name.trim() : template.role, ...(draft.style.trim() && { style: draft.style.trim() }),
+    name: draft.name.trim(), role: template.id === "custom" ? draft.name.trim() : template.role, ...(style !== undefined && { style }),
     responsibilities: lines(draft.responsibilities),
     model: { kind: "inherit" },
-    color: draft.color, avatar: draft.avatar, ...(draft.playbook.trim() && { playbook: draft.playbook.trim() }), ...(draft.areaId && { areaId: draft.areaId }),
+    color: draft.color, avatar: draft.avatar, ...(playbook !== undefined && { playbook }), ...(draft.areaId && { areaId: draft.areaId }),
     workspace: folder && draft.access !== "none" ? { root: folder, access: draft.access } : null,
     ...(draft.web && { web: true }), ...(draft.apps.length > 0 && { apps: draft.apps }), ...(draft.servers.length > 0 && { servers: draft.servers }),
   };

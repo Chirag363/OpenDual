@@ -91,6 +91,15 @@ it("refuses a repeated setup whose access changed, instead of keeping the old ac
   }
 });
 
+it("keeps a bot's instructions empty when the owner cleared them", async () => {
+  const app = await start();
+  const id = randomUUID();
+  const { version } = counterpartTemplates.find((item) => item.id === "code-reviewer")!;
+  const made = await app.json("/v1/counterparts", counterpartProfileSchema, { id, templateId: "code-reviewer", templateVersion: version, name: "Reviewer", style: "", playbook: "" });
+  expect(made).toMatchObject({ style: "", playbook: "" });
+  expect(await app.prompt(id)).not.toContain("Never say tests pass");
+});
+
 it("saves nothing when one bot in the setup is wrong", async () => {
   const app = await start();
   const bot = { id: randomUUID(), templateId: "code-reviewer", areaId: coding };
