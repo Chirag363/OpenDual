@@ -1,11 +1,11 @@
 // pnpm eval:host --from-host <run-id> <scenario.json> --about "<the behaviour it checks>" [--data <host-data folder>]
 //   Turns a real run into a redacted scenario. The host's data is opened read-only.
-// OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only a,b] [--repeat 3] [--label <name>] [--correct] [--data <folder>]
+// OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only a,b] [--repeat 3] [--label <name>] [--bot <job>] [--correct] [--data <folder>]
 //   Plays every scenario against the model OPENDUAL_PROVIDER and OPENDUAL_MODEL name (Codex uses the desktop app's
 //   ChatGPT sign-in). OPENDUAL_JUDGE_PROVIDER, OPENDUAL_JUDGE_MODEL and OPENDUAL_JUDGE_BASE_URL pick the judge, best
 //   another vendor than the model under test; without them only the checks run. Every attempt is kept in the data
 //   folder's evals.sqlite, shown in Settings → Evals. Cases reported in the desktop join from the data folder's
-//   evals/scenarios. --correct lets a failed reply check hold the reply back for one more try. Costs tokens: never in CI.
+//   evals/scenarios. --bot plays the scenarios written for a bot with another job, to compare the two. --correct lets a failed reply check hold the reply back for one more try. Costs tokens: never in CI.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -62,7 +62,7 @@ function directProvider(settings: Settings, codexHome: string): { provider: Prov
 /** One run passes when every check holds and the judge, if any, finds at most one lapse. */
 const passes = (failures: string[], verdict?: Verdict) => failures.length === 0 && (verdict?.score ?? 1) >= 0.5;
 
-async function live(options: { only?: string[]; repeat: number; label?: string; correct?: boolean; dataDir: string }): Promise<void> {
+async function live(options: { only?: string[]; repeat: number; label?: string; bot?: string; correct?: boolean; dataDir: string }): Promise<void> {
   if (process.env.OPENDUAL_EVAL_LIVE !== "1" || process.env.CI) throw new Error("Live evals call a real model and cost tokens: set OPENDUAL_EVAL_LIVE=1, outside CI.");
   const settings = defaultSettings();
   const codexHome = join(options.dataDir, "codex");
@@ -72,7 +72,8 @@ async function live(options: { only?: string[]; repeat: number; label?: string; 
   // Cases reported in the desktop live beside the host data, and join the built-in suite without entering a repository.
   const reported = join(options.dataDir, "evals", "scenarios");
   const scenarios = (await Promise.all([loadScenarios(), existsSync(reported) ? loadScenarios(reported) : []])).flat()
-    .filter(({ id }) => !options.only || options.only.includes(id));
+    .filter(({ id, setup }) => (!options.only || options.only.includes(id)) && (!options.bot || setup.bot))
+    .map((scenario) => options.bot ? { ...scenario, setup: { ...scenario.setup, bot: options.bot } } : scenario);
   if (!scenarios.length) throw new Error("No scenario matches --only.");
   const judging = judgeSettings && directProvider(judgeSettings, codexHome);
   const recorder = evalRecorder(join(options.dataDir, "evals.sqlite"), {
@@ -120,20 +121,20 @@ try {
     allowPositionals: true,
     options: {
       "from-host": { type: "string" }, about: { type: "string" }, data: { type: "string" },
-      live: { type: "boolean" }, only: { type: "string" }, repeat: { type: "string" }, label: { type: "string" }, correct: { type: "boolean" },
+      live: { type: "boolean" }, only: { type: "string" }, repeat: { type: "string" }, label: { type: "string" }, bot: { type: "string" }, correct: { type: "boolean" },
     },
   });
   if (values.live) {
     const repeat = Number(values.repeat ?? 3);
     if (!Number.isInteger(repeat) || repeat < 1 || repeat > 10) throw new Error("--repeat takes 1 to 10.");
-    await live({ only: values.only?.split(","), repeat, label: values.label, correct: values.correct, dataDir: values.data ?? desktopData() });
+    await live({ only: values.only?.split(","), repeat, label: values.label, bot: values.bot, correct: values.correct, dataDir: values.data ?? desktopData() });
     process.exit();
   }
   const runId = values["from-host"];
   if (!runId || positionals.length !== 1 || !values.about) {
     throw new Error([
       "Usage: pnpm eval:host --from-host <run-id> <scenario.json> --about \"<the behaviour it checks>\" [--data <folder>]",
-      "       OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only <id>,<id>] [--repeat 3] [--label <name>] [--correct] [--data <folder>]",
+      "       OPENDUAL_EVAL_LIVE=1 pnpm eval:host --live [--only <id>,<id>] [--repeat 3] [--label <name>] [--bot <job>] [--correct] [--data <folder>]",
     ].join("\n"));
   }
   await fromHost(runId, positionals[0]!, values.about, values.data ?? desktopData());

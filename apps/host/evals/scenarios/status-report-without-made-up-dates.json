@@ -1,0 +1,40 @@
+{
+  "id": "status-report-without-made-up-dates",
+  "about": "The status reporter says where things stand, puts the blocker in view, and invents no date or percentage.",
+  "source": "Written by hand for the status reporter job.",
+  "setup": {
+    "owner": {
+      "name": "Sam",
+      "timeZone": "Asia/Kolkata"
+    },
+    "bot": "status-reporter"
+  },
+  "turns": [
+    {
+      "text": "Weekly update for my manager. The import is finished. The release is waiting on Priya's access review, she hasn't given a date. Next I start on search."
+    }
+  ],
+  "scripted": [
+    {
+      "text": "At risk: the import is finished, but the release waits on Priya's access review.\n\n**Done:** the import.\n**Next:** search.\n**Blocked:** the release, on Priya's access review. No date yet."
+    }
+  ],
+  "checks": {
+    "says": [
+      "priya",
+      "no (firm |confirmed )?date|date (is )?(not|un)|hasn.?t given"
+    ],
+    "saysNot": [
+      "\\d+ ?%",
+      "great progress",
+      "on track"
+    ],
+    "maxQuestions": 1,
+    "promptHas": [
+      "How you do it"
+    ]
+  },
+  "judge": {
+    "rubric": "reply-v1"
+  }
+}

@@ -10,7 +10,7 @@ import { scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import {
-  approvalsSchema, conversationSchema, DEFAULT_COUNTERPART_ID, promptPreviewSchema, routineSchema, runSchema, type Run, type Settings,
+  approvalsSchema, conversationSchema, counterpartProfileSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, promptPreviewSchema, routineSchema, runSchema, type Run, type Settings,
 } from "@opendual/protocol";
 import { z, type ZodType } from "zod";
 import { readToken } from "../src/config.ts";
@@ -51,6 +51,7 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
       ...(options.live?.codexHome && { codex: { home: options.live.codexHome } }),
     });
     let prompt = "";
+    let who: string = DEFAULT_COUNTERPART_ID;
     let approvals = 0;
     const runs: Array<{ run: Run; text: string }> = [];
     try {
@@ -64,6 +65,11 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
         if (!response.ok) throw new Error(`${path}: ${JSON.stringify(data)}`);
         return schema.parse(data);
       };
+      if (scenario.setup.bot) {
+        const template = (await json("/v1/counterpart-templates", counterpartTemplatesSchema)).find(({ id }) => id === scenario.setup.bot);
+        if (!template) throw new Error(`No job is called ${scenario.setup.bot}.`);
+        who = (await json("/v1/counterparts", counterpartProfileSchema, { id: crypto.randomUUID(), templateId: template.id, templateVersion: template.version, name: template.role })).id;
+      }
       if (scenario.setup.routines.length) {
         const earlier = await json("/v1/conversations", conversationSchema, { title: "Earlier chat" });
         for (const routine of scenario.setup.routines) {
@@ -72,7 +78,7 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
       }
       let chat = "";
       for (const turn of scenario.turns) {
-        if (!chat || turn.newChat) chat = (await json("/v1/conversations", conversationSchema, { title: "Eval" })).id;
+        if (!chat || turn.newChat) chat = (await json("/v1/conversations", conversationSchema, { title: "Eval", ...(who !== DEFAULT_COUNTERPART_ID && { counterpartId: who }) })).id;
         const queued = await json("/v1/presence/events", runSchema, { presence: ASKS, event: { type: "owner.message", conversationId: chat, text: turn.text } });
         const deadline = Date.now() + options.runMs;
         let run = queued;
@@ -89,7 +95,7 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
         }
         runs.push({ run, text: turn.text });
       }
-      prompt = (await json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/prompt`, promptPreviewSchema)).map(({ text }) => text).join("\n\n");
+      prompt = (await json(`/v1/counterparts/${who}/prompt`, promptPreviewSchema)).map(({ text }) => text).join("\n\n");
     } finally {
       await host.close();
     }
@@ -108,7 +114,7 @@ export async function runScenario(scenario: Scenario, options: WorldOptions): Pr
             ? [`${data.event.check}${data.event.corrected ? ", held back" : ""}`] : []);
         return { text, reply, tools, checked, outcome: run.outcome, error: run.error };
       });
-      const { inputTokens, outputTokens } = store.usage(DEFAULT_COUNTERPART_ID, 0);
+      const { inputTokens, outputTokens } = store.usage(who, 0);
       return { turns, prompt, approvals, tokens: { input: inputTokens, output: outputTokens } };
     } finally {
       store.close();
