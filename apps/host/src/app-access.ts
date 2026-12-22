@@ -14,6 +14,7 @@ export function moveAppAccess(store: SqliteStore, connections: readonly AppConne
   const old = connections.find((item) => item.id === from);
   if (from === to || (old?.status === "ACTIVE" && !sameLogin(old, next))) throw new RequestError(409, "The old account still works, so nothing was moved.");
   if (old && old.app !== next.app) throw new RequestError(409, "Those accounts are for different apps.");
+  const twin = old?.status === "ACTIVE"; // one login: a bot keeps the most it had on either copy
   return store.transaction(() => {
     const bots: string[] = [];
     for (const profile of store.listCounterparts()) {
@@ -22,15 +23,22 @@ export function moveAppAccess(store: SqliteStore, connections: readonly AppConne
       const others = profile.apps!.filter((item) => item !== grant);
       const { label: _old, ...kept } = grant;
       const label = next.alias?.trim().slice(0, 80);
-      // Access already given to the new account is the owner's latest word on it.
-      const apps = others.some((item) => item.account === to) ? others : [...others, { ...kept, account: to, ...(label && { label }) }];
+      // Access already given to the new account is the owner's latest word on it, unless both are the same login.
+      const apps = others.some((item) => item.account === to)
+        ? others.map((item) => twin && item.account === to && grant.access === "write" ? { ...item, access: grant.access } : item) : [...others, { ...kept, account: to, ...(label && { label }) }];
       store.updateCounterpart({ ...profile, apps, revision: profile.revision + 1 });
       bots.push(profile.name);
     }
     const drafts = store.watches.drafts;
     const moved = drafts.all().filter((item) => item.account === from && item.app === next.app);
-    for (const state of moved) drafts.save({ ...state, account: to, revision: state.revision + 1, skipped: undefined });
-    return { bots, automations: moved.length };
+    let paused = 0;
+    for (const state of moved) {
+      // A chat has one automation for an account: two would both answer every new item.
+      const double = state.enabled && drafts.all().some((item) => item.enabled && item.conversationId === state.conversationId && item.app === state.app && item.account === to);
+      if (double) paused += 1;
+      drafts.save({ ...state, account: to, enabled: state.enabled && !double, revision: state.revision + 1, skipped: undefined });
+    }
+    return { bots, automations: moved.length, paused };
   });
 }
 

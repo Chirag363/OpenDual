@@ -114,13 +114,16 @@ export const appGrantSchema = z.strictObject({
   access: z.enum(["read", "write"]),
 });
 export type AppGrant = z.infer<typeof appGrantSchema>;
-/**
- * Whether two connections are one login, connected twice. Only Google's apps: there an address is one account, while
- * one address can be in several Slack or Notion workspaces.
- */
-export const sameLogin = (left: { id: string; app: string; identity?: string }, right: { id: string; app: string; identity?: string }) =>
-  left.id !== right.id && left.app === right.app && /^(gmail|google)/.test(left.app)
-  && Boolean(left.identity?.includes("@")) && left.identity!.toLowerCase() === right.identity?.toLowerCase();
+type Login = { id: string; app: string; identity?: string };
+/** The address behind a Google connection. Only there is an address one account: it can be in several Slack or Notion workspaces. */
+const address = ({ app, identity }: Login) =>
+  /^(gmail|google)/.test(app) && identity && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity) ? identity.toLowerCase() : undefined;
+/** Whether two connections are one login, connected twice. */
+export const sameLogin = (left: Login, right: Login) =>
+  left.id !== right.id && left.app === right.app && address(left) !== undefined && address(left) === address(right);
+/** Whether two connections of an app are known to be two people's, or one person's two accounts. */
+export const otherLogin = (left: Login, right: Login) =>
+  left.app === right.app && Boolean(address(left) && address(right)) && address(left) !== address(right);
 /** A grant's name for its account. Composio's made-up ids (gmail_red-castle) were saved as names once, and say nothing. */
 export const grantName = ({ app, label }: Pick<AppGrant, "app" | "label">) =>
   label?.startsWith(`${app}_`) && /^[a-z]+-[a-z]+$/.test(label.slice(app.length + 1)) ? undefined : label;

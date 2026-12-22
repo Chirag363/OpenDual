@@ -1048,8 +1048,17 @@ it("gives bots and automations the new sign-in when an app is connected again, a
   const only = items;
   items = [login("copy", "asha@example.com"), login("kept", "asha@example.com"), login("else", "work@example.com")];
   expect((await app.raw("/v1/app-access", "POST", { from: "copy", to: "else" })).status).toBe(409); // someone else's mail
-  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "copy", to: "kept" })).toEqual({ bots: ["Twice"], automations: 0 });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "copy", to: "kept" })).toEqual({ bots: ["Twice"], automations: 0, paused: 0 });
   expect((await app.json(`/v1/counterparts/${twice.id}`, counterpartProfileSchema)).apps).toEqual([{ app: "gmail", account: "kept", access: "read" }]);
+  // A bot with both keeps the stronger access, and a chat keeps one automation running.
+  const both = await make("Both", [{ app: "gmail", account: "kept", access: "read" }, { app: "gmail", account: "copy", access: "write" }]);
+  const doubled = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: both.id });
+  for (const account of ["kept", "copy"]) await app.json("/v1/app-routines", appRoutinesSchema, "POST", { conversationId: doubled.id, app: "gmail", account, prompt: `Watch ${account}` });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "copy", to: "kept" })).toEqual({ bots: ["Both"], automations: 1, paused: 1 });
+  expect((await app.json(`/v1/counterparts/${both.id}`, counterpartProfileSchema)).apps).toEqual([{ app: "gmail", account: "kept", access: "write" }]);
+  const watching = (await app.json("/v1/app-routines", appRoutinesSchema)).map(({ account, prompt, enabled }) => ({ account, prompt, enabled }));
+  expect(watching).toHaveLength(2);
+  expect(watching).toEqual(expect.arrayContaining([{ account: "kept", prompt: "Watch kept", enabled: true }, { account: "kept", prompt: "Watch copy", enabled: false }]));
   items = only;
   const reader = await make("Reader", [{ app: "gmail", account: "old", access: "read", label: "Old name" }, { app: "slack", account: "chat", access: "write" }]);
   const other = await make("Other", [{ app: "slack", account: "chat", access: "write" }]);
@@ -1071,17 +1080,17 @@ it("gives bots and automations the new sign-in when an app is connected again, a
   await app.send(busy.id, "Read my mail");
   const status = async () => (await app.json(`/v1/conversations/${busy.id}/runs`, runsSchema))[0]?.status;
   await vi.waitFor(async () => expect(await status()).toBe("running"));
-  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: ["Reader"], automations: 1 });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: ["Reader"], automations: 1, paused: 0 });
   expect((await app.json(`/v1/counterparts/${reader.id}`, counterpartProfileSchema)).apps).toEqual([
     { app: "slack", account: "chat", access: "write" }, { app: "gmail", account: "new", access: "read", label: "Work" }, // read stays read
   ]);
   expect((await app.json(`/v1/counterparts/${other.id}`, counterpartProfileSchema)).revision).toBe(other.revision);
   await vi.waitFor(async () => expect(await status()).toBe("finished")); // its access changed, so it stops like after an edit
   await vi.waitFor(async () => {
-    expect((await app.json("/v1/app-routines", appRoutinesSchema))[0]).toMatchObject({ account: "new", enabled: true });
+    expect(await app.json("/v1/app-routines", appRoutinesSchema)).toContainEqual(expect.objectContaining({ account: "new", enabled: true }));
     expect(used).toEqual(["new"]);
   });
-  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: [], automations: 0 });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: [], automations: 0, paused: 0 });
 });
 
 it("names an app account for the bots that use it, and never gives two accounts of an app one name", async () => {

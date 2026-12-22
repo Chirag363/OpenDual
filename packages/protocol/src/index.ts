@@ -130,7 +130,7 @@ export type MoveAppAccess = z.infer<typeof moveAppAccessSchema>;
 /** The owner's name for one connected account, so bots and approvals can say which one is used. */
 export const nameAppAccountSchema = z.strictObject({ account: appGrantSchema.shape.account, name: appGrantSchema.shape.label.unwrap() });
 export type NameAppAccount = z.infer<typeof nameAppAccountSchema>;
-export const movedAppAccessSchema = z.object({ bots: z.array(z.string()), automations: z.number() });
+export const movedAppAccessSchema = z.object({ bots: z.array(z.string()), automations: z.number(), /** Moved ones now off, since the chat already has one for the account. */ paused: z.number().default(0) });
 export type MovedAppAccess = z.infer<typeof movedAppAccessSchema>;
 export type AppRoutine = z.infer<typeof appRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sameLogin } from "@opendual/protocol";
+import { otherLogin, sameLogin } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { appName } from "./app-name.ts";
@@ -24,6 +24,8 @@ export function signInOutcome(app: string, before: readonly AppConnection[], now
 }
 
 const count = (value: number, one: string) => `${value} ${one}${value === 1 ? "" : "s"}`;
+
+const pausedNote = (paused: number) => paused ? ` ${count(paused, "automation")} did the same job twice, so ${paused === 1 ? "it is" : "they are"} off.` : "";
 
 /** Signs in to an app in the browser and watches for it to finish. Signing in again gives what used the old account the new one. */
 export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => void) {
@@ -60,21 +62,53 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     }
   }
 
-  /** Gives the bots and automations of an account that stopped working a working one, then drops the old one. Answers whether it is gone. */
-  async function move(account: AppConnection, from: string, joined?: string): Promise<boolean> {
-    let gone = true;
+  /** Drops an account whose bots already use another one. */
+  async function drop(account: AppConnection, from: string): Promise<boolean> {
     try {
+      report.current(await api.disconnectApp(from));
+      return true;
+    } catch (error) {
+      setProblem(`Your bots use the working ${appName(account.app)} account now, but the other one could not be removed. ${errorText(error, "Remove it under Apps.")}`);
+      await api.apps().then((state) => report.current(state), () => {});
+      return false;
+    }
+  }
+
+  /** Gives the bots and automations of an account that stopped working a working one, then drops the old one. Answers whether it is gone. */
+  async function move(account: AppConnection, from: string): Promise<boolean> {
+    setProblem("");
+    try {
+      let used = "";
+      let off = "";
       if (account.id !== from) {
-        const { bots, automations } = await api.moveAppAccess({ from, to: account.id });
-        const used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
-        setDone({ account, again: true, text: joined ?? `${appName(account.app)} works again${used ? `, also for the ${used} that used it` : ""}.` });
-        report.current(await api.disconnectApp(from).catch(() => { gone = false; return api.apps(); }));
-      } else setDone({ account, again: true, text: `${appName(account.app)} works again.` });
+        const { bots, automations, paused } = await api.moveAppAccess({ from, to: account.id });
+        used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
+        off = pausedNote(paused);
+      }
+      setDone({ account, again: true, text: `${appName(account.app)} works again${used ? `, also for the ${used} that used it` : ""}.${off}` });
     } catch (error) {
       setProblem(`You are signed in, but your bots still use the old sign-in. ${errorText(error, "Try again.")}`);
       return false;
     }
-    return gone;
+    return account.id === from || drop(account, from);
+  }
+
+  /** Makes one account of a login that was connected more than once. Says so only once every copy is gone. */
+  async function merge(account: AppConnection, copies: readonly AppConnection[], text: string): Promise<boolean> {
+    setProblem("");
+    setDone(undefined);
+    let paused = 0;
+    for (const copy of copies) {
+      try {
+        paused += (await api.moveAppAccess({ from: copy.id, to: account.id })).paused;
+      } catch (error) {
+        setProblem(`${account.identity} is still connected more than once. ${errorText(error, "Try again.")}`);
+        return false;
+      }
+      if (!await drop(account, copy.id)) return false;
+    }
+    setDone({ account, again: true, text: `${text}${pausedNote(paused)}` });
+    return true;
   }
 
   useEffect(() => {
@@ -98,18 +132,25 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
         return;
       }
       if (replaces) {
+        const old = before.find((item) => item.id === replaces);
+        if (old && otherLogin(old, outcome)) {
+          setProblem(`You signed in as ${outcome.identity}, not ${old.identity}. Both are kept, and your bots still wait for ${old.identity}.`);
+          return;
+        }
         const gone = await move(outcome, replaces);
-        const kept = before.find((item) => item.id === replaces)?.alias;
-        if (gone && kept && outcome.id !== replaces && !outcome.alias) await giveName(outcome, kept);
+        if (gone && old?.alias && outcome.id !== replaces && !outcome.alias) await giveName(outcome, old.alias);
         return;
       }
       // The browser may sign in to the account that is already here. Then the new sign-in takes its place, so it is not listed twice.
-      const twins = before.filter((item) => (item.status === "ACTIVE" || needsSignIn(item)) && sameLogin(item, outcome));
+      // Working copies go first: what the owner chose for them counts over an expired one.
+      const twins = before.filter((item) => (item.status === "ACTIVE" || needsSignIn(item)) && sameLogin(item, outcome))
+        .sort((left, right) => Number(needsSignIn(left)) - Number(needsSignIn(right)));
       if (twins.length) {
-        let gone = true;
-        for (const twin of twins) gone = await move(outcome, twin.id, `${outcome.identity} was already connected, so it stays one account. To add another, choose a different Google account when you sign in.`) && gone;
-        const kept = twins.find((item) => item.alias)?.alias ?? name;
-        if (gone && kept) await giveName(outcome, kept);
+        const kept = twins.find((item) => item.alias)?.alias;
+        const called = kept && name && kept !== name ? ` It is still called ${kept}.` : "";
+        const merged = await merge(outcome, twins, `${outcome.identity} was already connected, so it stays one account.${called} To add another, choose a different Google account when you sign in.`);
+        const wanted = merged ? kept ?? name : name;
+        if (wanted) await giveName(outcome, wanted);
         return;
       }
       if (name) await giveName(outcome, name);
@@ -120,5 +161,5 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     // Only a new sign-in starts a new watch.
   }, [api, waiting]);
 
-  return { start, move, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), naming: waiting?.name, starting, problem, done };
+  return { start, move, merge, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), naming: waiting?.name, starting, problem, done };
 }

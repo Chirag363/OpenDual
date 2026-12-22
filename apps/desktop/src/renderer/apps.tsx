@@ -94,7 +94,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
     fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
     connect={(name) => connect(app, name)} rename={(account, name) => act(app.slug, async () => setState(await api.nameAppAccount({ account: account.id, name })), "Could not save the name.")}
     again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, async () => { await signIn.move(to, from); }, `Could not move your bots to ${app.name}.`)}
-    join={(keep, spare) => void act(app.slug, async () => { await signIn.move(keep, spare, `${keep.identity} is one account now. Your bots keep their access.`); }, `Could not join the ${app.name} accounts.`)}
+    join={(keep, spares) => void act(app.slug, async () => { await signIn.merge(keep, spares, `${keep.identity} is one account now. Your bots keep their access.`); }, `Could not join the ${app.name} accounts.`)}
     remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
 
   return (
@@ -208,7 +208,7 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
   /** Signs in to one more account, with the owner's name for it. */
-  connect: (name: string) => void; rename: (account: AppConnection, name: string) => Promise<boolean>; again: (account: string) => void; move: (to: AppConnection, from: string) => void; join: (keep: AppConnection, spare: string) => void; remove: (account: AppConnection) => void;
+  connect: (name: string) => void; rename: (account: AppConnection, name: string) => Promise<boolean>; again: (account: string) => void; move: (to: AppConnection, from: string) => void; join: (keep: AppConnection, spares: AppConnection[]) => void; remove: (account: AppConnection) => void;
 }) {
   const active = connections.filter((item) => item.status === "ACTIVE");
   const expired = connections.filter(needsSignIn);
@@ -230,7 +230,7 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
   // One login connected twice. The copy with a name is the one to keep.
   const copy = active.find((item) => active.some((other) => sameLogin(item, other)));
   const keep = copy && (active.find((item) => item.alias && (item === copy || sameLogin(item, copy))) ?? copy);
-  const spare = keep && active.find((item) => sameLogin(item, keep));
+  const spares = keep ? active.filter((item) => sameLogin(item, keep)) : [];
   return <li ref={row}>
     <div className="connected-row">
       <Logo id={app.slug} name={app.name} />
@@ -251,8 +251,8 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
             {active.map((next) => <button type="button" key={next.id} className="button button-line app-connect" disabled={busy}
               title="Bots and automations that used the expired account use this one instead" onClick={() => move(next, item.id)}>Switch to {accountName(next)}</button>)}</div>}</li>;
       })}</ul></div>}
-      {keep && spare && <div className="same-login"><p className="settings-note">{keep.identity} is connected twice.</p>
-        <button type="button" className="button button-line" disabled={busy} onClick={() => join(keep, spare.id)}>Keep one</button></div>}
+      {keep && <div className="same-login"><p className="settings-note">{keep.identity} is connected {spares.length > 1 ? `${spares.length + 1} times` : "twice"}.</p>
+        <button type="button" className="button button-line" disabled={busy} onClick={() => join(keep, spares)}>Keep one</button></div>}
       {naming === "new" && <AccountNameForm label="Name for the new account" action="Continue to sign in" taken={taken()}
         busy={busy} save={(name) => { setNaming(""); connect(name); }} cancel={() => named("new")} />}
       {active.length > 0 && <AppBots api={api} app={app.slug} accounts={active} />}

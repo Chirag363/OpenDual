@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { DEFAULT_COUNTERPART_ID, sameLogin, type CounterpartProfile } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, otherLogin, sameLogin, type CounterpartProfile } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../src/shared/bridge.ts";
 import { botsFor } from "../src/renderer/app-bots.tsx";
 import { appAccountName } from "../src/renderer/app-name.ts";
@@ -55,6 +55,9 @@ it("offers to keep one when the same Google account is connected twice", () => {
   expect(sameLogin(login("a", "asha@example.com"), login("b", "work@example.com"))).toBe(false);
   expect(sameLogin(login("a", "asha@example.com", "slack"), login("b", "asha@example.com", "slack"))).toBe(false); // two workspaces
   expect(sameLogin(account("a"), account("b"))).toBe(false); // not known who they are
+  expect(sameLogin(login("a", "Asha @ Acme"), login("b", "Asha @ Acme"))).toBe(false); // a name, not an address
+  expect(otherLogin(login("a", "asha@example.com"), login("b", "work@example.com"))).toBe(true);
+  expect(otherLogin(login("a", "asha@example.com"), account("b"))).toBe(false);
   const row = (connections: AppConnection[]) => renderToStaticMarkup(<ConnectedApp api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "" }} connections={connections} busy={false} fresh="a"
     connect={() => {}} rename={async () => true} again={() => {}} move={() => {}} join={() => {}} remove={() => {}} />);
   expect(row([login("a", "asha@example.com"), login("b", "asha@example.com")])).toContain("Keep one");
