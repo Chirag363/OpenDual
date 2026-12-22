@@ -7,7 +7,7 @@ import { workerEnvironment } from "./saved-keys.ts";
 import { applySetup, readServerConfig } from "./server-config.ts";
 import { headerSecrets } from "./tools-config.ts";
 
-/** Where `opendual setup` keeps project folders: besides its own data, the only place the service may write (deploy/vps). */
+/** Where a server keeps project folders: besides its own data, the only place the service may write (deploy/vps, deploy/docker). */
 const SERVER_PROJECTS = "/srv/opendual";
 const PHONE_SOCKET = "/run/opendual-phone/admin.sock";
 
@@ -31,7 +31,8 @@ async function start(): Promise<OpenDualHost> {
   const started = await startHost({
     ...config,
     redactProviderError: secretRedactor(process.env, await headerSecrets(config.dataDir)),
-    ...(setup && { serverWorkspace: setup.workspace, initialSettings: setup.settings }),
+    ...(vps && { serverWorkspace: setup?.workspace ?? SERVER_PROJECTS }),
+    ...(setup && { initialSettings: setup.settings }),
     ...(used && { setup: setup.settings }),
     ...(phone && { phone: async () => {
       const { enabled, running, devices } = await phone.state();

@@ -21,3 +21,17 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  # Builds the server image and starts it the way an owner does.
+  server-image:
+    runs-on: ubuntu-latest
+    env:
+      OPENDUAL_IMAGE: opendual:ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/docker/Dockerfile -t "$OPENDUAL_IMAGE" .
+      - run: docker compose -f deploy/docker/compose.yaml up -d --wait --wait-timeout 120
+      - if: failure()
+        run: docker compose -f deploy/docker/compose.yaml logs

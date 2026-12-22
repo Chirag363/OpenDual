@@ -1,0 +1,18 @@
+# Only what the server runs. Everything else in a checkout, private files included, stays out of the image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!LICENSE
+!apps/cli/package.json
+!apps/cli/src
+!apps/companion/package.json
+!apps/companion/src
+!apps/host/package.json
+!apps/host/src
+!packages/*/package.json
+!packages/*/src
+!deploy/docker/prepare
+**/node_modules
+**/.omc
+**/.env*

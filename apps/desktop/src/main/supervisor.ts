@@ -115,7 +115,7 @@ export class Supervisor {
       const now = await this.client().then((client) => client.request("/v1/restart", startedSchema)).catch(() => undefined);
       if (now && now.started !== before) return;
     }
-    throw new Error("The server's OpenDual did not come back after restarting. On the server, run: sudo opendual health");
+    throw new Error("The server's OpenDual did not come back after restarting. On the server, run sudo opendual health, or with Docker, sudo docker compose ps in the folder with compose.yaml.");
   }
 
   /** Restarts this computer's host, whichever one the window shows. */

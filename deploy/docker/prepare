@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs as root before the services: gives OpenDual's empty folders to the account it runs as.
+set -eu
+folders="/var/lib/opendual/host /var/lib/opendual/phone /srv/opendual"
+# All are checked before any is changed.
+for folder in $folders; do
+    owner=$(stat -c %u "$folder")
+    if [ "$owner" = 10001 ]; then continue; fi
+    # Docker makes a missing folder empty and root's. Anything else belongs to someone, such as the systemd install.
+    if [ "$owner" != 0 ] || [ -n "$(ls -A "$folder")" ]; then
+        echo "$folder on this server is already in use by something else. OpenDual did not change it. See docs/docker-install.md." >&2
+        exit 1
+    fi
+done
+for folder in $folders; do
+    if [ "$(stat -c %u "$folder")" = 10001 ]; then continue; fi
+    chmod 0700 "$folder" # first, so an interrupted run is finished by the next one
+    chown 10001:10001 "$folder"
+done
