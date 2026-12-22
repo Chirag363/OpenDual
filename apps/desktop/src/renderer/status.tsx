@@ -82,7 +82,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
           appsProblem || apps?.error ? false : undefined)}
         {apps?.connections.map((connection) => row(connection.id, appAccountName(connection, apps.connections),
           connection.status === "ACTIVE" ? "Connected" : needsSignIn(connection) ? "Sign-in expired" : "Sign-in not finished", connection.status === "ACTIVE",
-          needsSignIn(connection) && <button type="button" className="button button-line" disabled={Boolean(busy || signIn.waiting || signIn.starting)}
+          needsSignIn(connection) && <button type="button" className="button button-line" disabled={Boolean(busy || signIn.waiting || signIn.starting || signIn.joining)}
             onClick={() => void signIn.start(connection.app, connection.id)}>Reconnect</button>))}
       </ul>
       {host && !host.running && <p className="inline-error" role="alert">OpenDual is not running: {host.error ?? "unknown error"}</p>}

@@ -15,7 +15,7 @@ export function botsFor(app: string, profiles: readonly CounterpartProfile[], su
 }
 
 /** Which bots may use a connected app, right where it was connected: a switch each, or one button per account when there are several. */
-export function AppBots({ api, app, accounts }: { api: DesktopApi; app: string; accounts: AppConnection[] }) {
+export function AppBots({ api, app, accounts, moves }: { api: DesktopApi; app: string; accounts: AppConnection[]; /** Changes when bots were given another account. */ moves: number }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>();
   const [suits, setSuits] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [saving, setSaving] = useState("");
@@ -29,9 +29,10 @@ export function AppBots({ api, app, accounts }: { api: DesktopApi; app: string; 
       .catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load your bots.")); });
     void api.templates().then((value) => { if (current) setSuits(new Map(value.map((item) => [item.id, item.suggestedApps]))); }).catch(() => {});
     return () => { current = false; };
-  }, [api, known]); // naming the account changes the bots that use it
+  }, [api, known, moves]); // naming an account changes the bots that use it, too
 
   async function allow(bot: CounterpartProfile, account: AppConnection, on: boolean) {
+    if (saving) return; // the controls stay focusable meanwhile, so the keyboard keeps its place
     setSaving(bot.id);
     setProblem("");
     try {
@@ -58,13 +59,13 @@ export function AppBots({ api, app, accounts }: { api: DesktopApi; app: string; 
     {bots?.map(({ bot, suited }) => {
       const text = <span className="grant-text"><strong>{bot.name}</strong>{suited && <span>Suits this job</span>}</span>;
       return only ? <label className="grant" key={bot.id}>{text}
-        <input type="checkbox" role="switch" className="switch" aria-label={`Let ${bot.name} use ${name}`} disabled={Boolean(saving)}
+        <input type="checkbox" role="switch" className="switch" aria-label={`Let ${bot.name} use ${name}`} aria-disabled={Boolean(saving)}
           checked={uses(bot, only)} onChange={(event) => void allow(bot, only, event.target.checked)} />
       </label> : <div className="grant" role="group" aria-label={bot.name} key={bot.id}>{text}
         <span className="account-picks">{accounts.map((account) => {
           const on = uses(bot, account);
           return <button type="button" key={account.id} className="account-pick" aria-pressed={on} aria-label={`Let ${bot.name} use ${name}, ${accountName(account)}`}
-            title={accountName(account)} disabled={Boolean(saving)} onClick={() => void allow(bot, account, !on)}><Check aria-hidden="true" /><span>{accountName(account)}</span></button>;
+            title={accountName(account)} aria-disabled={Boolean(saving)} onClick={() => void allow(bot, account, !on)}><Check aria-hidden="true" /><span>{accountName(account)}</span></button>;
         })}</span>
       </div>;
     })}

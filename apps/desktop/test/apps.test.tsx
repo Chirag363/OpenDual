@@ -4,7 +4,7 @@ import { DEFAULT_COUNTERPART_ID, otherLogin, sameLogin, type CounterpartProfile 
 import type { AppConnection, DesktopApi } from "../src/shared/bridge.ts";
 import { botsFor } from "../src/renderer/app-bots.tsx";
 import { appAccountName } from "../src/renderer/app-name.ts";
-import { signInOutcome } from "../src/renderer/app-sign-in.ts";
+import { inTurn, signInOutcome } from "../src/renderer/app-sign-in.ts";
 import { AppCard, ConnectedApp } from "../src/renderer/apps.tsx";
 
 const account = (id: string, status = "ACTIVE", app = "gmail"): AppConnection => ({ id, app, status, alias: null });
@@ -62,6 +62,17 @@ it("offers to keep one when the same Google account is connected twice", () => {
     connect={() => {}} rename={async () => true} again={() => {}} move={() => {}} join={() => {}} remove={() => {}} />);
   expect(row([login("a", "asha@example.com"), login("b", "asha@example.com")])).toContain("Keep one");
   expect(row([login("a", "asha@example.com"), login("b", "work@example.com")])).not.toContain("Keep one");
+});
+
+it("changes accounts one at a time, also after one failed", async () => {
+  const steps: string[] = [];
+  const work = (name: string, fails = false) => () => {
+    steps.push(`${name} starts`);
+    return Promise.resolve().then(() => { steps.push(`${name} ends`); if (fails) throw new Error(name); });
+  };
+  const first = inTurn(work("a", true));
+  await Promise.all([expect(first).rejects.toThrow("a"), inTurn(work("b"))]);
+  expect(steps).toEqual(["a starts", "a ends", "b starts", "b ends"]);
 });
 
 it("connects an app from its card", () => {

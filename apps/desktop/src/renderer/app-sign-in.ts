@@ -25,7 +25,18 @@ export function signInOutcome(app: string, before: readonly AppConnection[], now
 
 const count = (value: number, one: string) => `${value} ${one}${value === 1 ? "" : "s"}`;
 
-const pausedNote = (paused: number) => paused ? ` ${count(paused, "automation")} did the same job twice, so ${paused === 1 ? "it is" : "they are"} off.` : "";
+const pausedNote = (paused: number) => paused ? ` A chat already had an automation for this account, so ${count(paused, "automation")} ${paused === 1 ? "is" : "are"} off.` : "";
+
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * Runs changes to accounts one after another, whichever screen asked. Two at once could each move the bots to the copy
+ * the other is about to delete; in turn, the host refuses the second because its account is gone.
+ */
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const next = last.then(work);
+  last = next.catch(() => {});
+  return next;
+}
 
 /** Signs in to an app in the browser and watches for it to finish. Signing in again gives what used the old account the new one. */
 export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => void) {
@@ -33,6 +44,10 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
   const [starting, setStarting] = useState("");
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState<{ account: AppConnection; again: boolean; text: string }>();
+  /** The app whose accounts are being changed: nothing else may touch them until that is done. */
+  const [joining, setJoining] = useState("");
+  /** Goes up whenever bots were given another account, so lists of them load again. */
+  const [moves, setMoves] = useState(0);
   const report = useRef(changed);
   report.current = changed;
 
@@ -53,12 +68,23 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     }
   }
 
+  async function alone<T>(app: string, work: () => Promise<T>): Promise<T> {
+    setJoining(app);
+    try {
+      return await inTurn(work);
+    } finally {
+      setJoining("");
+    }
+  }
+
   /** Composio names an account only once it exists, so a sign-in that was given up never keeps a name taken. */
-  async function giveName(account: AppConnection, name: string) {
+  async function giveName(account: AppConnection, name: string): Promise<boolean> {
     try {
       report.current(await api.nameAppAccount({ account: account.id, name }));
+      return true;
     } catch (error) {
       setProblem(`${appName(account.app)} is connected, but not named ${name}. ${errorText(error, "Name it under Apps.")}`);
+      return false;
     }
   }
 
@@ -82,6 +108,7 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
       let off = "";
       if (account.id !== from) {
         const { bots, automations, paused } = await api.moveAppAccess({ from, to: account.id });
+        setMoves((value) => value + 1);
         used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
         off = pausedNote(paused);
       }
@@ -101,6 +128,7 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     for (const copy of copies) {
       try {
         paused += (await api.moveAppAccess({ from: copy.id, to: account.id })).paused;
+        setMoves((value) => value + 1);
       } catch (error) {
         setProblem(`${account.identity} is still connected more than once. ${errorText(error, "Try again.")}`);
         return false;
@@ -131,28 +159,34 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
         setProblem(`Signing in to ${appName(app)} did not finish. Try again.`);
         return;
       }
-      if (replaces) {
-        const old = before.find((item) => item.id === replaces);
-        if (old && otherLogin(old, outcome)) {
-          setProblem(`You signed in as ${outcome.identity}, not ${old.identity}. Both are kept, and your bots still wait for ${old.identity}.`);
-          return;
-        }
+      await alone(app, () => finish(outcome));
+    };
+    /** What a finished sign-in means for the accounts that were already here. */
+    const finish = async (outcome: AppConnection) => {
+      const old = before.find((item) => item.id === replaces);
+      const other = old && otherLogin(old, outcome);
+      if (replaces && !other) {
         const gone = await move(outcome, replaces);
         if (gone && old?.alias && outcome.id !== replaces && !outcome.alias) await giveName(outcome, old.alias);
         return;
       }
-      // The browser may sign in to the account that is already here. Then the new sign-in takes its place, so it is not listed twice.
+      // The browser may sign in to an account that is already here. Then the new sign-in takes its place, so it is not listed twice.
       // Working copies go first: what the owner chose for them counts over an expired one.
       const twins = before.filter((item) => (item.status === "ACTIVE" || needsSignIn(item)) && sameLogin(item, outcome))
         .sort((left, right) => Number(needsSignIn(left)) - Number(needsSignIn(right)));
       if (twins.length) {
         const kept = twins.find((item) => item.alias)?.alias;
-        const called = kept && name && kept !== name ? ` It is still called ${kept}.` : "";
-        const merged = await merge(outcome, twins, `${outcome.identity} was already connected, so it stays one account.${called} To add another, choose a different Google account when you sign in.`);
-        const wanted = merged ? kept ?? name : name;
-        if (wanted) await giveName(outcome, wanted);
+        const text = `${outcome.identity} was already connected, so it stays one account.`;
+        if (!await merge(outcome, twins, other ? text : `${text} To add another, choose a different Google account when you sign in.`)) return;
+        const wanted = kept ?? name;
+        if (wanted && !await giveName(outcome, wanted)) return;
+        if (kept && name && kept !== name) setDone((value) => value && { ...value, text: `${value.text} It is still called ${kept}.` });
+      }
+      if (other) {
+        setProblem(`You signed in as ${outcome.identity}, not ${old.identity}. Your bots still wait for ${old.identity}.`);
         return;
       }
+      if (twins.length) return;
       if (name) await giveName(outcome, name);
       setDone({ account: outcome, again: false, text: `${appName(app)} is connected.` });
     };
@@ -161,5 +195,9 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     // Only a new sign-in starts a new watch.
   }, [api, waiting]);
 
-  return { start, move, merge, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), naming: waiting?.name, starting, problem, done };
+  return {
+    start, joining, moves,
+    move: (account: AppConnection, from: string) => alone(account.app, () => move(account, from)),
+    merge: (account: AppConnection, copies: readonly AppConnection[], text: string) => alone(account.app, () => merge(account, copies, text)),
+    waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), naming: waiting?.name, starting, problem, done };
 }

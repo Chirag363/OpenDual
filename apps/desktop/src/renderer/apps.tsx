@@ -90,7 +90,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   const card = (app: CatalogApp) => <AppCard key={app.slug} app={app} busy={busy === app.slug || signIn.starting === app.slug} waiting={signIn.waiting === app.slug}
     blocked={!state || (hasKey && !ready)} connect={() => connect(app)} />;
   const row = (app: CatalogApp) => <ConnectedApp key={app.slug} api={api} app={app} connections={live.filter((item) => item.app === app.slug)}
-    busy={busy === app.slug || signIn.starting === app.slug || !ready} waiting={signIn.waiting === app.slug}
+    busy={busy === app.slug || signIn.starting === app.slug || signIn.joining === app.slug || !ready} waiting={signIn.waiting === app.slug} moves={signIn.moves}
     fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
     connect={(name) => connect(app, name)} rename={(account, name) => act(app.slug, async () => setState(await api.nameAppAccount({ account: account.id, name })), "Could not save the name.")}
     again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, async () => { await signIn.move(to, from); }, `Could not move your bots to ${app.name}.`)}
@@ -201,10 +201,12 @@ function AccountNameForm({ label, action, value = "", taken, busy, save, cancel 
 }
 
 /** A connected app: its name, and a word only when something needs the owner. The rest opens on a click. */
-export function ConnectedApp({ api, app, connections, busy, waiting = false, fresh, connect, rename, again, move, join, remove }: {
+export function ConnectedApp({ api, app, connections, busy, waiting = false, moves = 0, fresh, connect, rename, again, move, join, remove }: {
   api: DesktopApi; app: CatalogApp; connections: AppConnection[]; busy: boolean;
   /** A sign-in is open in the browser, so another cannot start. */
   waiting?: boolean;
+  /** Changes when bots were given another account. */
+  moves?: number;
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
   /** Signs in to one more account, with the owner's name for it. */
@@ -255,7 +257,7 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
         <button type="button" className="button button-line" disabled={busy} onClick={() => join(keep, spares)}>Keep one</button></div>}
       {naming === "new" && <AccountNameForm label="Name for the new account" action="Continue to sign in" taken={taken()}
         busy={busy} save={(name) => { setNaming(""); connect(name); }} cancel={() => named("new")} />}
-      {active.length > 0 && <AppBots api={api} app={app.slug} accounts={active} />}
+      {active.length > 0 && <AppBots api={api} app={app.slug} accounts={active} moves={moves} />}
       <div className="connected-actions">
         {active.length > 0 && <button type="button" className="quiet-button" data-names="new" disabled={busy || waiting || naming === "new"} onClick={() => setNaming("new")}>Add account</button>}
         {active.length > 0 && <button type="button" className="quiet-button" aria-expanded={tools} onClick={() => setTools(!tools)}>Actions</button>}
