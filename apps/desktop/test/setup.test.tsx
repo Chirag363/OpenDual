@@ -144,6 +144,8 @@ it("lists time zones by country, and a country's name shows only that country", 
   expect(found("")).toHaveLength(zones.length);
   expect(zones.map(({ country }) => country)).toEqual(zones.map(({ country }) => country).sort((left, right) => left.localeCompare(right)));
   expect(zoneLabel("Asia/Calcutta")).toBe("India, Kolkata (GMT+5:30)");
+  expect(zoneLabel("Asia/Kolkata")).toBe("India, Kolkata (GMT+5:30)"); // saved by a newer browser or a server
+  for (const query of ["turkey", "czech republic", "ivory coast"]) expect(found(query)).toHaveLength(1);
   expect(zoneLabel("Asia/Singapore")).toBe("Singapore (GMT+8)");
   expect(zoneChoices("UTC").find(({ id }) => id === "UTC")).toMatchObject({ country: "UTC", city: "UTC" });
 });

@@ -25,8 +25,10 @@ function countryOf(zone: string): { name: string; codes: string[] } {
   }
   return countries.get(zone) ?? { name: "", codes: [] };
 }
-/** Short names people type that are not the country's code. */
-const spoken: Record<string, string[]> = { US: ["USA", "America"], AE: ["UAE"], GB: ["Britain", "England"] };
+/** Names people type that are neither the country's listed name nor its code. */
+const spoken: Record<string, string[]> = { US: ["USA", "America"], AE: ["UAE"], GB: ["Britain", "England"], TR: ["Turkey"], CZ: ["Czech Republic"], CI: ["Ivory Coast"] };
+/** The name this browser lists a zone under: one saved as Asia/Kolkata is its Asia/Calcutta. */
+export const listed = (zone: string) => new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
 
 export interface ZoneChoice { id: string; country: string; codes: string[]; city: string; name: string; offset: string; time: string }
 /** Every time zone under its country, in order: "India", then the city and the zone's name, and the time there now. */
@@ -54,14 +56,16 @@ export function findZones(all: ZoneChoice[], query: string): ZoneChoice[] {
   }).sort((left, right) => rank(left) - rank(right));
 }
 /** A zone in one line: "India, Kolkata (GMT+5:30)". */
-export function zoneLabel(zone: string): string {
+export function zoneLabel(saved: string): string {
+  const zone = listed(saved);
   const { name } = countryOf(zone);
   return `${name && name !== cityOf(zone) ? `${name}, ` : ""}${cityOf(zone)} (${named(zone, "shortOffset", new Date())})`;
 }
 
 /** A time zone to search for by country or city, instead of a list of four hundred. */
-export function TimeZoneField({ value, change, className = "", disabled }: { value: string; change: (zone: string) => void; className?: string; disabled?: boolean }) {
+export function TimeZoneField({ value: saved, change, className = "", disabled }: { value: string; change: (zone: string) => void; className?: string; disabled?: boolean }) {
   const id = useId();
+  const value = listed(saved);
   const list = useRef<HTMLUListElement>(null);
   const [all, setAll] = useState<ZoneChoice[]>();
   const [query, setQuery] = useState("");
