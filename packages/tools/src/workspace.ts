@@ -88,6 +88,7 @@ async function readText(file: string, maxBytes: number): Promise<{ text?: string
 async function searchFiles(root: string, target: string, search: string, signal: AbortSignal): Promise<string> {
   const wanted = search.toLowerCase();
   const found: string[] = [];
+  let shown = 0;
   const until = Date.now() + SEARCH.ms;
   let files = 0;
   let large = 0;
@@ -104,7 +105,9 @@ async function searchFiles(root: string, target: string, search: string, signal:
       if (at < 0) continue;
       if (found.length === SEARCH.matches) { stopped = `after ${SEARCH.matches} matches`; return; }
       const from = Math.max(0, at - SEARCH.lineChars / 2);
-      found.push(`${name}:${index + 1}: ${line.slice(from, from + SEARCH.lineChars).trim()}`);
+      const match = `${name}:${index + 1}: ${line.slice(from, from + SEARCH.lineChars).trim()}`;
+      if ((shown += match.length + 1) > MAX_SHOWN_CHARS) { stopped = `after ${found.length} matches`; return; }
+      found.push(match);
     }
   };
   const walk = async (folder: string): Promise<void> => {
@@ -135,14 +138,18 @@ async function editable(file: string): Promise<string> {
 export function applyEdits(text: string, edits: readonly { find: string; replace: string }[]): string {
   // Models write \n; a file with Windows line ends keeps them.
   const windows = text.includes("\r\n");
-  const own = (part: string) => windows ? part.replace(/\r?\n/g, "\r\n") : part;
   return edits.reduce((current, edit, index) => {
-    const find = own(edit.find);
-    const at = current.indexOf(find);
+    // A file can mix both line ends, so a line end in `find` matches either.
+    const find = new RegExp(edit.find.split(/\r?\n/).map((line) => line.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\r?\\n"), "g");
+    const match = find.exec(current);
     const which = edits.length > 1 ? `Edit ${index + 1}: the` : "The";
-    if (at < 0) throw new Error(`${which} text to replace is not in the file. Read the file again; nothing was changed.`);
-    if (current.indexOf(find, at + 1) >= 0) throw new Error(`${which} text to replace is in the file more than once. Include more of the lines around it; nothing was changed.`);
-    return current.slice(0, at) + own(edit.replace) + current.slice(at + find.length);
+    if (!match) throw new Error(`${which} text to replace is not in the file. Read the file again; nothing was changed.`);
+    const [old] = match;
+    const at = match.index;
+    find.lastIndex = at + (old.startsWith("\r\n") ? 2 : 1);
+    if (find.test(current)) throw new Error(`${which} text to replace is in the file more than once. Include more of the lines around it; nothing was changed.`);
+    const crlf = old.includes("\n") ? old.includes("\r\n") : windows;
+    return current.slice(0, at) + (crlf ? edit.replace.replace(/\r?\n/g, "\r\n") : edit.replace) + current.slice(at + old.length);
   }, text);
 }
 
@@ -191,8 +198,7 @@ export function workspaceTools(root: string): Tool[] {
         let shown = 0;
         while (end < lines.length && (end === fromLine - 1 || shown + lines[end]!.length < MAX_SHOWN_CHARS)) shown += lines[end++]!.length + 1;
         const part = lines.slice(fromLine - 1, end).join("\n");
-        const more = part.length > MAX_SHOWN_CHARS ? "this line is too long to show whole" : end < lines.length ? `${lines.length - end} more lines; read on with fromLine ${end + 1}` : "";
-        const rest = [more, cut && `only the first ${MAX_READ_BYTES / 1024 / 1024} MB of the file can be read`].filter(Boolean).join("; ");
+        const rest = [part.length > MAX_SHOWN_CHARS && `line ${fromLine} is too long to show whole`, end < lines.length && `${lines.length - end} more lines; read on with fromLine ${end + 1}`, cut && `only the first ${MAX_READ_BYTES / 1024 / 1024} MB of the file can be read`].filter(Boolean).join("; ");
         return `${part.slice(0, MAX_SHOWN_CHARS)}${rest ? `\n[cut: ${rest}]` : ""}`;
       },
     }),

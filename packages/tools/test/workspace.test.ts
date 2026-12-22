@@ -69,6 +69,8 @@ describe("workspace tools", () => {
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join("\n")).toBe(text);
     expect(await use("read_file", { path: "long.txt", fromLine: 9000 })).toBe("The file has 6000 lines.");
+    await use("write_file", { path: "wide.txt", content: `${"x".repeat(19_000)}\nnext` });
+    expect(await use("read_file", { path: "wide.txt" })).toMatch(/\[cut: line 1 is too long to show whole; 1 more lines; read on with fromLine 2\]$/);
   });
 
   it("finds text in files, but not in hidden files, packages or links", async () => {
@@ -83,6 +85,11 @@ describe("workspace tools", () => {
     await expect(use("read_file", { path: "../outside", search: "secret" })).rejects.toThrow();
     await use("write_file", { path: "many.txt", content: "same\n".repeat(150) });
     expect(await use("read_file", { path: "many.txt", search: "same" })).toContain("stopped after 60 matches");
+    const deep = `${"long-folder-name/".repeat(9)}x.txt`;
+    await use("write_file", { path: deep, content: `${"same ".repeat(60)}\n`.repeat(70) });
+    const wide = await use("read_file", { path: deep, search: "same" }) as string;
+    expect(wide.length).toBeLessThan(DEFAULT_LIMITS.maxToolResultChars);
+    expect(wide).toMatch(/\[stopped after \d+ matches: .*\]$/);
   });
 
   it("changes part of a file, and nothing when an edit is unclear", async () => {
@@ -94,6 +101,12 @@ describe("workspace tools", () => {
     expect(await readFile(join(root, file), "utf8")).toBe("one\r\ntwo\r\nthree\r\ntwo");
     expect(await edit({ find: "one\ntwo", replace: "one\n$& 2" })).toBe("Changed 1 place in edit.txt."); // Windows line ends stay
     expect(await readFile(join(root, file), "utf8")).toBe("one\r\n$& 2\r\nthree\r\ntwo");
+    await use("write_file", { path: "mixed.txt", content: "a.b\nc\r\nd\ne" });
+    await use("write_file", { path: "mixed.txt", edits: [{ find: "a.b\nc", replace: "1\n2" }, { find: "\nd", replace: "\n3" }] });
+    expect(await readFile(join(root, "mixed.txt"), "utf8")).toBe("1\n2\r\n3\ne"); // each keeps the line ends it had
+    await expect(use("write_file", { path: "mixed.txt", edits: [{ find: "1.2", replace: "" }] })).rejects.toThrow("not in the file"); // plain text, not a pattern
+    await use("write_file", { path: "twice.txt", content: "a\nb\r\na\r\nb" });
+    await expect(use("write_file", { path: "twice.txt", edits: [{ find: "a\nb", replace: "" }] })).rejects.toThrow("more than once");
     await expect(use("write_file", { path: "none/new.txt", edits: [{ find: "a", replace: "b" }] })).rejects.toThrow("no such file");
     expect(await use("list_files", {})).not.toContain("none/");
     writeFileSync(join(root, "latin.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
