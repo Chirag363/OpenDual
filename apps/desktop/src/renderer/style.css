@@ -481,8 +481,11 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .fact-share { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
 .fact-share small { margin-inline-start: 8px; color: var(--text-3); font-size: 12px; }
 .memory-of { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.app-accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 36px; font-size: 13px; }
+.app-accounts { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+.app-accounts > li + li { border-top: 1px solid var(--line); }
+.app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 44px; padding: 4px 4px 4px 12px; font-size: 13px; }
+.account-fix { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; padding-bottom: 8px; }
+.app-accounts li:has(.account-name) { padding: 8px 12px; }
 .app-accounts li > span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 .app-accounts small { margin-inline-start: 8px; color: var(--text-3); font-size: 12px; }
 .same-login { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -492,8 +495,15 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .account-name input { width: 100%; }
 .account-name .button, .account-name .quiet-button { min-height: 36px; }
 .account-name .inline-error { flex-basis: 100%; margin: 0; }
-.app-bots h4 { font-size: 13px; font-weight: 500; }
-.app-bots .grant { cursor: pointer; }
+.connected-panel h4 { color: var(--text-2); font-size: 12px; font-weight: 500; }
+.account-picks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 65%; }
+.account-pick { display: inline-flex; align-items: center; gap: 4px; max-width: 176px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.account-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-pick svg { display: none; flex: none; width: 12px; height: 12px; }
+.account-pick:not(:disabled):hover { border-color: var(--text-3); color: var(--text); }
+.account-pick[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+.account-pick[aria-pressed="true"] svg { display: block; }
+.app-bots label.grant { cursor: pointer; }
 .app-tools { display: grid; gap: 8px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line); }
 .app-tool-list { display: grid; gap: 6px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .app-tool-list li { display: flex; align-items: center; gap: 12px; }

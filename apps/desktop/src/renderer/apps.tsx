@@ -240,22 +240,22 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
       <ChevronDown aria-hidden="true" />
     </div>
     {open && <div className="connected-panel">
-      {connections.length > 1 && <ul className="app-accounts">{[...expired, ...active].map((item) => {
+      {connections.length > 1 && <div><h4>Accounts</h4><ul className="app-accounts">{[...expired, ...active].map((item) => {
         const old = needsSignIn(item);
         if (naming === item.id) return <li key={item.id}><AccountNameForm label="Account name" action="Save" value={item.alias ?? ""} taken={taken(item.id)}
           busy={busy} save={(name) => void rename(item, name).then((saved) => { if (saved) named(item.id); })} cancel={() => named(item.id)} /></li>;
         return <li key={item.id}><span>{accountName(item)}{item.alias && item.identity && <small>{item.identity}</small>}{old && <small>Expired</small>}</span>
-          {old && signInAgain(item)}
-          {old && active.map((next) => <button type="button" key={next.id} className="button button-line app-connect" disabled={busy}
-            title="Bots and automations that used the expired account use this one instead" onClick={() => move(next, item.id)}>Switch to {accountName(next)}</button>)}
           <button type="button" className="icon-button" aria-label={`Rename ${app.name}, ${accountName(item)}`} title="Rename" data-names={item.id} disabled={busy} onClick={() => setNaming(item.id)}><Pencil aria-hidden="true" /></button>
-          <button type="button" className="icon-button" aria-label={`Remove ${app.name}, ${accountName(item)}`} title="Remove" disabled={busy} onClick={() => remove(item)}><Trash2 aria-hidden="true" /></button></li>;
-      })}</ul>}
+          <button type="button" className="icon-button" aria-label={`Remove ${app.name}, ${accountName(item)}`} title="Remove" disabled={busy} onClick={() => remove(item)}><Trash2 aria-hidden="true" /></button>
+          {old && <div className="account-fix">{signInAgain(item)}
+            {active.map((next) => <button type="button" key={next.id} className="button button-line app-connect" disabled={busy}
+              title="Bots and automations that used the expired account use this one instead" onClick={() => move(next, item.id)}>Switch to {accountName(next)}</button>)}</div>}</li>;
+      })}</ul></div>}
       {keep && spare && <div className="same-login"><p className="settings-note">{keep.identity} is connected twice.</p>
         <button type="button" className="button button-line" disabled={busy} onClick={() => join(keep, spare.id)}>Keep one</button></div>}
-      {active.map((item) => <AppBots key={item.id} api={api} account={item} {...(active.length > 1 && { name: accountName(item) })} />)}
       {naming === "new" && <AccountNameForm label="Name for the new account" action="Continue to sign in" taken={taken()}
         busy={busy} save={(name) => { setNaming(""); connect(name); }} cancel={() => named("new")} />}
+      {active.length > 0 && <AppBots api={api} app={app.slug} accounts={active} />}
       <div className="connected-actions">
         {active.length > 0 && <button type="button" className="quiet-button" data-names="new" disabled={busy || waiting || naming === "new"} onClick={() => setNaming("new")}>Add account</button>}
         {active.length > 0 && <button type="button" className="quiet-button" aria-expanded={tools} onClick={() => setTools(!tools)}>Actions</button>}
