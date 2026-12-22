@@ -14,6 +14,8 @@ const SEARCH = { files: 5_000, fileBytes: 1024 * 1024, matches: 60, lineChars: 2
 /** Folders of installed or generated files, which would bury the owner's own. */
 const SKIPPED_FOLDERS = new Set(["node_modules", "__pycache__", "venv", "dist", "build", "target", "coverage"]);
 const MAX_WRITE_CHARS = 1024 * 1024;
+/** The text one edit looks for. It only has to be long enough to be in the file once. */
+const MAX_FIND = { chars: 10_000, lines: 1_000 };
 const MAX_LIST_ENTRIES = 1000;
 
 const pathInput = z.string().min(1).max(1024).describe("Path relative to the workspace folder, using / between folders");
@@ -140,7 +142,9 @@ export function applyEdits(text: string, edits: readonly { find: string; replace
   const windows = text.includes("\r\n");
   return edits.reduce((current, edit, index) => {
     // A file can mix both line ends, so a line end in `find` matches either.
-    const find = new RegExp(edit.find.split(/\r?\n/).map((line) => line.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\r?\\n"), "g");
+    const wanted = edit.find.split(/\r?\n/);
+    if (edit.find.length > MAX_FIND.chars || wanted.length > MAX_FIND.lines) throw new Error("The text to replace is too long. Give only a few lines of it; nothing was changed.");
+    const find = new RegExp(wanted.map((line) => line.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\r?\\n"), "g");
     const match = find.exec(current);
     const which = edits.length > 1 ? `Edit ${index + 1}: the` : "The";
     if (!match) throw new Error(`${which} text to replace is not in the file. Read the file again; nothing was changed.`);

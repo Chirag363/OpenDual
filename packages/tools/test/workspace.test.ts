@@ -105,6 +105,9 @@ describe("workspace tools", () => {
     await use("write_file", { path: "mixed.txt", edits: [{ find: "a.b\nc", replace: "1\n2" }, { find: "\nd", replace: "\n3" }] });
     expect(await readFile(join(root, "mixed.txt"), "utf8")).toBe("1\n2\r\n3\ne"); // each keeps the line ends it had
     await expect(use("write_file", { path: "mixed.txt", edits: [{ find: "1.2", replace: "" }] })).rejects.toThrow("not in the file"); // plain text, not a pattern
+    await expect(use("write_file", { path: "mixed.txt", edits: [{ find: "x\n".repeat(6_000), replace: "" }] })).rejects.toThrow("too long");
+    await use("write_file", { path: "largest.txt", content: `${"\n".repeat(999)}${"(".repeat(9_001)}` });
+    expect(await use("write_file", { path: "largest.txt", edits: [{ find: `${"\n".repeat(999)}${"(".repeat(9_001)}`, replace: "" }] })).toContain("Changed 1 place");
     await use("write_file", { path: "twice.txt", content: "a\nb\r\na\r\nb" });
     await expect(use("write_file", { path: "twice.txt", edits: [{ find: "a\nb", replace: "" }] })).rejects.toThrow("more than once");
     await expect(use("write_file", { path: "none/new.txt", edits: [{ find: "a", replace: "b" }] })).rejects.toThrow("no such file");
