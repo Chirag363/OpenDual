@@ -46,7 +46,7 @@ export function PersonaFields({ persona, set, areas = [], templateId, nameOnly, 
       <span className="wizard-avatar-caption">Avatar</span>
       <button type="button" className="wizard-avatar-button" onClick={() => setPickingAvatar(true)}>
         <Avatar profile={avatarProfile} avatar={persona.avatar} size={40} />
-        <span className="wizard-avatar-text"><strong>{avatarText}</strong><small>{persona.avatar.kind === "upload" ? "Custom picture" : "From the built-in pack"}</small></span>
+        <span className="wizard-avatar-text"><strong>{avatarText}</strong></span>
         <span className="wizard-avatar-change">Change</span>
       </button>
       {pickingAvatar && <AvatarPicker avatar={persona.avatar} profile={avatarProfile} close={() => setPickingAvatar(false)}
