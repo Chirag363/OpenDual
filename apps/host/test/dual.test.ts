@@ -79,6 +79,18 @@ it("sets up the Dual and its bots together, once, with no access nobody gave", a
   }
 });
 
+it("refuses a repeated setup whose access changed, instead of keeping the old access quietly", async () => {
+  const app = await start();
+  const { path: root } = await app.json("/v1/workspace", workspaceStatusSchema);
+  const input = setup();
+  input.bots[0]!.workspace = { root: root!, access: "write" };
+  await app.json("/v1/dual/setup", dualStateSchema, input);
+  await app.json("/v1/dual/setup", dualStateSchema, input);
+  for (const change of [{ workspace: null }, { workspace: { root: root!, access: "read" as const } }, { web: true }, { templateId: "test-writer" }]) {
+    expect((await app.raw("/v1/dual/setup", { ...input, bots: [{ ...input.bots[0]!, ...change }, input.bots[1]!] })).status).toBe(409);
+  }
+});
+
 it("saves nothing when one bot in the setup is wrong", async () => {
   const app = await start();
   const bot = { id: randomUUID(), templateId: "code-reviewer", areaId: coding };

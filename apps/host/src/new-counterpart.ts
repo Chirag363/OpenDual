@@ -39,6 +39,10 @@ export function requireArea(store: SqliteStore, areaId: string | null | undefine
   if (areaId && !store.getDual()?.areas.some(({ id }) => id === areaId)) throw new RequestError(400, "This area no longer exists. Choose another.");
 }
 
+/** Whether a repeated setup asks for the bot that exists. One with other access must not pass for it. */
+const sameBot = (made: CounterpartProfile | undefined, bot: SetupDual["bots"][number]) => made !== undefined && made.templateId === bot.templateId
+  && made.areaId === bot.areaId && isDeepStrictEqual(made.workspace ?? null, bot.workspace ?? null) && (made.web ?? false) === (bot.web ?? false);
+
 /**
  * First setup of the owner's Dual: who it is, its areas and its first bots, saved together or not at all. The same
  * request again, after a lost response, finds what the first one made.
@@ -49,7 +53,7 @@ export function setUpDual(options: Pick<NewCounterpartOptions, "store" | "folder
   return store.transaction(() => {
     const existing = store.getDual();
     if (existing) {
-      if (isDeepStrictEqual({ ...existing, revision: 1 }, dual) && input.bots.every(({ id }) => store.getCounterpart(id))) return existing;
+      if (isDeepStrictEqual({ ...existing, revision: 1 }, dual) && input.bots.every((bot) => sameBot(store.getCounterpart(bot.id), bot))) return existing;
       throw new RequestError(409, "Your Dual is already set up. Change it on its own page.", "revision-conflict");
     }
     store.saveDual(dual);
