@@ -1,5 +1,4 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { Mail } from "lucide-react";
 import { expect, it } from "vitest";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../src/shared/bridge.ts";
@@ -25,7 +24,7 @@ it("waits for the new sign-in, not for an account that was already there", () =>
 });
 
 it("offers to sign in again when an app stopped working, instead of looking never connected", () => {
-  const card = (connections: AppConnection[]) => renderToStaticMarkup(<AppCard api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "Read and send email", icon: Mail }}
+  const card = (connections: AppConnection[]) => renderToStaticMarkup(<AppCard api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "Read and send email" }}
     connections={connections} busy={false} waiting={false} connect={() => {}} again={() => {}} move={() => {}} remove={() => {}} />);
   expect(card([])).toContain(">Connect<");
   expect(card([account("old", "EXPIRED")])).toContain("Sign in again");

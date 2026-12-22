@@ -1,3 +1,4 @@
-const names: Record<string, string> = { clickup: "ClickUp", github: "GitHub", hubspot: "HubSpot", gitlab: "GitLab", youtube: "YouTube", linkedin: "LinkedIn" };
-// ponytail: connections come back as slugs only, so "googlecalendar" reads as "Google Calendar" by rule, not by lookup.
-export const appName = (slug: string) => names[slug] ?? slug.replace(/^google(?=[a-z])/, "google ").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+import { catalogApps } from "./app-catalog.ts";
+
+/** An app's name from its slug. One that is not in the catalog reads by rule: "some_app" is "Some App". */
+export const appName = (slug: string) => catalogApps.get(slug)?.name ?? slug.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());

@@ -1,41 +1,23 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import {
-  Blocks, CalendarDays, FileText, GitPullRequest, HardDrive, ListChecks, Mail, MessageSquare, NotebookPen, Search, Sheet, SquareKanban, Users,
-  type LucideIcon,
-} from "lucide-react";
+import { Search } from "lucide-react";
 import { Logo } from "./logo.tsx";
 import { AppBots } from "./app-bots.tsx";
+import { appGroups, catalogApps, findApps, popularApps, type CatalogApp } from "./app-catalog.ts";
 import { appName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import type { AppConnection, AppsState, AppToolClass, AppToolSetting, DesktopApi } from "../shared/bridge.ts";
 import { errorText as message } from "../shared/model-setup.ts";
 
-const pending = (status: string) => status === "INITIATED" || status === "INITIALIZING";
-
-interface App { slug: string; name: string; about: string; icon: LucideIcon }
-/** Shown before any search, so the common apps are one click away. Slugs are Composio's. */
-const popular: App[] = [
-  { slug: "gmail", name: "Gmail", about: "Read and send email", icon: Mail },
-  { slug: "outlook", name: "Outlook", about: "Microsoft email", icon: Mail },
-  { slug: "googlecalendar", name: "Google Calendar", about: "Your events", icon: CalendarDays },
-  { slug: "googledrive", name: "Google Drive", about: "Your files", icon: HardDrive },
-  { slug: "googledocs", name: "Google Docs", about: "Documents", icon: FileText },
-  { slug: "googlesheets", name: "Google Sheets", about: "Spreadsheets", icon: Sheet },
-  { slug: "slack", name: "Slack", about: "Channels and messages", icon: MessageSquare },
-  { slug: "microsoft_teams", name: "Microsoft Teams", about: "Chats and channels", icon: Users },
-  { slug: "notion", name: "Notion", about: "Pages and databases", icon: NotebookPen },
-  { slug: "github", name: "GitHub", about: "Issues and pull requests", icon: GitPullRequest },
-  { slug: "linear", name: "Linear", about: "Issues and projects", icon: ListChecks },
-  { slug: "jira", name: "Jira", about: "Tickets and sprints", icon: SquareKanban },
-];
+const POPULAR = "Popular";
 
 /** Apps the Dual can use: pick one, sign in through the browser, done. */
 export function AppsSection({ api, server }: { api: DesktopApi; server?: string }) {
   const [state, setState] = useState<AppsState>();
   const [key, setKey] = useState("");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<App[]>();
+  const [group, setGroup] = useState(POPULAR);
+  const [more, setMore] = useState<CatalogApp[]>([]);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [askedFor, setAskedFor] = useState("");
@@ -65,9 +47,21 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
 
   const hasKey = Boolean(state && state.key.source !== "missing");
   const ready = hasKey && !state?.error;
-  const live = state?.connections.filter((item) => item.status === "ACTIVE" || pending(item.status) || needsSignIn(item)) ?? [];
+  const live = state?.connections.filter((item) => item.status === "ACTIVE" || needsSignIn(item)) ?? [];
+  const wanted = query.trim();
 
-  function connect(app: App) {
+  // Composio's own search adds apps that are newer than the list here.
+  useEffect(() => {
+    setMore([]);
+    if (!ready || wanted.length < 2) return;
+    let current = true;
+    const timer = setTimeout(() => void api.searchApps(wanted).then((found) => {
+      if (current) setMore(found.filter(({ slug }) => !catalogApps.has(slug)).map(({ slug, name, description }) => ({ slug, name, about: description })));
+    }).catch(() => {}), 400); // the list here still answers
+    return () => { current = false; clearTimeout(timer); };
+  }, [api, ready, wanted]);
+
+  function connect(app: CatalogApp) {
     if (!ready) {
       setAskedFor(app.name);
       keyInput.current?.focus();
@@ -76,27 +70,21 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
     void signIn.start(app.slug);
   }
 
-  function search(event: FormEvent) {
-    event.preventDefault();
-    if (query.trim()) void act("search", async () => {
-      const found = await api.searchApps(query.trim());
-      setResults(found.map((app) => ({ slug: app.slug, name: app.name, about: app.description, icon: Blocks })));
-    }, "Could not search apps.");
-  }
-
   const saveKey = () => void act("key", async () => {
     setState(await api.saveAppsKey(key));
     setKey("");
     setAskedFor("");
   }, "Could not save the key.");
 
-  // Apps connected through search show up first, next to the popular ones.
-  const others = [...new Set(live.map((item) => item.app))].filter((slug) => !popular.some((app) => app.slug === slug))
-    .map((slug): App => ({ slug, name: appName(slug), about: "Connected", icon: Blocks }));
+  const connected = [...new Set(live.map((item) => item.app))].map((slug): CatalogApp => catalogApps.get(slug) ?? { slug, name: appName(slug), about: "" });
+  const found = [...findApps(wanted), ...more];
+  const others = (wanted ? found : group === POPULAR ? popularApps.map((slug) => catalogApps.get(slug)!) : appGroups.find(({ label }) => label === group)!.apps)
+    .filter(({ slug }) => !live.some((item) => item.app === slug));
+  const mine = wanted ? connected.filter(({ slug, name }) => found.some((app) => app.slug === slug) || name.toLowerCase().includes(wanted.toLowerCase())) : connected;
 
-  const card = (app: App) => {
-    const mine = live.filter((item) => item.app === app.slug);
-    return <AppCard key={app.slug} api={api} app={app} connections={mine} busy={busy === app.slug || signIn.starting === app.slug}
+  const card = (app: CatalogApp) => {
+    const accounts = live.filter((item) => item.app === app.slug);
+    return <AppCard key={app.slug} api={api} app={app} connections={accounts} busy={busy === app.slug || signIn.starting === app.slug}
       waiting={signIn.waiting === app.slug} fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
       connect={() => connect(app)} again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, () => signIn.move(to, from), `Could not move your bots to ${app.name}.`)}
       remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
@@ -108,6 +96,9 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
         <legend>Apps</legend>
         {server && <p className="settings-note">These are {server}'s own apps, separate from this computer's.</p>}
         <p className="settings-note">Sign in once, then choose which bots can use it.</p>
+        <label className="settings-search catalog-search"><Search aria-hidden="true" />
+          <input type="search" aria-label="Search apps" placeholder={`Search ${catalogApps.size} apps, for example Dropbox`} maxLength={100} value={query}
+            onChange={(event) => setQuery(event.target.value)} /></label>
 
         {state && !hasKey && <div className={`setup-card ${askedFor ? "setup-card-asked" : ""}`}>
           <h4>{askedFor ? `One step before connecting ${askedFor}` : "Turn on apps"}</h4>
@@ -129,19 +120,17 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
         {signIn.waiting && <p className="key-state" role="status">Finish signing in to {appName(signIn.waiting)} in your browser. This updates when you are done.</p>}
         {signIn.done && <p className="key-state" role="status">{signIn.done.text}</p>}
 
-        <h4 className="apps-heading">Popular apps</h4>
-        <ul className="app-grid">{[...others, ...popular].map(card)}</ul>
-
-        {ready && <>
-          <h4 className="apps-heading">More apps</h4>
-          <form className="key-row" onSubmit={search}>
-            <input type="search" aria-label="Search apps" placeholder="Search 1,000+ apps, for example Dropbox" maxLength={100} value={query}
-              onChange={(event) => setQuery(event.target.value)} />
-            <button type="submit" className="button button-line" disabled={!query.trim() || busy === "search"}><Search aria-hidden="true" />Search</button>
-          </form>
-          {results && (results.length ? <ul className="app-grid">{results.filter((app) => !popular.some((item) => item.slug === app.slug)).map(card)}</ul>
-            : <p className="key-state">No apps match that search.</p>)}
+        {mine.length > 0 && <>
+          <h4 className="apps-heading">Connected</h4>
+          <ul className="app-grid app-grid-wide">{mine.map(card)}</ul>
         </>}
+        {!wanted && <div className="catalog-groups" role="group" aria-label="Kinds of app">
+          {[POPULAR, ...appGroups.map(({ label }) => label)].map((label) => <button type="button" key={label} aria-pressed={group === label} onClick={() => setGroup(label)}>{label}</button>)}
+        </div>}
+        {wanted && others.length > 0 && <h4 className="apps-heading">{mine.length ? "More apps" : "Apps"}</h4>}
+        {others.length > 0 && <ul className="app-grid">{others.map(card)}</ul>}
+        {wanted && !others.length && !mine.length && <p className="key-state" role="status">No app matches “{wanted}”. If it has an MCP server, add it under MCP servers.</p>}
+        {!wanted && !others.length && <p className="key-state">You connected all of these.</p>}
         <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
         {!state && !problem && <SkeletonRows rows={3} label="Loading apps" />}
 
@@ -156,7 +145,6 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
           </div>
           {state.key.source === "stored" && <button type="button" className="quiet-button" onClick={() => void act("key", async () => {
             setState(await api.saveAppsKey(null));
-            setResults(undefined);
           }, "Could not remove the key.")}>Remove saved key</button>}
         </details>}
       </fieldset>
@@ -165,7 +153,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
 }
 
 export function AppCard({ api, app, connections, busy, waiting, fresh, connect, again, move, remove }: {
-  api: DesktopApi; app: App; connections: AppConnection[]; busy: boolean; waiting: boolean;
+  api: DesktopApi; app: CatalogApp; connections: AppConnection[]; busy: boolean; waiting: boolean;
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
   connect: () => void; again: (account: string) => void; move: (to: AppConnection, from: string) => void; remove: (account: AppConnection) => void;
@@ -177,8 +165,8 @@ export function AppCard({ api, app, connections, busy, waiting, fresh, connect, 
   const shown = active.length > 0 && open;
   const toggle = (part: "bots" | "tools") => setOpen(open === part ? undefined : part);
   const label = (item: AppConnection) => item.alias ?? app.name;
-  return <li className={`app-card ${active.length ? "app-card-on" : ""} ${shown || expired.length || active.length > 1 ? "app-card-open" : ""}`}>
-    <Logo id={app.slug} name={app.name} icon={app.icon} />
+  return <li className={`app-card ${active.length ? "app-card-on" : ""} ${connections.length ? "app-card-open" : ""}`}>
+    <Logo id={app.slug} name={app.name} />
     <span className="app-text">
       <strong>{app.name}</strong>
       <small>{active.length ? <><span className="dot dot-green" aria-hidden="true" />{active.length > 1 ? `${active.length} accounts connected` : "Connected"}</>
@@ -208,7 +196,7 @@ export function AppCard({ api, app, connections, busy, waiting, fresh, connect, 
 const toolClasses: Record<AppToolClass, string> = { read: "Reading", write: "Writing", external: "Acting outside this computer" };
 
 /** An app's tools and the class each runs under, which the Approvals tab turns into run or ask. */
-function AppTools({ api, app }: { api: DesktopApi; app: App }) {
+function AppTools({ api, app }: { api: DesktopApi; app: CatalogApp }) {
   const [tools, setTools] = useState<AppToolSetting[]>();
   const [filter, setFilter] = useState("");
   const [saving, setSaving] = useState("");

@@ -425,13 +425,26 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .device-list li > span { min-width: 0; }
 .device-list small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
 .device-list .connected small::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: var(--success); vertical-align: 1px; }
+.settings fieldset > .apps-heading { margin-top: 24px; }
+.settings fieldset > .catalog-groups { margin-top: 20px; }
+.settings fieldset > .catalog-search { margin-top: 12px; }
 .apps-heading { margin: 24px 0 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
 .app-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app-card { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 10px 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .app-card-on { border-color: color-mix(in srgb, var(--success) 35%, transparent); }
-.app-card-open { flex-wrap: wrap; grid-column: 1 / -1; }
-.app-actions { display: flex; gap: 4px; margin-left: auto; }
-.app-card-open .app-actions { flex-wrap: wrap; justify-content: flex-end; }
+.app-grid-wide { grid-template-columns: minmax(0, 1fr); }
+.app-card-open { flex-wrap: wrap; }
+.app-card-open > .app-text { min-width: 150px; }
+.app-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+.app-actions .quiet-button { min-height: 30px; padding: 0 8px; }
+.app-actions .quiet-button:hover, .app-actions .quiet-button[aria-expanded="true"] { background: var(--raised); color: var(--text); text-decoration: none; }
+.settings .catalog-search { margin: 12px 0 0; padding: 0 12px; }
+.settings .catalog-search input { min-height: 36px; }
+.catalog-search svg { flex: none; width: 16px; height: 16px; }
+.catalog-groups { display: flex; flex-wrap: wrap; gap: 6px; margin: 20px 0 10px; }
+.catalog-groups button { min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.catalog-groups button:hover { border-color: var(--line-strong); color: var(--text); }
+.catalog-groups button[aria-pressed="true"] { border-color: var(--line-strong); background: var(--raised); color: var(--text); }
 .app-accounts { list-style: none; width: 100%; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
 .app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 36px; font-size: 13px; }
 .app-accounts li > span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
@@ -473,8 +486,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .setup-kinds + .providers { margin-top: 16px; }
 .app-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .app-text strong { font-size: 13px; font-weight: 500; }
-.app-text small { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-text .dot { width: 6px; height: 6px; box-shadow: none; }
+.app-text small { display: block; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-text .dot { display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; box-shadow: none; vertical-align: 1px; }
 .app-connect { min-height: 28px; padding: 0 10px; font-size: 12px; }
 .setup-card { margin-top: 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
 .setup-card-asked { border-color: color-mix(in srgb, var(--live) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 14%, transparent); }
@@ -498,7 +511,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
   :root { --sidebar-width: 200px; }
   .workspace-with-timeline { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
   .settings-layout { grid-template-columns: 160px minmax(0, 1fr); }
-  .settings-grid, .app-grid { grid-template-columns: 1fr; }
+  .settings-grid, .app-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
