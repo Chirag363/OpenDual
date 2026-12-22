@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
+import { moveAppAccess } from "./app-access.ts";
 import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
+  createGrantSchema, moveAppAccessSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -761,6 +762,15 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
         if (!routine) throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
         return respond(response, 201, routine);
       }
+    }
+    if (collection === "app-access" && id === undefined && method === "POST") {
+      const input = await readJson(request, moveAppAccessSchema);
+      const apps = options.grantable?.apps;
+      if (!apps) throw new RequestError(409, "Connect the account in Settings first.");
+      const connections = await apps.connections(true).catch(() => { throw new RequestError(502, "Could not check your apps. Try again."); });
+      const moved = moveAppAccess(store, connections, input);
+      if (moved.automations) void watches.check();
+      return respond(response, 200, moved);
     }
     if (collection === "app-routines" && !action) {
       const drafts = store.watches.drafts;

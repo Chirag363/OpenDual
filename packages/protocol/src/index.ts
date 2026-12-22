@@ -124,6 +124,11 @@ export const appRoutineSchema = createAppRoutineSchema.extend({
   last: z.union([hostOutcomeSchema, z.enum(["queued", "running"])]).nullable(),
 });
 export const appRoutinesSchema = z.array(appRoutineSchema);
+/** After the owner signs in to an app again: what used the account that stopped working uses the new one. */
+export const moveAppAccessSchema = z.strictObject({ from: appGrantSchema.shape.account, to: appGrantSchema.shape.account });
+export type MoveAppAccess = z.infer<typeof moveAppAccessSchema>;
+export const movedAppAccessSchema = z.object({ bots: z.array(z.string()), automations: z.number() });
+export type MovedAppAccess = z.infer<typeof movedAppAccessSchema>;
 export type AppRoutine = z.infer<typeof appRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;
 export type Lane = (typeof lanes)[number];

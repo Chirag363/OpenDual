@@ -12,7 +12,7 @@ import { defineTool } from "@opendual/core/tools";
 import {
   approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
-  appRoutinesSchema, auditSchema, evalRunsSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
+  appRoutinesSchema, movedAppAccessSchema, auditSchema, evalRunsSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -1021,6 +1021,53 @@ it("routes a Gmail event only to a granted chat and runs its draft without tools
   expect(provider.requests[0]?.tools).toEqual([]);
   expect((await app.json("/v1/app-routines", appRoutinesSchema))[0]).toMatchObject({ counterpartId: profile.id, last: "done" });
   expect(await app.json(`/v1/app-routines/${routine!.id}`, appRoutinesSchema, "PUT", { enabled: false })).toMatchObject([{ enabled: false }]);
+});
+
+it("gives bots and automations the new sign-in when an app is connected again, and never swaps a working one", async () => {
+  vi.stubEnv("COMPOSIO_API_KEY", "test");
+  const realFetch = globalThis.fetch;
+  let items: object[] = [{ id: "old", status: "ACTIVE", toolkit: { slug: "gmail" } }];
+  const used: string[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "backend.composio.dev") return realFetch(input, init);
+    if (url.pathname.endsWith("/connected_accounts")) return Response.json({ items });
+    if (url.pathname.includes("/tools/execute/")) {
+      used.push((JSON.parse(String(init?.body)) as { connected_account_id: string }).connected_account_id);
+      return Response.json({ data: { messages: [] }, successful: true });
+    }
+    return Response.json({ slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } });
+  });
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const make = (name: string, apps: object[]) => app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
+    id: randomUUID(), templateId: "custom", templateVersion: 1, name, apps,
+  });
+  const reader = await make("Reader", [{ app: "gmail", account: "old", access: "read", label: "Old name" }, { app: "slack", account: "chat", access: "write" }]);
+  const other = await make("Other", [{ app: "slack", account: "chat", access: "write" }]);
+  const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: reader.id });
+  await app.json("/v1/app-routines", appRoutinesSchema, "POST", { conversationId: chat.id, app: "gmail", account: "old", prompt: "Draft a summary" });
+  const move = (from: string, to: string) => app.raw("/v1/app-access", "POST", { from, to });
+  const mail = { status: "ACTIVE", alias: "Work", toolkit: { slug: "gmail" } };
+
+  items = [...items, { id: "new", ...mail }];
+  expect((await move("old", "new")).status).toBe(409); // the old one still works
+  items = [{ id: "old", status: "EXPIRED", toolkit: { slug: "gmail" } }, { id: "new", ...mail, status: "INITIATED" }, { id: "chat2", status: "ACTIVE", toolkit: { slug: "slack" } }];
+  expect((await move("old", "new")).status).toBe(409); // not signed in yet
+  expect((await move("old", "chat2")).status).toBe(409); // another app
+  expect((await move("old", "missing")).status).toBe(409);
+
+  items = [{ id: "old", status: "EXPIRED", toolkit: { slug: "gmail" } }, { id: "new", ...mail }];
+  used.length = 0;
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: ["Reader"], automations: 1 });
+  expect((await app.json(`/v1/counterparts/${reader.id}`, counterpartProfileSchema)).apps).toEqual([
+    { app: "slack", account: "chat", access: "write" }, { app: "gmail", account: "new", access: "read", label: "Work" }, // read stays read
+  ]);
+  expect((await app.json(`/v1/counterparts/${other.id}`, counterpartProfileSchema)).revision).toBe(other.revision);
+  await vi.waitFor(async () => {
+    expect((await app.json("/v1/app-routines", appRoutinesSchema))[0]).toMatchObject({ account: "new", enabled: true });
+    expect(used).toEqual(["new"]);
+  });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: [], automations: 0 });
 });
 
 it("keeps desktop drafts tool-free on the default Dual", async () => {
