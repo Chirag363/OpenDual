@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type MemoryChange, type SavedFact } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { SkeletonRows } from "./skeleton.tsx";
@@ -18,9 +18,10 @@ export function FactItem({ fact, scopeId, profiles, busy, confirm, setConfirm, c
   const [sharing, setSharing] = useState(false);
   const nameOf = (id: string) => profiles.find((profile) => profile.id === id)?.name ?? "another bot";
   const others = profiles.filter((profile) => profile.id !== scopeId && (profile.status !== "archived" || fact.recipients.includes(profile.id)));
+  const text = useId();
   return <li className="fact-row">
-    <p>{fact.text}</p>
-    <div className="fact-meta">
+    <p id={text}>{fact.text}</p>
+    <div className="fact-meta" role="group" aria-labelledby={text}>
       <small>{learned && <><span>Learned</span> · </>}{fact.pinned && <><span>Pinned</span> · </>}
         {!own ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</small>
       {own && <>

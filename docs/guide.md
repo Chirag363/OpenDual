@@ -87,7 +87,7 @@ The first time, OpenDual shows the server's own key for you to accept. Switch be
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
 ## Spending and limits
 

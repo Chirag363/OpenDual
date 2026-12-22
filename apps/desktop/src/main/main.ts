@@ -80,7 +80,7 @@ async function start() {
       await host.client();
       return { ...base, running: true };
     } catch (error) {
-      return { ...base, running: false, error: error instanceof Error ? error.message : "The local host could not start." };
+      return { ...base, running: false, error: error instanceof Error ? error.message : "It could not start." };
     }
   };
   const diagnostics = async () => {

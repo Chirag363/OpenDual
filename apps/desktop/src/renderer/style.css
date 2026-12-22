@@ -149,7 +149,7 @@ select, :where(input:not([type="checkbox"], [type="radio"], [type="file"]), text
   min-height: 36px; min-width: 0; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px;
   background-color: var(--field); color: var(--text); font-size: 13px;
 }
-:where(textarea) { width: 100%; min-height: 72px; max-height: 320px; padding: 8px 12px; line-height: 1.5; resize: none; field-sizing: content; }
+:where(textarea) { width: 100%; min-height: 72px; max-height: 60vh; padding: 8px 12px; line-height: 1.5; resize: none; field-sizing: content; }
 /* The chevron is drawn with gradients: the window's content security policy allows no image URLs. */
 select {
   appearance: none; padding-inline-end: 32px;
@@ -158,7 +158,7 @@ select {
   background-size: 5px 5px; background-repeat: no-repeat;
 }
 select:hover, :where(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
-select:focus-visible, :where(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus-visible { outline: 0; border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
+select:focus-visible, :where(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus-visible { outline: 2px solid transparent; /* drawn in Windows high contrast */ border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
 select option { background: var(--surface); color: var(--text); }
 /* The open list is drawn by the page, so it matches the app instead of the operating system. */
 @supports (appearance: base-select) {
@@ -1001,7 +1001,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .spend-plot { position: relative; display: flex; height: 140px; margin-top: 20px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-strong); }
 .spend-top { position: absolute; bottom: 100%; left: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
 .spend-day { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-width: 0; padding: 0 1px; }
-.spend-day > span { width: 100%; max-width: 24px; border-radius: 2px 2px 0 0; background: var(--line-strong); }
+.spend-day > span { width: 100%; max-width: 24px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--text-3) 72%, var(--bg)); }
 .spend-day[data-shown] > span { background: var(--live); }
 .spend-axis { display: flex; justify-content: space-between; margin: 4px 0 8px; color: var(--text-3); font-size: 12px; }
 .spend-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
@@ -1086,4 +1086,4 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .panel-playbook summary { color: var(--text-2); font-size: 13px; font-weight: 500; }
 .panel-playbook { margin-inline: 8px; }
 .panel-playbook p { margin: 8px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .area-group summary svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .area-group summary svg, summary::before { transition: none; } }

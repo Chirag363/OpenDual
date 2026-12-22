@@ -12,6 +12,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
   const [settings, setSettings] = useState<Settings>();
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [apps, setApps] = useState<AppsState>();
+  const [appsProblem, setAppsProblem] = useState("");
   const [phone, setPhone] = useState<PhoneState>();
   const [report, setReport] = useState<string>();
   const [prompt, setPrompt] = useState<PromptPreview>();
@@ -30,7 +31,8 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
       if (!status.running) { setSettings(undefined); return; }
       void api.settings().then(keep(setSettings), () => {});
     });
-    void api.apps().then(keep(setApps), () => {});
+    setAppsProblem("");
+    void api.apps().then(keep(setApps), (error: unknown) => { if (current) setAppsProblem(errorText(error, "Could not check your apps.")); });
     void api.phone().then(keep(setPhone), () => {});
     return () => { current = false; };
   }, [api, refresh]);
@@ -74,8 +76,10 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
           settings?.provider === "codex" ? chatGpt.status && Boolean(chatGpt.status.signedIn) : check && !check.testing ? check.ok : undefined,
           settings && settings.provider !== "codex" && <button type="button" className="button button-line" disabled={check?.testing} onClick={() => void test(settings)}>Test connection</button>)}
         {row("phone", "Phone", !phone ? "Checking" : !phone.enabled ? "Off"
-          : `${phone.running ? `On at ${phone.urls.map((url) => url.replace("http://", "")).join(", ") || "no network address yet"}` : "Not listening"}, ${paired} paired`,
+          : `${paired} paired, ${phone.running ? `on at ${phone.urls.map((url) => url.replace("http://", "")).join(", ") || "no network address yet"}` : "not listening"}`,
           phone?.enabled ? phone.running : undefined)}
+        {!apps?.connections.length && row("apps", "Apps", appsProblem || (!apps ? "Checking" : apps.error ? "Could not be checked" : apps.key.source === "missing" ? "Not set up yet. Turn them on under Apps" : "None connected"),
+          appsProblem || apps?.error ? false : undefined)}
         {apps?.connections.map((connection) => row(connection.id, `${appName(connection.app)}${connection.alias ? ` · ${connection.alias}` : ""}`,
           connection.status === "ACTIVE" ? "Connected" : needsSignIn(connection) ? "Sign-in expired" : "Sign-in not finished", connection.status === "ACTIVE",
           needsSignIn(connection) && <button type="button" className="button button-line" disabled={Boolean(busy || signIn.waiting || signIn.starting)}

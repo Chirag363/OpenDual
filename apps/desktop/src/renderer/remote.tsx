@@ -74,7 +74,7 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
   return (
     <fieldset disabled={busy}>
       <legend>Servers</legend>
-      <p className="settings-note">Use an OpenDual that already runs on your own server. It keeps its own chats, memory, keys and apps, and nothing is exposed to the internet.</p>
+      <p className="settings-note">Use an OpenDual that already runs on your own server. It keeps its own chats, memory, keys and apps, and is reached over SSH, so OpenDual itself is not exposed to the internet.</p>
       {state && state.servers.length > 0 && <ul className="device-list">
         {state.servers.map((server) => <li key={server.id} className={state.active === server.id ? "connected" : undefined}>
           <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.port ? `:${server.port}` : ""}{state.active === server.id ? " · in use" : ""}</small></span>
@@ -123,7 +123,7 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
           <button type="submit" className="button button-primary">{busy ? "Connecting" : unknownKey ? "Trust and connect" : "Connect"}</button>
         </div>
       </form>
-      <p className="settings-note">Switch at the bottom of the sidebar. While you use a server, Settings shows and changes the server's.</p>
+      {!!state?.servers.length && <p className="settings-note">Switch at the bottom of the sidebar. While you use a server, Settings shows and changes the server's.</p>}
       {problem && <p className="inline-error" role="alert">{problem}</p>}
     </fieldset>
   );
