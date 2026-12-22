@@ -62,6 +62,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   forget: () => "Forgot a fact",
   recall: () => "Searched its memory",
   current_time: () => "Checked the time",
+  web_search: () => "Searched the web",
   web_fetch: (_path, input) => `Opened a page on ${siteOf(input)}`,
   find_app_actions: () => "Looked up what it can do in an app",
   read_from_app: (_path, input) => `Used an app: ${appAction(input)}`,

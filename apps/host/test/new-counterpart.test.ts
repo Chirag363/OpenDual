@@ -202,7 +202,7 @@ it("lists the other Duals, and gives none of this to counterparts or to work the
   await app.finished((await app.send(chat.id, "who does my books?")).id);
   expect(offered(provider, 0)).toEqual(expect.arrayContaining(["list_counterparts", "propose_counterpart"]));
   expect(toolResult(provider)).toContain("Ada");
-  expect(toolResult(provider)).toContain("web pages");
+  expect(toolResult(provider)).toContain("the web");
 
   await app.finished((await app.send((await app.chat({ counterpartId: id })).id, "hi")).id);
   for (const name of ["list_counterparts", "propose_counterpart"]) expect(offered(provider, 2)).not.toContain(name);

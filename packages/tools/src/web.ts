@@ -114,7 +114,7 @@ export function webFetchTool(options: WebFetchOptions = {}): Tool {
   const allowPrivate = options.allowPrivateNetwork ?? false;
   return defineTool({
     name: "web_fetch",
-    description: "Fetch a public web page with GET and return its text. Sends nothing but the URL. Local and private network addresses are refused.",
+    description: "Fetch a public web page by its address with GET and return its text. Sends nothing but the URL. Local and private network addresses are refused.",
     // The URL itself leaves the machine, so this is not a plain read.
     actionClass: "external",
     input: z.object({ url: z.url({ protocol: /^https?$/ }).max(4000).describe("The full http or https URL") }),

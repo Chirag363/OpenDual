@@ -296,6 +296,22 @@ data: ${JSON.stringify(event)}
     ]);
   });
 
+  it("searches with OpenAI's own web search, and offers none on other servers", async () => {
+    let body: Record<string, unknown> | undefined;
+    const answering = (...items: object[]) => openaiCompatibleProvider({ model: "m", apiKey: "k", fetch: async (_url, init) => {
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(sse(...items.map((item) => ({ type: "response.output_item.done", item })), { type: "response.completed", response: { usage: { input_tokens: 3, output_tokens: 4 } } }));
+    } });
+    const ask = { system: "Search.", query: "Who won?", signal: new AbortController().signal };
+    const message = { type: "message", content: [{ type: "output_text", text: "Ada won.", annotations: [{ type: "url_citation", url: "https://a.example/", title: "A" }] }] };
+    expect(await answering({ type: "web_search_call", id: "ws" }, message).search!(ask))
+      .toEqual({ text: "Ada won.", sources: [{ url: "https://a.example/", title: "A" }], inputTokens: 3, outputTokens: 4 });
+    expect(body).toMatchObject({ input: "Who won?", tools: [{ type: "web_search" }], store: false });
+    await expect(answering(message).search!(ask)).rejects.toThrow("did not search");
+    expect(openaiCompatibleProvider({ model: "m", baseUrl: "http://localhost:11434/v1" }).search).toBeUndefined();
+    expect(openaiCompatibleProvider({ model: "m", baseUrl: "https://gateway.example/v1", api: "responses" }).search).toBeUndefined();
+  });
+
   it("maps incomplete and refused responses, and request faults are not transient", async () => {
     const turn = async (...events: object[]) => openaiCompatibleProvider({ model: "m", api: "responses", maxRetries: 0, fetch: async () => new Response(sse(...events)) })
       .turn(request([{ role: "user", content: "x" }])).catch((error: unknown) => error);

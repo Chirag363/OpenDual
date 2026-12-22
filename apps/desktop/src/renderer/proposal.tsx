@@ -23,7 +23,7 @@ export function choiceOf(name: string, role: string, grants: Grants, folder: str
 /** What the Dual thinks the new one needs, in words. */
 function suggestedAccess({ files, web, apps }: CounterpartProposal["access"]): string {
   return [
-    ...apps.map(appName), ...(files === "none" ? [] : ["read and save project files"]), ...(web ? ["web pages"] : []),
+    ...apps.map(appName), ...(files === "none" ? [] : ["read and save project files"]), ...(web ? ["the web"] : []),
   ].join(", ");
 }
 
@@ -50,7 +50,7 @@ export function ProposalBody({ api, proposal, pending, choice, folder, others, s
   const given = choice && [
     ...(choice.apps ?? []).map(({ app, label }) => `${appName(app)}${label ? ` (${label})` : ""}`),
     ...(choice.workspace ? [choice.workspace.access === "write" ? "read and write project files" : "read project files"] : []),
-    ...(choice.web ? ["web pages"] : []), ...(choice.servers ?? []).map((server) => server.name),
+    ...(choice.web ? ["the web"] : []), ...(choice.servers ?? []).map((server) => server.name),
   ].join(", ");
 
   return <div className="proposal">

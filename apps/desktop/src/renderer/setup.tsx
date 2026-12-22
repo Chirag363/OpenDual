@@ -248,7 +248,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           {planned && web.bots.length > 0 && plan && <label className="setup-grant setup-grant-choice">
             <input type="checkbox" checked={web.on}
               onChange={(event) => change({ bots: plan.bots.map((bot) => uses(bot, "web_fetch") ? { ...bot, web: event.target.checked } : bot) })} />
-            <span>Let <strong>{namesOf(web.bots)}</strong> open web pages without asking each time</span>
+            <span>Let <strong>{namesOf(web.bots)}</strong> use the web without asking each time</span>
           </label>}
           {wanted.length > 0 && <p className="settings-note">Your bots also work well with {new Intl.ListFormat("en", { type: "disjunction" }).format(wanted.slice(0, 5))}. Connect apps later in Settings, then turn them on in a bot's Abilities.</p>}
           {actions(<button type="button" className="button button-primary" disabled={busy || !folder || (planned && !jobs.length)} onClick={() => void create()}>

@@ -12,6 +12,7 @@ import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { RequestError } from "./request-error.ts";
+import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
 import { codexModels } from "@opendual/core/providers/codex";
@@ -218,7 +219,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
     };
     const grantable: Grantable | undefined = loaded && {
       unavailable: loaded.unavailable,
-      workspace, web: loaded.tools.find((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
+      workspace, web: loaded.tools.filter((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
       servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
     };
     return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable }, token, store, release);
@@ -228,7 +229,13 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
   }
 }
 
-async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; grantable?: Grantable }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; grantable?: Grantable }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+  // Tools given to replace the defaults are the whole set, so only the default ones get a search; a stand-in wins.
+  const search: Tool | undefined = given.grantable && !given.tools.some(({ name }) => name === WEB_SEARCH) ? webSearchTool({
+    store, settings: () => settings(), provider: (current) => modelProvider(current),
+    redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
+  }) : undefined;
+  const options: typeof given = search ? { ...given, tools: [...given.tools, search], grantable: { ...given.grantable, web: [...given.grantable?.web ?? [], search] } } : given;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);

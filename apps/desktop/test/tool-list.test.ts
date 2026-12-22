@@ -17,7 +17,8 @@ import { desktopPresence } from "../src/main/service.ts";
 
 it("describes exactly the tools a fresh install gives the model", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "opendual-tools-"));
-  const provider = scriptedProvider([say("Hi.")]);
+  // A model that can search, so the list has every tool.
+  const provider = Object.assign(scriptedProvider([say("Hi.")]), { search: async () => ({ text: "", sources: [], inputTokens: 0, outputTokens: 0 }) });
   const host = await startHost({ dataDir, port: 0, provider });
   try {
     const client = hostClient(Number(new URL(host.url).port), readToken(dataDir));

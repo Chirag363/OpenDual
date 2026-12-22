@@ -1,8 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ProviderError, type Message, type Provider } from "../types.ts";
+import { NOT_SEARCHED, ProviderError, type Message, type Provider, type SearchResult } from "../types.ts";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 const COMPACTION_BETA = "compact-2026-09-04";
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+/** The basic version, which every Claude model takes. Each search is billed on its own, so there are only a few. */
+const WEB_SEARCH = { type: "web_search_20250305", name: "web_search", max_uses: 3 } as const;
+/** How often a paused search is taken up again. */
+const MAX_PAUSES = 3;
 
 export interface AnthropicProviderOptions {
   client?: Anthropic;
@@ -33,6 +38,41 @@ export function anthropicProvider(options: AnthropicProviderOptions = {}): Provi
         throw error;
       }
     },
+    async search({ system, query, signal }) {
+      const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: query }];
+      const content: Anthropic.Beta.BetaContentBlock[] = [];
+      const result: SearchResult = { text: "", sources: [], inputTokens: 0, outputTokens: 0 };
+      try {
+        for (let pauses = 0; ; pauses++) {
+          const response = await client.beta.messages.stream({
+            model, system, messages, tools: [WEB_SEARCH], max_tokens: 8_000,
+            output_config: { effort: "low" }, betas: [FALLBACK_BETA], fallbacks: "default",
+          }, { signal }).finalMessage();
+          const { usage } = response;
+          result.inputTokens += usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+          result.outputTokens += usage.output_tokens;
+          content.push(...response.content);
+          if (response.stop_reason === "refusal") throw new ProviderError("The model declined this search.", false);
+          if (response.stop_reason !== "pause_turn" || pauses >= MAX_PAUSES) break;
+          messages.push({ role: "assistant", content: response.content });
+        }
+      } catch (error) {
+        throw classify(error, true);
+      }
+      const answers = content.flatMap((block) => block.type === "web_search_tool_result" ? [block.content] : []);
+      if (!answers.some(Array.isArray)) {
+        const failed = answers.find((answer) => !Array.isArray(answer));
+        throw new Error(failed && "error_code" in failed ? `The web search failed: ${failed.error_code}.` : NOT_SEARCHED);
+      }
+      // What it wrote before its last search is only "let me look that up".
+      const last = content.findLastIndex((block) => block.type === "web_search_tool_result");
+      for (const block of content.slice(last + 1)) {
+        if (block.type !== "text") continue;
+        result.text += block.text;
+        for (const cited of block.citations ?? []) if (cited.type === "web_search_result_location") result.sources.push({ url: cited.url, title: cited.title ?? undefined });
+      }
+      return result;
+    },
     async turn(request) {
       let messages = [...request.messages];
       const first = messages[0];
@@ -54,7 +94,7 @@ export function anthropicProvider(options: AnthropicProviderOptions = {}): Provi
               tools: request.tools.map((tool) => ({ ...tool, eager_input_streaming: true })),
               output_config: { effort: options.effort ?? "high" },
               cache_control: { type: "ephemeral" },
-              betas: ["server-side-fallback-2026-07-01", ...(hasCompaction ? [COMPACTION_BETA] : [])],
+              betas: [FALLBACK_BETA, ...(hasCompaction ? [COMPACTION_BETA] : [])],
               fallbacks: "default",
             },
             { signal: request.signal },

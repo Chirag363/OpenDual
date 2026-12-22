@@ -73,4 +73,21 @@ export const migrations = [
   chatSearchAttachmentsMigration,
   // The owner's Dual: its profession, voice and areas of work. No row until the owner sets it up.
   "CREATE TABLE dual (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL) STRICT;",
+  // Web searches count toward a Dual's daily limit too. SQLite cannot change a check, so the table is made again.
+  `
+    CREATE TABLE usage_with_search (
+      id INTEGER PRIMARY KEY,
+      counterpart_id TEXT NOT NULL REFERENCES counterparts(id),
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('summary', 'learning', 'search')),
+      input_tokens INTEGER NOT NULL,
+      output_tokens INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO usage_with_search SELECT id, counterpart_id, provider, model, kind, input_tokens, output_tokens, created_at FROM background_usage;
+    DROP TABLE background_usage;
+    ALTER TABLE usage_with_search RENAME TO background_usage;
+    CREATE INDEX background_usage_by_counterpart ON background_usage(counterpart_id, created_at);
+  `,
 ] as const;

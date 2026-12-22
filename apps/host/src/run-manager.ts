@@ -15,6 +15,7 @@ import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
 import { checkReply } from "./reply-checks.ts";
+import { canSearch, WEB_SEARCH } from "./web-search.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 export { INTERRUPTED_NOTE } from "@opendual/core/orchestrator";
@@ -56,9 +57,17 @@ export function runManager(options: RunManagerOptions): Orchestrator {
     prepareMeeting: (conversationId, meeting, signal) => prepareMeeting(store.memory, options.embedder?.(), conversationId, meeting, signal, clock.now()),
     meetingPrep: (conversationId) => meetingPrepText(store.memory, conversationId, clock.now()),
   };
+  /** A run is offered web search only when its model can do it. */
+  const offered = (settings: Settings) => {
+    const search = canSearch(options.provider, settings);
+    return (tool: Tool) => search || tool.name !== WEB_SEARCH;
+  };
   return new Orchestrator({
     resolveRun: (run, settings) => {
-      const scope = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
+      const found = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
+      const usable = offered(found.settings);
+      const scope = { ...found, tools: found.tools?.filter(usable) };
+      const defaults = options.tools.filter(usable);
       if (run.origin.type === "connector" && run.origin.routineId) {
         const routine = store.watches.drafts.get(run.origin.routineId);
         if (!routine?.enabled || routine.conversationId !== run.conversationId || draftBlock(store, routine, settings)) {
@@ -66,7 +75,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
         }
       }
       // Only the owner's own message can lead to a new Dual: not an email, a schedule or a hand-off.
-      const unattended = run.origin.type === "message" ? undefined : options.tools.filter(({ name }) => name !== PROPOSE_COUNTERPART);
+      const unattended = run.origin.type === "message" ? defaults : defaults.filter(({ name }) => name !== PROPOSE_COUNTERPART);
       const scheduledActions = run.origin.type === "schedule" && run.origin.kind === "cron" && run.origin.actions && !run.origin.draftOnly && !run.origin.saves;
       const scheduledDraft = run.origin.type === "schedule" && run.origin.kind === "cron" && !scheduledActions && (scope.tools || run.origin.draftOnly || run.origin.saves);
       const appDraft = run.origin.type === "connector" && run.origin.routineId;
@@ -75,7 +84,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
         const root = options.grantable?.workspace?.root;
         if (run.origin.type === "schedule" && run.origin.saves && root) {
           return {
-            ...scope, tools: (scope.tools ?? options.tools).filter((tool) => FILE_TOOLS.includes(tool.name)),
+            ...scope, tools: (scope.tools ?? defaults).filter((tool) => FILE_TOOLS.includes(tool.name)),
             system: promptText(withRun(sections, "This is a scheduled task. Do it with the project files, and say in chat what you saved and where.")),
           };
         }

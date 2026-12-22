@@ -2,7 +2,7 @@
 // the rest through chat completions. Plain fetch, so the core stays portable. Core messages (the Anthropic shape) are
 // translated to either API and back.
 import { imageBlocks } from "../attachments.ts";
-import { ProviderError, type Message, type MessageParam, type Provider, type ToolSpec, type TurnRequest } from "../types.ts";
+import { NOT_SEARCHED, ProviderError, type Message, type MessageParam, type Provider, type SearchResult, type ToolSpec, type TurnRequest } from "../types.ts";
 
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
@@ -49,10 +49,18 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
   const reasoning = new Map<string, ReasoningItem[]>();
   return {
     id: `openai-compatible:${options.model}@${root.host}`,
+    // Only OpenAI itself: other servers that speak its API have no search of their own.
+    ...(responses && root.hostname === "api.openai.com" && {
+      async search({ system, query, signal }) {
+        const turn = new ResponsesBuilder(options.model);
+        await stream({
+          model: options.model, instructions: system, input: query, tools: [{ type: "web_search" }], max_tool_calls: 5,
+          max_output_tokens: 8_000, stream: true, store: false,
+        }, turn, signal);
+        return turn.searchResult();
+      },
+    } satisfies Pick<Provider, "search">),
     async turn(request) {
-      if (options.apiKey && endpoint.protocol !== "https:" && !isLoopback(endpoint.hostname)) {
-        throw new ProviderError(`Refusing to send the API key over plain http to ${endpoint.host}. Use https.`, false);
-      }
       for (let attempt = 0; ; attempt++) {
         let shown = false;
         try {
@@ -65,16 +73,20 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
     },
   };
 
-  async function once(request: TurnRequest, onShown: () => void): Promise<Message> {
+  /** Sends one request and collects its answer in `turn`. */
+  async function stream(body: object, turn: ResponsesBuilder | TurnBuilder, signal: AbortSignal, onText?: (delta: string) => void): Promise<void> {
+    if (options.apiKey && endpoint.protocol !== "https:" && !isLoopback(endpoint.hostname)) {
+      throw new ProviderError(`Refusing to send the API key over plain http to ${endpoint.host}. Use https.`, false);
+    }
     const response = await send(endpoint, {
       method: "POST",
-      signal: request.signal,
+      signal,
       headers: {
         "content-type": "application/json",
         accept: "text/event-stream",
         ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
       },
-      body: JSON.stringify(responses ? responsesRequest(request, options.model, reasoning) : chatRequest(request, options.model, endpoint.hostname === "api.openai.com")),
+      body: JSON.stringify(body),
       // A redirect would re-send the whole conversation to another address (fetch drops only the key), so none is followed.
       redirect: "manual",
     });
@@ -83,16 +95,21 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
     }
     if (!response.ok) throw await httpError(response);
     if (!response.body) throw new Error("The provider sent an empty response.");
-    const turn = responses ? new ResponsesBuilder(options.model) : new TurnBuilder(options.model);
-    for await (const chunk of events(response.body, request.signal)) {
+    for await (const chunk of events(response.body, signal)) {
       const delta = turn.add(chunk as ChatChunk & ResponsesEvent);
-      if (delta) {
-        onShown();
-        request.onText?.(delta);
-      }
+      if (delta) onText?.(delta);
     }
     // A clean close with no finish_reason is a cut-off answer, not a finished one (or not a chat stream at all).
     if (!turn.finished) throw new Error("The provider closed the stream before finishing the answer.");
+  }
+
+  async function once(request: TurnRequest, onShown: () => void): Promise<Message> {
+    const turn = responses ? new ResponsesBuilder(options.model) : new TurnBuilder(options.model);
+    const body = responses ? responsesRequest(request, options.model, reasoning) : chatRequest(request, options.model, endpoint.hostname === "api.openai.com");
+    await stream(body, turn, request.signal, (delta) => {
+      onShown();
+      request.onText?.(delta);
+    });
     if (turn instanceof ResponsesBuilder) {
       for (const [callId, items] of turn.reasoningByCall()) reasoning.set(callId, items);
       // ponytail: keeps the newest 1,000 calls' reasoning; older ones are dropped (the model then re-reasons).
@@ -106,7 +123,7 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
 export interface ReasoningItem { type: "reasoning"; id: string; summary?: unknown[]; encrypted_content?: string | null }
 export type ResponsesItem = {
   type: string; id?: string; call_id?: string; name?: string; arguments?: string;
-  content?: Array<{ type: string; text?: string; refusal?: string }>; summary?: unknown[]; encrypted_content?: string | null;
+  content?: Array<{ type: string; text?: string; refusal?: string; annotations?: Array<{ type: string; url?: string; title?: string }> }>; summary?: unknown[]; encrypted_content?: string | null;
 };
 interface ResponsesEvent {
   type?: string;
@@ -238,8 +255,23 @@ export class ResponsesBuilder {
     }));
   }
 
+  private parts() {
+    return this.items.filter((item) => item.type === "message").flatMap((item) => item.content ?? []);
+  }
+
+  /** The answer of a call that was made to search the web. */
+  searchResult(): SearchResult {
+    if (!this.items.some((item) => item.type === "web_search_call")) throw new Error(NOT_SEARCHED);
+    const parts = this.parts();
+    return {
+      text: parts.flatMap((part) => part.type === "output_text" && part.text ? [part.text] : []).join("\n"),
+      sources: parts.flatMap((part) => part.annotations ?? []).flatMap(({ type, url, title }) => type === "url_citation" && url ? [{ url, title }] : []),
+      inputTokens: this.usage.input_tokens, outputTokens: this.usage.output_tokens,
+    };
+  }
+
   message(): Message {
-    const parts = this.items.filter((item) => item.type === "message").flatMap((item) => item.content ?? []);
+    const parts = this.parts();
     const refusal = parts.flatMap((part) => (part.type === "refusal" && part.refusal ? [part.refusal] : [])).join("\n");
     const text = this.text || parts.flatMap((part) => (part.type === "output_text" && part.text ? [part.text] : [])).join("\n") || refusal;
     const calls = this.calls();

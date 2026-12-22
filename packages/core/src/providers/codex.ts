@@ -1,9 +1,10 @@
 // The owner's ChatGPT plan as a model, through their own Codex program and its sign-in, which OpenDual never sees.
 // Codex is only the model here: each call is a throwaway Codex thread that gets OpenDual's instructions, the
 // conversation and OpenDual's tools. When the model asks for a tool the call comes back to OpenDual's own loop, with
-// its approvals and limits. Codex's own tools, apps, MCP servers and file access are off.
+// its approvals and limits. Codex's own tools, apps, MCP servers and file access are off, except web search in a call
+// that OpenDual makes for nothing else.
 // This file speaks Codex's app-server protocol; the host starts the process and hands it over as an EngineProcess.
-import { ProviderError, type Message, type Provider, type TurnRequest } from "../types.ts";
+import { ProviderError, type Provider, type TurnRequest } from "../types.ts";
 import { ResponsesBuilder, responsesInput, type ReasoningItem, type ResponsesItem } from "./openai.ts";
 
 /** A running Codex process, as the host gives it: JSON lines out, JSON lines in. */
@@ -60,7 +61,7 @@ interface Frame {
   params?: {
     threadId?: string; turnId?: string; itemId?: string; callId?: string; delta?: string; responseId?: string; usage?: Usage | null;
     error?: { message?: string }; willRetry?: boolean;
-    item?: ResponsesItem & { role?: string; namespace?: string | null };
+    item?: ResponsesItem & { role?: string; namespace?: string | null; results?: unknown[] | null };
     turn?: { id: string; status: string; error?: { message?: string; codexErrorInfo?: unknown } | null };
   };
   error?: { message?: string };
@@ -184,7 +185,7 @@ export function codexModels(engine: CodexEngine) {
     connection.close();
   }
 
-  async function turn(options: { model: string; effort: string }, reasoning: Map<string, ReasoningItem[]>, request: TurnRequest): Promise<Message> {
+  async function call(options: { model: string; effort: string }, reasoning: Map<string, ReasoningItem[]>, request: TurnRequest, search = false): Promise<ResponsesBuilder> {
     request.signal.throwIfAborted();
     if (closed) throw new Error("OpenDual is closing.");
     let connection = free.pop();
@@ -203,9 +204,9 @@ export function codexModels(engine: CodexEngine) {
       if (started !== signIns) connection.retired = true; // it may have read the old sign-in as it started
       open.add(connection);
       request.signal.throwIfAborted();
-      const message = await answer(connection, options, reasoning, request);
+      const answered = await answer(connection, options, reasoning, request, search);
       usable = true;
-      return message;
+      return answered;
     } catch (error) {
       request.signal.throwIfAborted();
       throw error;
@@ -221,7 +222,7 @@ export function codexModels(engine: CodexEngine) {
     }
   }
 
-  async function answer(connection: Connection, { model, effort }: { model: string; effort: string }, reasoning: Map<string, ReasoningItem[]>, request: TurnRequest): Promise<Message> {
+  async function answer(connection: Connection, { model, effort }: { model: string; effort: string }, reasoning: Map<string, ReasoningItem[]>, request: TurnRequest, search: boolean): Promise<ResponsesBuilder> {
     // Read on every call, since Codex picks up a server the owner adds while it runs.
     const own = (await connection.request("config/read", {}))?.config?.mcp_servers ?? {};
     // ponytail: request.maxTokens is not sent, since Codex takes no such limit. The loop still counts what each answer used.
@@ -232,7 +233,7 @@ export function codexModels(engine: CodexEngine) {
       ...(model !== "default" && { model }),
       baseInstructions: request.system || "Answer the user.",
       dynamicTools: request.tools.map((tool) => ({ type: "function", name: toCodex(tool.name), description: tool.description ?? "", inputSchema: tool.input_schema })),
-      config: { ...OFF, mcp_servers: Object.fromEntries(Object.keys(own).map((name) => [name, { enabled: false }])) },
+      config: { ...OFF, ...(search && { web_search: "live" }), mcp_servers: Object.fromEntries(Object.keys(own).map((name) => [name, { enabled: false }])) },
     });
     const threadId = thread?.thread?.id;
     if (!threadId) throw new Error("Codex did not start.");
@@ -264,14 +265,22 @@ export function codexModels(engine: CodexEngine) {
       } else if (method === "item/tool/call" && !asked.has(params.callId)) {
         // A call the model did not make directly comes from a script Codex runs itself, which would hide it from OpenDual.
         throw new ProviderError("This version of Codex can't be used here. Update OpenDual and Codex, then try again.", false);
-      } else if (method === "item/started" && item && OWN_WORK.has(item.type)) {
+      } else if (method === "item/started" && item && OWN_WORK.has(item.type) && !(search && item.type === "webSearch")) {
         throw new ProviderError("Codex tried to use a tool of its own, so the answer was stopped.", false);
+      } else if (search && method === "item/completed" && item?.type === "webSearch") {
+        // Codex reports a search that failed with no results at all; one that found nothing has an empty list.
+        if (Array.isArray(params.item?.results)) builder.add({ type: "response.output_item.done", item: { type: "web_search_call" } });
       } else if (method === "rawResponseItem/completed" && item) {
         // Every call goes to OpenDual's loop, also one for a tool it never offered: the loop refuses it and counts the step.
         // Left to Codex, it would ask the model again and again inside this one call.
-        if (item.type === "function_call") {
+        // The search tool is Codex's own `web` tool or OpenAI's, depending on the model. Codex runs it and goes on.
+        if (search && item.type === "function_call") {
+          if (params.item?.namespace !== "web") throw new ProviderError("Codex tried to use a tool of its own, so the answer was stopped.", false);
+        } else if (item.type === "function_call") {
           asked.add(item.call_id);
           builder.add({ type: "response.output_item.done", item: { ...item, name: fromCodex(item.name ?? "") } });
+        } else if (search && item.type === "web_search_call") {
+          builder.add({ type: "response.output_item.done", item });
         } else if (item.type.endsWith("_call")) {
           throw new ProviderError("Codex tried to use a tool of its own, so the answer was stopped.", false);
         } else if (item.type === "reasoning" || (item.type === "message" && item.role === "assistant")) {
@@ -296,13 +305,20 @@ export function codexModels(engine: CodexEngine) {
     for (const [callId, kept] of builder.reasoningByCall()) reasoning.set(callId, kept);
     // ponytail: the newest 1,000 calls' reasoning, as in the OpenAI provider.
     for (const key of reasoning.keys()) if (reasoning.size > 1_000) reasoning.delete(key);
-    return builder.message();
+    return builder;
   }
 
   return {
     provider(options: { model: string; effort: string }): Provider {
       const reasoning = new Map<string, ReasoningItem[]>();
-      return { id: `codex:${options.model}`, turn: (request) => turn(options, reasoning, request) };
+      return {
+        id: `codex:${options.model}`,
+        turn: async (request) => (await call(options, reasoning, request)).message(),
+        // Codex's own web search, on for this one call, which gets none of the conversation and no tools.
+        search: async ({ system, query, signal }) => (await call({ ...options, effort: "low" }, new Map(), {
+          system, messages: [{ role: "user", content: query }], tools: [], maxTokens: 8_000, signal,
+        }, true)).searchResult(),
+      };
     },
     /** After a new sign-in: the next call starts a process that uses it. Calls under way finish first. */
     renew(): void {

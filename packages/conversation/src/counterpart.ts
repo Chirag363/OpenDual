@@ -63,6 +63,7 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   if (approval.tool === "remember") return `${who} wants to remember a fact`;
   if (approval.tool === "forget") return `${who} wants to forget a fact`;
   if (approval.tool === "act_in_app" || approval.tool === "read_from_app") return `${who} wants to ${appAction(approval.input)}`;
+  if (approval.tool === "web_search") return `${who} wants to search the web`;
   if (approval.tool === "web_fetch") return `${who} wants to open a page on ${siteOf(approval.input)}`;
   if (approval.tool === PROPOSE_COUNTERPART) {
     const proposed = approval.choice?.name ?? (approval.input as { name?: unknown } | null)?.name;

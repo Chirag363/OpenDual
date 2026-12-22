@@ -30,7 +30,7 @@ const list = (items: string[]) => items.length > 3 ? `${items.slice(0, 2).join("
 export function accessSummary(profile: CounterpartProfile | undefined, folder: string | null): string {
   if (!profile || profile.id === DEFAULT_COUNTERPART_ID) return "Uses available tools automatically";
   const { access, web, apps, servers } = grantsOf(profile, folder);
-  const uses = [...new Set([...apps.map((item) => appName(item.app)), ...servers.map((item) => item.name), ...(web ? ["web pages"] : [])])];
+  const uses = [...new Set([...apps.map((item) => appName(item.app)), ...servers.map((item) => item.name), ...(web ? ["the web"] : [])])];
   const acts = servers.length > 0 || apps.some((item) => item.access === "write");
   const parts = [
     access !== "none" && "Reads your project",
@@ -140,9 +140,9 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       {folder ? <Switch label={`Let ${name} ${grants.access === "read" ? "read" : "read and save"} files in the project folder`} on={grants.access !== "none"} disabled={disabled}
         change={(on) => change({ access: on ? "write" : "none" })} /> : "Off"}
     </Ability>
-    <Ability icon={Globe} name="Web pages" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
-      detail="Opens pages by address">
-      <Switch label={`Let ${name} open web pages`} on={grants.web} disabled={disabled} change={(web) => change({ web })} />
+    <Ability icon={Globe} name="Web" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
+      detail="Searches the web and opens pages">
+      <Switch label={`Let ${name} use the web`} on={grants.web} disabled={disabled} change={(web) => change({ web })} />
     </Ability>
 
     <h4>Apps</h4>

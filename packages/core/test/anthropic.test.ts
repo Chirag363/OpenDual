@@ -58,3 +58,35 @@ it("requests native compaction, sends the signed block back with the same beta, 
   ]);
   expect(requests[2]!.beta).not.toContain("compact-2026-09-04");
 });
+
+it("searches the web, takes up a paused search, and keeps the pages the answer cites", async () => {
+  const usage = { input_tokens: 10, output_tokens: 5 };
+  const found = { type: "web_search_tool_result", tool_use_id: "s", content: [{ type: "web_search_result", url: "https://a.example/", title: "A", encrypted_content: "x", page_age: null }] };
+  const cited = { type: "text", text: "Ada won.", citations: [{ type: "web_search_result_location", url: "https://a.example/", title: "A", encrypted_index: "i", cited_text: "Ada" }] };
+  const using = { type: "server_tool_use", id: "s", name: "web_search", input: { query: "who won" } };
+  const ask = { system: "Search.", query: "Who won?", signal: new AbortController().signal };
+  const answering = (...answers: { content: { type: string }[]; stop_reason: string }[]) => {
+    const bodies: { messages: unknown[]; tools: unknown[] }[] = [];
+    const client = new Anthropic({ apiKey: "test", maxRetries: 0, fetch: async (input, init) => {
+      bodies.push(await new Request(input, init).json() as typeof bodies[number]);
+      const { content, stop_reason } = answers.shift()!;
+      const events = [
+        { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, stop_sequence: null, usage } },
+        ...content.flatMap((content_block, index) => [{ type: "content_block_start", index, content_block }, { type: "content_block_stop", index }]),
+        { type: "message_delta", delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 5 } }, { type: "message_stop" },
+      ];
+      return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    } });
+    return { bodies, search: () => anthropicProvider({ client }).search!(ask) };
+  };
+
+  const paused = answering({ content: [{ type: "text", text: "Let me look." } as { type: string }, using], stop_reason: "pause_turn" }, { content: [found, cited], stop_reason: "end_turn" });
+  expect(await paused.search()).toEqual({ text: "Ada won.", sources: [{ url: "https://a.example/", title: "A" }], inputTokens: 20, outputTokens: 10 });
+  expect(paused.bodies[0]!.tools).toEqual([{ type: "web_search_20250305", name: "web_search", max_uses: 3 }]);
+  expect(paused.bodies[1]!.messages).toHaveLength(2);
+
+  await expect(answering({ content: [cited], stop_reason: "end_turn" }).search()).rejects.toThrow("did not search");
+  const limited = { ...found, content: { type: "web_search_tool_result_error", error_code: "too_many_requests" } };
+  await expect(answering({ content: [using, limited, cited], stop_reason: "end_turn" }).search()).rejects.toThrow("too_many_requests");
+  await expect(answering({ content: [], stop_reason: "refusal" }).search()).rejects.toThrow("declined");
+});

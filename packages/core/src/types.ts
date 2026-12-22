@@ -44,7 +44,23 @@ export interface Provider {
   turn(request: TurnRequest): Promise<Message>;
   /** Summarizes completed turns using the provider's native format, when available. */
   compact?(request: Omit<TurnRequest, "maxTokens" | "onText">): Promise<{ block: CompactionBlock; outputTokens: number } | undefined>;
+  /**
+   * Answers a question with the provider's own web search, in a call of its own. Missing when the provider has none.
+   * Throws when nothing was searched, so an answer from the model's memory never passes for a search.
+   */
+  search?(request: SearchRequest): Promise<SearchResult>;
 }
+
+export interface SearchRequest { system: string; query: string; signal: AbortSignal }
+export interface SearchResult {
+  text: string;
+  /** The pages the answer cites, when the provider names them apart from the text. */
+  sources: { url: string; title?: string }[];
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export const NOT_SEARCHED = "The model did not search the web, so there is no result.";
 
 export interface Limits {
   maxSteps: number;

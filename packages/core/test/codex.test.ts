@@ -90,6 +90,41 @@ it("sends OpenDual's instructions, history and tools to a bare Codex, and stream
   codex.close();
 });
 
+it("searches with Codex's own web search in a bare call, and refuses an answer that came without one", async () => {
+  // As Codex 0.179 sends it: the model calls its `web` tool, Codex runs that, and the model goes on.
+  const search = (results: unknown[] | null, namespace = "web"): Script => (emit) => {
+    emit("rawResponseItem/completed", { item: { type: "function_call", id: "fc", call_id: "c1", namespace, name: "run", arguments: "{}" } });
+    emit("rawResponse/completed", { responseId: "r0", usage: { inputTokens: 3, outputTokens: 1 } });
+    emit("item/started", { item: { type: "webSearch", id: "c1", results: null } });
+    emit("item/completed", { item: { type: "webSearch", id: "c1", results } });
+    emit("rawResponseItem/completed", { item: { type: "function_call_output", call_id: "c1", output: "found" } });
+    say(emit, 1);
+  };
+  const searching = fakeCodex(search([]));
+  const ask = { system: "Search.", query: "Who won?", signal: new AbortController().signal };
+  const codex = codexModels(searching.engine);
+  const provider = codex.provider({ model: "default", effort: "high" });
+  expect(await provider.search!(ask)).toEqual({ text: "Hello", sources: [], inputTokens: 10, outputTokens: 3 });
+  expect(searching.sent("thread/start")[0]!.params).toMatchObject({ dynamicTools: [], environments: [], config: { web_search: "live", "features.shell_tool": false } });
+  codex.close();
+
+  const from = (script: Script) => {
+    const other = codexModels(fakeCodex(script).engine);
+    return other.provider({ model: "default", effort: "low" });
+  };
+  // Older models use OpenAI's search, which Codex passes on as it is.
+  const hosted: Script = (emit) => {
+    emit("item/started", { item: { type: "webSearch" } });
+    emit("rawResponseItem/completed", { item: { type: "web_search_call", id: "ws" } });
+    say(emit, 1);
+  };
+  expect((await from(hosted).search!(ask)).text).toBe("Hello");
+  await expect(from(hosted).turn(request())).rejects.toThrow("a tool of its own"); // a normal answer may not search by itself
+  await expect(from(say).search!(ask)).rejects.toThrow("did not search");
+  await expect(from(search(null)).search!(ask)).rejects.toThrow("did not search");
+  await expect(from(search([], "other")).search!(ask)).rejects.toThrow("a tool of its own");
+});
+
 it("sends attached images to Codex as input_image items", async () => {
   const fake = fakeCodex(say);
   const codex = codexModels(fake.engine);

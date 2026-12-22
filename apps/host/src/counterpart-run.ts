@@ -34,7 +34,8 @@ export interface Grantable {
   /** The folder the owner chose, when it cannot be opened and OpenDual's own stands in. */
   unavailable?: string;
   workspace?: FileWorkspace;
-  web?: Tool;
+  /** Opening a page and, where the model can, searching: one switch for the owner. */
+  web?: readonly Tool[];
   servers?: readonly LoadedServer[];
   /** Servers that are set up but offered no tools. */
   missing?: readonly Pick<LoadedServer, "name" | "id">[];
@@ -51,7 +52,7 @@ function grantedTools(profile: CounterpartProfile, { workspace, web, servers = [
       if (!writing || folder.access === "write") tools.push({ ...tool, alwaysAsk: writing });
     }
   }
-  if (web && profile.web) tools.push(web);
+  if (web && profile.web) tools.push(...web);
   for (const { name, id } of profile.servers ?? []) {
     const server = servers.find((item) => item.name === name && item.id === id);
     for (const tool of server?.tools ?? []) tools.push({ ...tool, alwaysAsk: tool.alwaysAsk || tool.actionClass !== "read" });
@@ -69,7 +70,7 @@ export function abilitiesOf({ workspace, web, servers = [], apps }: Grantable): 
   const appTools = (access: "read" | "write") => tokensOf(apps ? grantedAppTools(apps, [{ account: "account", app: "app", access }]) : []);
   return {
     files: workspace ? { read: tokensOf(reads(workspace.tools)), write: tokensOf(workspace.tools) } : null,
-    web: web ? tokensOf([web]) : null,
+    web: web ? tokensOf(web) : null,
     apps: apps ? { read: appTools("read"), write: appTools("write") } : null,
     servers: servers.map(({ name, id, tools }) => ({ name, id, tools: tools.length, reads: reads(tools).length, tokens: tokensOf(tools) })),
   };
