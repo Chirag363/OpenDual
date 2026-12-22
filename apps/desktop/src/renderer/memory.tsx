@@ -14,36 +14,36 @@ export function FactItem({ fact, scopeId, profiles, busy, confirm, setConfirm, c
   change: (input: MemoryChange) => void;
 }) {
   const learned = fact.source === "learned";
-  return <fieldset disabled={busy}>
-    <legend style={{ overflowWrap: "anywhere" }}>
-      {fact.text}{" "}
-      {learned && <span className="action-tag">Learned</span>}
-      {fact.pinned && <>{" "}<span className="action-tag">Pinned</span></>}
-    </legend>
-    {fact.owner !== scopeId
-      ? <p className="settings-note">Shared by {profiles.find((profile) => profile.id === fact.owner)?.name}</p>
-      : <>
-        <p className="settings-note">{fact.recipients.length ? "Shared with selected counterparts" : "Private"}</p>
-        {profiles.filter((profile) => profile.id !== scopeId).map((profile) => {
-          const shared = fact.recipients.includes(profile.id);
-          return <label key={profile.id} style={{ display: "block" }}>
-            <input type="checkbox" checked={shared} disabled={!shared && profile.status === "archived"}
-              onChange={() => change({ action: shared ? "revoke" : "share", recipient: profile.id, factId: fact.id })} />
-            Share with {profile.name} · {profile.role}
-          </label>;
-        })}
-        <button type="button" className="quiet-button" onClick={() => change({ action: fact.pinned ? "unpin" : "pin", factId: fact.id })}>
+  const own = fact.owner === scopeId;
+  const [sharing, setSharing] = useState(false);
+  const nameOf = (id: string) => profiles.find((profile) => profile.id === id)?.name ?? "another bot";
+  const others = profiles.filter((profile) => profile.id !== scopeId && (profile.status !== "archived" || fact.recipients.includes(profile.id)));
+  return <li className="fact-row">
+    <p>{fact.text}</p>
+    <div className="fact-meta">
+      <small>{learned && <><span>Learned</span> · </>}{fact.pinned && <><span>Pinned</span> · </>}
+        {!own ? `Shared by ${nameOf(fact.owner)}` : fact.recipients.length ? `Shared with ${fact.recipients.map(nameOf).join(", ")}` : "Private"}</small>
+      {own && <>
+        {others.length > 0 && <button type="button" className="quiet-button" aria-expanded={sharing} disabled={busy} onClick={() => setSharing(!sharing)}>Share</button>}
+        <button type="button" className="quiet-button" disabled={busy} onClick={() => change({ action: fact.pinned ? "unpin" : "pin", factId: fact.id })}>
           {fact.pinned ? "Unpin" : "Pin"}
         </button>
-        {learned ? (
-          <button type="button" className="quiet-button" aria-label={`Forget learned fact: ${fact.text}`}
-            onClick={() => change({ action: "forget", factId: fact.id })}>Forget</button>
-        ) : confirm === fact.id ? <>
-          <button type="button" className="quiet-button" onClick={() => setConfirm(undefined)}>Cancel</button>
-          <button type="button" className="button button-line" onClick={() => change({ action: "forget", factId: fact.id })}>Forget for everyone</button>
-        </> : <button type="button" className="quiet-button" onClick={() => setConfirm(fact.id)}>Forget</button>}
+        {confirm === fact.id && !learned ? <>
+          <button type="button" className="quiet-button" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</button>
+          <button type="button" className="button button-line" disabled={busy} onClick={() => change({ action: "forget", factId: fact.id })}>Forget for everyone</button>
+        </> : <button type="button" className="quiet-button" disabled={busy} aria-label={learned ? `Forget learned fact: ${fact.text}` : undefined}
+          onClick={() => { if (learned) change({ action: "forget", factId: fact.id }); else setConfirm(fact.id); }}>Forget</button>}
       </>}
-  </fieldset>;
+    </div>
+    {own && sharing && <div className="fact-share">{others.map((profile) => {
+      const shared = fact.recipients.includes(profile.id);
+      return <label key={profile.id} className="switch-row">
+        <span>{profile.name}<small>{profile.role}</small></span>
+        <input type="checkbox" role="switch" className="switch" aria-label={`Share with ${profile.name}`} checked={shared} disabled={busy}
+          onChange={() => change({ action: shared ? "revoke" : "share", recipient: profile.id, factId: fact.id })} />
+      </label>;
+    })}</div>}
+  </li>;
 }
 
 export function MemorySection({ api }: { api: DesktopApi }) {
@@ -77,23 +77,26 @@ export function MemorySection({ api }: { api: DesktopApi }) {
     }
   }
 
-  return <>
-    <fieldset disabled={busy}>
-      <legend>Saved facts</legend>
-      <p className="settings-note">Sharing lets another counterpart recall a fact. Forgetting removes it from saved memory for everyone, and learned facts will not be saved again. Past conversations keep their history.</p>
-      <select aria-label="Counterpart" value={id} onChange={(event) => {
+  return <fieldset disabled={busy}>
+    <legend>Memory</legend>
+    <div className="memory-of">
+      <p className="settings-note">What each bot remembers. A fact stays private until you share it.</p>
+      <select aria-label="Whose memory" value={id} onChange={(event) => {
         setFacts(undefined);
         setProblem("");
         setConfirm(undefined);
         select(event.target.value);
       }}>
-        {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.role}</option>)}
+        {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
       </select>
-      {problem && <p role="alert" className="inline-error">{problem}</p>}
-      {!facts && !problem && <SkeletonRows rows={3} label="Loading saved facts" />}
-      {facts?.length === 0 && <p className="settings-note">No saved facts yet.</p>}
-    </fieldset>
-    {facts?.map((fact) => <FactItem key={fact.id} fact={fact} scopeId={id} profiles={profiles} busy={busy}
-      confirm={confirm} setConfirm={setConfirm} change={(input) => void change(input)} />)}
-  </>;
+    </div>
+    {problem && <p role="alert" className="inline-error">{problem}</p>}
+    {!facts && !problem && <SkeletonRows rows={3} label="Loading saved facts" />}
+    {facts?.length === 0 && <p className="key-state">Nothing saved yet. Ask in a chat to remember something.</p>}
+    {!!facts?.length && <>
+      <ul className="connected-list">{facts.map((fact) => <FactItem key={fact.id} fact={fact} scopeId={id} profiles={profiles} busy={busy}
+        confirm={confirm} setConfirm={setConfirm} change={(input) => void change(input)} />)}</ul>
+      <p className="settings-note">Forgetting removes a fact for every bot, and a learned one is not saved again. Past chats keep their history.</p>
+    </>}
+  </fieldset>;
 }

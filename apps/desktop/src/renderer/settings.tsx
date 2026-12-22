@@ -67,10 +67,10 @@ function FolderSection({ api }: { api: DesktopApi }) {
   }, [api]);
   return <fieldset>
     <legend>Project folder</legend>
-    <p className="settings-note">The one folder OpenDual can work in. Counterparts can read and write files according to their abilities.</p>
+    <p className="settings-note">The one folder OpenDual can work in</p>
     <FolderPicker api={api} folder={folder} changed={setFolder} />
     {problem && <p className="inline-error" role="alert">{problem}</p>}
-    <p className="settings-note">After a change, counterparts that worked in the old folder have no file access until you turn it on again in their Abilities tab.
+    <p className="settings-note">Changing it turns off file access for bots that used the old folder. Turn it on again under Abilities.
       Nothing in the old folder is moved or deleted.</p>
   </fieldset>;
 }
@@ -88,7 +88,6 @@ function AppearanceSection() {
   return (<>
     <fieldset>
       <legend>Theme</legend>
-      <p className="settings-note">System follows the light or dark setting of Windows.</p>
       <div className="segmented" role="radiogroup" aria-label="Theme">
         {themes.map(({ id, label, icon: Icon }) => <label key={id}>
           <input type="radio" name="theme" value={id} checked={theme === id} onChange={() => { setTheme(id); applyTheme(id); }} />
@@ -98,16 +97,16 @@ function AppearanceSection() {
     </fieldset>
     <fieldset>
       <legend>Quiet hours</legend>
-      <label className="phone-toggle"><input type="checkbox" checked={hours.enabled}
-        onChange={(event) => change({ ...hours, enabled: event.target.checked })} />Hide unread dots for finished work</label>
-      <p className="settings-note">Uses this computer’s clock. Routines still run.</p>
+      <label className="switch-row">Hide unread dots for finished work<input type="checkbox" role="switch" className="switch" checked={hours.enabled}
+        onChange={(event) => change({ ...hours, enabled: event.target.checked })} /></label>
+      <p className="settings-note">Automations still run</p>
       {hours.enabled && <div className="settings-grid">
         {(["start", "end"] as const).map((key) => <label key={key}>{key === "start" ? "From" : "Until"}
           <input type="time" value={hours[key]} onChange={(event) => { if (event.target.value) change({ ...hours, [key]: event.target.value }); }} />
         </label>)}
       </div>}
-      {hours.enabled && hours.start === hours.end && <p className="settings-note">Choose different times to mute notifications.</p>}
-      {failed && <p role="alert">Could not save quiet hours on this computer.</p>}
+      {hours.enabled && hours.start === hours.end && <p className="settings-note">Choose two different times.</p>}
+      {failed && <p role="alert" className="inline-error">Could not save quiet hours on this computer.</p>}
     </fieldset>
   </>);
 }
@@ -376,12 +375,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <AppsSection api={api} server={server} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
-            <p className="settings-note">OpenDual checks these every five minutes. Connect Gmail and Google Calendar above first.
-              Runs can use enabled tools automatically.</p>
-            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.email)}
-              onChange={(event) => void saveWatches({ email: event.target.checked })} />Start a run when new email arrives in Gmail</label>
-            <label className="phone-toggle"><input type="checkbox" checked={Boolean(settings.watches?.calendar)}
-              onChange={(event) => void saveWatches({ calendar: event.target.checked })} />Prepare for meetings on Google Calendar</label>
+            <p className="settings-note">Your Dual checks every five minutes and acts without asking. Connect Gmail or Google Calendar first.</p>
+            <label className="switch-row">Start work when new email arrives in Gmail<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.email)}
+              onChange={(event) => void saveWatches({ email: event.target.checked })} /></label>
+            <label className="switch-row">Prepare for meetings on Google Calendar<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.calendar)}
+              onChange={(event) => void saveWatches({ calendar: event.target.checked })} /></label>
             {feedback && <p className={feedback.error ? "inline-error" : "key-state"} role="status">{feedback.text}</p>}
           </fieldset>}
         </>}
@@ -395,7 +393,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <form id="owner-settings" onSubmit={(event) => void submit(event)}>
             {tab === "you" && <fieldset disabled={busy}>
               <legend>About you</legend>
-              <p className="settings-note">Every counterpart is told your name and time zone with each request.</p>
+              <p className="settings-note">Every bot is told your name and time zone.</p>
               <div className="settings-grid">
                 <label>Your name<input maxLength={80} value={settings.owner?.name ?? ""}
                   required={Boolean(settings.owner) && settings.owner?.timeZone !== (saved?.owner?.timeZone ?? localZone)}
@@ -405,12 +403,11 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               </div>
             </fieldset>}
             {tab === "you" && <fieldset disabled={busy || !notes}>
-              <legend>Shared with every counterpart</legend>
-              <p className="settings-note">How you like to work, people they should know, and rules every counterpart follows.
-                Each counterpart reads this with every request. Keep private details out.</p>
-              {!saved?.ownerNotesShared && notes?.saved.trim() && <p className="settings-note">Right now only your default Dual reads these notes.
-                Save changes here to share them with every counterpart.</p>}
-              <textarea className="owner-notes" aria-label="Notes shared with every counterpart" rows={10} maxLength={32 * 1024}
+              <legend>Notes for every bot</legend>
+              <p className="settings-note">How you like to work, people they should know, and rules to follow. Every bot reads this, so keep private details out.</p>
+              {!saved?.ownerNotesShared && notes?.saved.trim() && <p className="settings-note">Right now only your Dual reads these notes.
+                Save changes here to share them with every bot.</p>}
+              <textarea className="owner-notes" aria-label="Notes for every bot" maxLength={32 * 1024}
                 placeholder={"I prefer short updates in the morning.\nNever email a customer without asking me first."}
                 value={notes?.text ?? ""} onChange={(event) => setNotes((current) => current && { ...current, text: event.target.value })} />
             </fieldset>}
@@ -477,7 +474,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                       {!settings.model && <option value="" disabled>{models.loading ? "Loading models…" : "Choose a model"}</option>}
                       {codexDefault && <option value="default">Automatic{standard ? ` (${standard.name ?? standard.id})` : ""}</option>}
                       {models.list.map((model) => <option key={model.id} value={model.id}>
-                        {model.name && model.name !== model.id ? `${model.name} · ${model.id}` : model.id}{model.isDefault && !codexDefault ? " (default)" : ""}
+                        {!model.name ? model.id : models.list.some((other) => other !== model && other.name === model.name) ? `${model.name} · ${model.id}` : model.name}{model.isDefault && !codexDefault ? " (default)" : ""}
                       </option>)}
                       <option value={"__other__"}>Other model ID…</option>
                     </select></label>;
@@ -502,7 +499,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                   {efforts.map((effort) => <option key={effort} value={effort}>{effort === "xhigh" ? "Extra high" : words(effort)}</option>)}
                 </select></label>}
               </div>
-              {presetOf(settings).hint && <p className="settings-note">{presetOf(settings).hint}</p>}
+              {presetOf(settings).hint && !(settings.provider === "anthropic" && credential && credential.source !== "missing") && <p className="settings-note">{presetOf(settings).hint}</p>}
               {models.error && <p className="settings-note">Could not load the model list: {models.error}</p>}
               {settings.provider !== "codex" && <div className="test-row">
                 <button type="button" className="button button-line" disabled={check?.testing || !settings.model || unaddressed} onClick={() => void testConnection()}>Test connection</button>
@@ -512,20 +509,22 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               </div>
             </fieldset>}
             {tab === "model" && <fieldset disabled={busy}>
-              <legend>Memory search</legend>
-              <p className="settings-note">With an embeddings model, recall finds facts and past conversations by meaning as well as by keyword.
-                Leave the model empty to search by keyword only.</p>
+              {/* A field the form refuses must be in view, or Save would seem to do nothing. */}
+              <details className="apps-advanced" onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
+              <summary>Memory search<small>{settings.embeddings?.model.trim() ? "By meaning" : "By keyword"}</small></summary>
+              <p className="settings-note">Add an embeddings model to find facts and past chats by meaning, not only by keyword. Leave it empty to turn this off.</p>
               <div className="settings-grid">
                 <label>Embeddings server<input type="url" maxLength={2048} placeholder="http://localhost:11434/v1"
                   required={Boolean(settings.embeddings?.model.trim())} value={settings.embeddings?.baseUrl ?? ""}
                   onChange={(event) => setSettings({ ...settings, embeddings: { model: settings.embeddings?.model ?? "", baseUrl: event.target.value } })} /></label>
-                <label>Embeddings model<input maxLength={160} placeholder="Off, e.g. nomic-embed-text or text-embedding-3-small"
+                <label>Embeddings model<input maxLength={160} placeholder="nomic-embed-text"
                   value={settings.embeddings?.model ?? ""}
                   onChange={(event) => setSettings({ ...settings, embeddings: { baseUrl: settings.embeddings?.baseUrl ?? "", model: event.target.value } })} /></label>
               </div>
               <p className="settings-note">Every saved fact and conversation summary, tool results included, is sent to this server to be indexed,
                 and so are your searches, including meeting titles and participants.
                 A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
+              </details>
             </fieldset>}
           </form>
         ) : !feedback && <SkeletonRows rows={4} label="Loading settings" />)}

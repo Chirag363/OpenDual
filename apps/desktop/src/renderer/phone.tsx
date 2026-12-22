@@ -78,22 +78,22 @@ export function PhoneSection({ api, server }: { api: DesktopApi; server?: string
   return (
     <fieldset disabled={busy}>
       <legend>Phone</legend>
-      <label className="phone-toggle">
-        <input type="checkbox" checked={state?.enabled ?? false} disabled={!state} onChange={(event) => {
+      <label className="switch-row">
+        Let a paired phone reach OpenDual on {server ?? "this network"}
+        <input type="checkbox" role="switch" className="switch" checked={state?.enabled ?? false} disabled={!state} onChange={(event) => {
           const enabled = event.target.checked;
           void act(async () => {
             setOffer(undefined);
             setState(await api.setPhone(enabled));
           }, "Could not change phone access.");
         }} />
-        Let a paired phone reach OpenDual on {server ?? "this network"}
       </label>
       <p className="settings-note">{server
-        ? `Your phone talks to ${server} over Tailscale, encrypted with a key from the pairing code. Install Tailscale on the server and on your phone first, with the same account. Phones paired with this computer stay with this computer.`
-        : "Your phone talks to this computer directly, encrypted with a key from the pairing code. Windows may ask whether OpenDual can use your network: allow private networks only."}</p>
+        ? `Encrypted, and carried by Tailscale. Install Tailscale on the server and on your phone first, with the same account. Phones paired with this computer stay with this computer.`
+        : "Encrypted, straight from your phone to this computer. If Windows asks about your network, allow private networks only."}</p>
       {state?.error && <p className="inline-error">{state.error}</p>}
       {state?.running && <>
-        <p className="key-state">Reachable at {state.urls.length ? state.urls.map((url) => url.replace("http://", "")).join(", ") : "no network address yet"}</p>
+        {!state.urls.length && <p className="key-state">Not on a network yet, so no phone can reach it</p>}
         {offer && seconds > 0 ? (
           <div className="pairing">
             <QrCode qr={offer.qr} />

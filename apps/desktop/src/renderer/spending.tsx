@@ -30,12 +30,12 @@ export function DailyChart({ spending }: { spending: Spending }) {
     <div className="spend-plot" role="img" onMouseLeave={() => show(undefined)}
       aria-label={`Tokens a day for ${days.length} days. The busiest was ${dayName(busiest.day)} with ${compact.format(busiest.total.tokens)}. The table below has every day.`}>
       <span className="spend-top">{compact.format(top)}</span>
-      {days.map(({ day, total }) => <span key={day} className="spend-day" data-shown={day === shown ? "" : undefined} onMouseEnter={() => show(day)}>
+      {days.map(({ day, total }) => <span key={day} className="spend-day" data-shown={day === named.day ? "" : undefined} onMouseEnter={() => show(day)}>
         <span style={{ height: `${total.tokens / top * 100}%` }} />
       </span>)}
     </div>
     <p className="spend-axis" aria-hidden="true"><span>{dayName(days[0]!.day)}</span><span>{dayName(days.at(-1)!.day)}</span></p>
-    <details><summary>Show the days as a table</summary>
+    <details><summary>Every day as a table</summary>
       <table className="spend-table"><thead><tr><th scope="col">Day</th><th scope="col">Tokens</th><th scope="col">Estimated cost</th></tr></thead>
         <tbody>{days.filter(({ total }) => total.tokens).map(({ day, total }) => <tr key={day}><th scope="row">{dayName(day)}</th><td>{total.tokens.toLocaleString()}</td><td>{costText(total)}</td></tr>)}</tbody></table>
     </details>
@@ -54,7 +54,7 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
     }).catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load spending.")); });
     return () => { current = false; };
   }, [api]);
-  const nameOf = (id: string) => profiles.find((profile) => profile.id === id)?.name ?? "A counterpart";
+  const nameOf = (id: string) => profiles.find((profile) => profile.id === id)?.name ?? "A bot";
 
   function exportCsv() {
     const url = URL.createObjectURL(new Blob([spendingCsv(spending!.rows, nameOf)], { type: "text/csv" }));
@@ -72,18 +72,17 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
     {!spending && !problem && <SkeletonRows rows={3} label="Loading spending" />}
     {total && !total.tokens && <p className="key-state">Nothing used yet. Tokens show here after your first message.</p>}
     {spending && total && total.tokens > 0 && <>
-      <p className="spend-total"><strong>{costText(total)}</strong><span>{compact.format(total.inputTokens)} tokens read · {compact.format(total.outputTokens)} written</span></p>
+      <p className="spend-total"><strong>{total.cost ? costText(total) : `${compact.format(total.tokens)} tokens`}</strong><span>{compact.format(total.inputTokens)} tokens read · {compact.format(total.outputTokens)} written</span></p>
       <DailyChart spending={spending} />
       <table className="spend-table">
-        <thead><tr><th scope="col">Counterpart</th><th scope="col">Model</th><th scope="col">Tokens</th><th scope="col">Estimated cost</th></tr></thead>
+        <thead><tr><th scope="col">Bot</th><th scope="col">Model</th><th scope="col">Tokens</th><th scope="col">Estimated cost</th></tr></thead>
         <tbody>{byModel(spending.rows).map((row) => <tr key={`${row.counterpartId} ${row.provider} ${row.model}`}>
           <th scope="row">{nameOf(row.counterpartId)}</th><td>{row.model || "Not recorded"}<small>{providers[row.provider] ?? row.provider}</small></td><td>{compact.format(row.tokens)}</td><td>{costText(row)}</td>
         </tr>)}</tbody>
       </table>
-      <p className="settings-note">Costs are estimates from Anthropic's list prices in November 2026, so your bill can differ. Reused prompts usually cost less than shown here,
-        and shortening a long chat is not counted. Other providers and a ChatGPT subscription show tokens only.</p>
+      <p className="settings-note">Estimated from Anthropic's list prices in November 2026, so your bill can differ. Other providers and a ChatGPT subscription show tokens only.</p>
       <button type="button" className="button button-line" onClick={exportCsv}>Export as CSV</button>
     </>}
-    <p className="settings-note">To cap one counterpart, set a daily limit in its profile.</p>
+    <p className="settings-note">To cap one bot, set a daily limit in its profile.</p>
   </fieldset>;
 }
