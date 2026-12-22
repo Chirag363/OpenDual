@@ -3,6 +3,7 @@ import { appGrantSchema, activitySchema, configuredModelSchema, counterpartChoic
 import { z } from "zod";
 export * from "./attachments.ts";
 export * from "./counterparts.ts";
+export * from "./dual.ts";
 export * from "./grants.ts";
 export * from "./providers.ts";
 export * from "./records.ts";
