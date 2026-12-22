@@ -56,7 +56,7 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
   const team = plan ? chosenBots(plan) : [];
   function addOwn() {
     if (!plan || !choices || !own.trim()) return;
-    change(nameArea(choices.professions, plan, own, randomUUID));
+    if (plan.areas.length < MAX_AREAS) change(nameArea(choices.professions, plan, own, randomUUID));
     setOwn("");
   }
 
@@ -93,7 +93,7 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
   const label = (text: string) => <Text style={[styles.label, { color: tokens.text }]}>{text}</Text>;
   const input = [styles.input, { borderColor: tokens.line, backgroundColor: tokens.field, color: tokens.text }];
   const wrong = plan ? areaProblem(plan.areas) : "";
-  const blocked = step === "work" ? !plan?.title.trim() : step === "areas" && Boolean(wrong);
+  const blocked = step === "work" ? !plan?.title.trim() : step === "areas" && Boolean(wrong) && !own.trim();
 
   return (
     <View style={[styles.screen, { backgroundColor: tokens.bg }]}>
@@ -124,7 +124,7 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
               onChangeText={setOwn} onSubmitEditing={addOwn} returnKeyType="done" />
             <Button label="Add" variant="secondary" disabled={!own.trim()} onPress={addOwn} />
           </View> : <Text style={[styles.small, { color: tokens.text2 }]}>That's the most areas one Dual can have. Untick one to add another.</Text>}
-          {wrong ? <Text accessibilityLiveRegion="polite" style={[styles.lead, { color: tokens.warn }]}>{wrong}</Text> : null}
+          {wrong && !own.trim() ? <Text accessibilityLiveRegion="polite" style={[styles.lead, { color: tokens.warn }]}>{wrong}</Text> : null}
         </>}
 
         {step === "way" && plan && <>
@@ -176,7 +176,11 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
         {index === 0 && <Button label="Not now" variant="secondary" onPress={onLater} />}
         <Button style={styles.grow} disabled={blocked} loading={busy}
           label={step === "team" ? team.length ? `Create ${team.length === 1 ? "my bot" : `my ${team.length} bots`}` : "Create my Dual" : "Continue"}
-          onPress={() => { if (step === "team") void create(); else go(index + 1); }} />
+          onPress={() => {
+            if (step === "team") return void create();
+            if (step === "areas") addOwn(); // typed, but Add was not pressed: it still counts
+            go(index + 1);
+          }} />
       </View>
     </View>
   );

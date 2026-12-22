@@ -56,13 +56,20 @@ type Job = Pick<CounterpartTemplate, "id" | "suggestedTools">;
 /** Whether a job works with files. Its bot then reads and saves in the owner's folder. */
 export const usesFiles = (jobs: readonly Job[], job: string): boolean => jobs.some(({ id, suggestedTools }) => id === job && suggestedTools.includes("write_file"));
 
+/** The bots whose job needs web pages. They share one answer: on only when it is on for all of them, as the box shows it. */
+export function webBots(plan: Plan, jobs: readonly Job[]): { bots: PlanBot[]; on: boolean } {
+  const bots = chosenBots(plan).filter((bot) => jobs.some(({ id, suggestedTools }) => id === bot.job && suggestedTools.includes("web_fetch")));
+  return { bots, on: bots.length > 0 && bots.every(({ web }) => web) };
+}
+
 /** What the host gets: only the ticked bots. With a folder, those that work with files may read and save in it. */
 export function setupInput(plan: Plan, folder: string | null, jobs: readonly Job[] = []): SetupDual {
   const { bots: _bots, ...dual } = plan;
+  const web = webBots(plan, jobs);
   return {
     dual: { ...dual, title: plan.title.trim(), standards: plan.standards.trim(), never: plan.never.trim(), areas: plan.areas.map(({ id, name }) => ({ id, name: name.trim() })) },
-    bots: chosenBots(plan).map(({ id, job, areaId, web }) => ({
-      id, templateId: job, areaId, ...(folder && usesFiles(jobs, job) && { workspace: { root: folder, access: "write" as const } }), ...(web && { web: true }),
+    bots: chosenBots(plan).map(({ id, job, areaId }) => ({
+      id, templateId: job, areaId, ...(folder && usesFiles(jobs, job) && { workspace: { root: folder, access: "write" as const } }), ...(web.on && web.bots.some((bot) => bot.id === id) && { web: true }),
     })),
   };
 }

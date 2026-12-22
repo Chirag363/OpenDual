@@ -5,7 +5,7 @@ import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
-import { areaChoices, areaProblem, chosenBots, nameArea, planBot, planFor, setupInput, toggleArea, usesFiles, type Plan, type PlanBot } from "@opendual/conversation";
+import { areaChoices, areaProblem, chosenBots, nameArea, planBot, planFor, setupInput, toggleArea, usesFiles, webBots, type Plan, type PlanBot } from "@opendual/conversation";
 import { OpenDualMark } from "./brand-mark.tsx";
 import { RuleFields, VoiceFields } from "./dual.tsx";
 import { FolderPicker } from "./folder.tsx";
@@ -79,6 +79,10 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  /** Why the suggestions are not there. It outlives a change of step, unlike `problem`, because later steps need them too. */
+  const [missing, setMissing] = useState("");
+  /** An area typed but not added yet. */
+  const [own, setOwn] = useState("");
   const planned = steps.includes("work");
 
   useEffect(() => {
@@ -93,7 +97,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
       if (!current) return;
       setProfessions(lines);
       setJobs(templates);
-    }).catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load the suggestions.")); });
+    }).catch((error: unknown) => { if (current) setMissing(errorText(error, "Could not load the suggestions.")); });
     return () => { current = false; };
   }, [api, planned, attempt]);
   useEffect(() => { remember(keys.plan, plan ? JSON.stringify(plan) : null); }, [plan, keys]);
@@ -170,7 +174,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
   const team = plan ? chosenBots(plan) : [];
   const uses = (bot: PlanBot, tool: string) => job(bot.job)?.suggestedTools.includes(tool) ?? false;
   const filing = team.filter((bot) => usesFiles(jobs, bot.job));
-  const browsing = team.filter((bot) => uses(bot, "web_fetch"));
+  const web = plan ? webBots(plan, jobs) : { bots: [], on: false };
   const namesOf = (bots: PlanBot[]) => new Intl.ListFormat("en").format([...new Set(bots.map((bot) => job(bot.job)?.role ?? "your bot"))]);
   const wrongAreas = plan ? areaProblem(plan.areas) : "";
   const wanted = [...new Set(team.flatMap((bot) => job(bot.job)?.suggestedApps ?? []))];
@@ -189,8 +193,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
         {step === "work" && <section aria-labelledby="setup-title">
           {heading(`${name ? `${name}, what` : "What"} do you do?`)}
           <p>Your Dual takes on your line of work. Its bots then share your standards and do one job each.</p>
-          {!professions && !problem && <SkeletonRows rows={4} label="Loading suggestions" />}
-          {!professions && problem && step === "work" && <button type="button" className="button button-line" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
+          {!professions && !missing && <SkeletonRows rows={4} label="Loading suggestions" />}
           <div className="setup-kinds">
             {professions?.map((item) => <label key={item.id}>
               <input type="radio" name="profession" checked={plan?.profession === item.id} onChange={() => setPlan((current) => planFor(item, () => crypto.randomUUID(), current))} />
@@ -208,9 +211,14 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
         {step === "areas" && plan && <section aria-labelledby="setup-title">
           {heading("What fills your week?")}
           <p>Pick the kinds of work you want help with. Each one gets its own bots, and you choose those next.</p>
-          {professions ? <AreaPicker professions={professions} jobs={jobs} plan={plan} change={change} /> : !problem && <SkeletonRows rows={4} label="Loading suggestions" />}
-          {wrongAreas && <p className="inline-error" role="alert">{wrongAreas}</p>}
-          {actions(proceed(Boolean(wrongAreas) || !professions))}
+          {professions ? <AreaPicker professions={professions} jobs={jobs} plan={plan} change={change} own={own} setOwn={setOwn} /> : !missing && <SkeletonRows rows={4} label="Loading suggestions" />}
+          {wrongAreas && !own.trim() && <p className="inline-error" role="alert">{wrongAreas}</p>}
+          {actions(<button type="button" className="button button-primary" disabled={!professions || (Boolean(wrongAreas) && !own.trim())} onClick={() => {
+            // Typed, but Add was not pressed: it still counts.
+            if (professions && own.trim() && plan.areas.length < MAX_AREAS) change(nameArea(professions, plan, own, () => crypto.randomUUID()));
+            setOwn("");
+            forward();
+          }}>Continue</button>)}
         </section>}
 
         {step === "way" && plan && <section aria-labelledby="setup-title">
@@ -237,10 +245,10 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           <p>Choose a project or a folder of documents. File tools stay inside it, and what a bot reads goes to the model you chose.</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
           {planned && filing.length > 0 && <p className="setup-grant"><strong>{namesOf(filing)}</strong> can read and save files in this folder without asking each time. You can turn that off for any bot in its Abilities.</p>}
-          {planned && browsing.length > 0 && plan && <label className="setup-grant setup-grant-choice">
-            <input type="checkbox" checked={browsing.every(({ web }) => web)}
+          {planned && web.bots.length > 0 && plan && <label className="setup-grant setup-grant-choice">
+            <input type="checkbox" checked={web.on}
               onChange={(event) => change({ bots: plan.bots.map((bot) => uses(bot, "web_fetch") ? { ...bot, web: event.target.checked } : bot) })} />
-            <span>Let <strong>{namesOf(browsing)}</strong> open web pages without asking each time</span>
+            <span>Let <strong>{namesOf(web.bots)}</strong> open web pages without asking each time</span>
           </label>}
           {wanted.length > 0 && <p className="settings-note">Your bots also work well with {new Intl.ListFormat("en", { type: "disjunction" }).format(wanted.slice(0, 5))}. Connect apps later in Settings, then turn them on in a bot's Abilities.</p>}
           {actions(<button type="button" className="button button-primary" disabled={busy || !folder || (planned && !jobs.length)} onClick={() => void create()}>
@@ -264,7 +272,8 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           </div>
         </section>}
         {problem && <p className="inline-error" role="alert">{problem}</p>}
-        {problem && planned && !professions && step !== "work" && <button type="button" className="button button-line setup-retry" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
+        {missing && ["work", "areas", "team", "connect"].includes(step) && <><p className="inline-error" role="alert">{missing}</p>
+          <button type="button" className="button button-line setup-retry" onClick={() => { setMissing(""); retry((count) => count + 1); }}>Try again</button></>}
       </main>
       <aside className="setup-side">
         <TwoCircles step={Math.round(index * 3 / Math.max(1, steps.length - 1))} name={person?.name.trim() ?? ""} place={person ? cityOf(person.timeZone) : ""} title={plan?.title.trim()}
@@ -301,8 +310,9 @@ export function TeamFields({ plan, jobs, change }: { plan: Plan; jobs: Counterpa
 }
 
 /** Kinds of work to tick, each with the bots it suggests, and a box for one that is not listed. */
-export function AreaPicker({ professions, jobs, plan, change }: { professions: readonly Profession[]; jobs: CounterpartTemplate[]; plan: Plan; change: (next: Partial<Plan>) => void }) {
-  const [own, setOwn] = useState("");
+export function AreaPicker({ professions, jobs, plan, change, own, setOwn }: {
+  professions: readonly Profession[]; jobs: CounterpartTemplate[]; plan: Plan; change: (next: Partial<Plan>) => void; own: string; setOwn: (name: string) => void;
+}) {
   const newId = () => crypto.randomUUID();
   const full = plan.areas.length >= MAX_AREAS;
   function add(event: FormEvent) {

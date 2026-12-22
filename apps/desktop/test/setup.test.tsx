@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { CodexStatus, CounterpartTemplate, DualState, Profession, Settings } from "@opendual/protocol";
-import { areaChoices, nameArea, planFor, setupInput, toggleArea } from "@opendual/conversation";
+import { areaChoices, nameArea, planFor, setupInput, toggleArea, webBots } from "@opendual/conversation";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
@@ -93,8 +93,15 @@ it("ticks the first job in each area and sends only ticked bots, able to read an
   expect(reviewer).not.toHaveProperty("web"); // web pages wait for the owner's tick
   expect(reporter).not.toHaveProperty("workspace");
   expect(setupInput(plan, null, jobs).bots[0]).not.toHaveProperty("workspace");
-  const [first, ...others] = plan.bots;
-  expect(setupInput({ ...plan, bots: [{ ...first!, web: true }, ...others] }, "/work", jobs).bots[0]).toMatchObject({ web: true });
+  // Bots that need web pages share one box. One still ticked from before must not get them while the box shows off.
+  const web = ["code-reviewer", "status-reporter"].map((id) => ({ id, suggestedTools: ["web_fetch"] }));
+  const some = { ...plan, bots: plan.bots.map((bot, index) => ({ ...bot, web: index === 0 })) };
+  expect(webBots(some, web).on).toBe(false);
+  for (const bot of setupInput(some, null, web).bots) expect(bot).not.toHaveProperty("web");
+  const every = { ...plan, bots: plan.bots.map((bot) => ({ ...bot, web: true })) };
+  expect(webBots(every, web).on).toBe(true);
+  expect(setupInput(every, null, web).bots.map((bot) => bot.web)).toEqual([true, true]);
+  expect(setupInput(every, null, jobs).bots[0]).not.toHaveProperty("web"); // its job needs none
   // Removing an area takes its bots with it.
   expect(setupInput({ ...plan, areas: plan.areas.slice(1) }, null).bots.map(({ templateId }) => templateId)).toEqual(["status-reporter"]);
   // Another line of work changes the suggestions, not the rules and voice already chosen.
@@ -120,7 +127,7 @@ it("offers areas to tick, this profession's first, and takes ones the owner name
   expect(shown(own).at(-1)).toEqual(["Hiring", true]);
   expect(nameArea(all, own, "hiring", newId).areas).toEqual(own.areas); // named twice, there once
   expect(nameArea(all, plan, "open deals", newId).bots).toHaveLength(plan.bots.length + 2); // one on offer brings its bots
-  expect(renderToStaticMarkup(<AreaPicker professions={all} jobs={[]} plan={own} change={() => {}} />).match(/checked=""/g)).toHaveLength(3);
+  expect(renderToStaticMarkup(<AreaPicker professions={all} jobs={[]} plan={own} change={() => {}} own="" setOwn={() => {}} />).match(/checked=""/g)).toHaveLength(3);
 });
 
 it("finds a time zone by city, country or offset, under the names people use", () => {
@@ -130,6 +137,9 @@ it("finds a time zone by city, country or offset, under the names people use", (
   expect(first("kolk")).toBe("Kolkata");
   expect(first("calcutta")).toBe("Kolkata");
   expect(first("india")).toBe("Kolkata");
+  expect(first("france")).toBe("Paris");
+  expect(first("germany")).toBe("Berlin");
+  expect(first("spain")).not.toBe("Port of Spain");
   expect(first("5:30 india")).toBe("Kolkata");
   expect(first("new york")).toBe("New York");
   expect(findZones(zones, "atlantis")).toEqual([]);
