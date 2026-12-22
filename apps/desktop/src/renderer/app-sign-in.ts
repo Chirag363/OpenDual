@@ -10,11 +10,14 @@ const GIVE_UP_MS = 600_000;
 /** An account that worked once and needs the owner to sign in again. A sign-in never finished is not one. */
 export const needsSignIn = ({ status }: AppConnection) => status === "EXPIRED" || status === "INACTIVE" || status === "REVOKED";
 
-/** How a sign-in went, from the accounts before it and now. Every sign-in makes a new account, even for the same person. */
-export function signInOutcome(app: string, before: readonly AppConnection[], now: readonly AppConnection[]): AppConnection | "failed" | undefined {
+/**
+ * How a sign-in went, from the accounts before it and now. Every sign-in makes a new account, even for the same person.
+ * When it replaces an account, another sign-in that was already open does not count: its access would go to the wrong account.
+ */
+export function signInOutcome(app: string, before: readonly AppConnection[], now: readonly AppConnection[], replaces?: string): AppConnection | "failed" | undefined {
   const old = new Map(before.map((item) => [item.id, item.status]));
   const changed = now.filter((item) => item.app === app && old.get(item.id) !== item.status);
-  return changed.find((item) => item.status === "ACTIVE")
+  return changed.find((item) => item.status === "ACTIVE" && (!replaces || item.id === replaces || !old.has(item.id)))
     ?? (changed.some((item) => !old.has(item.id) && (item.status === "FAILED" || item.status === "EXPIRED")) ? "failed" : undefined);
 }
 
@@ -68,7 +71,7 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     const check = async () => {
       const state = await api.apps().catch(() => undefined);
       if (!live) return;
-      const outcome = state && !state.error && signInOutcome(app, before, state.connections);
+      const outcome = state && !state.error && signInOutcome(app, before, state.connections, replaces);
       if (state && !state.error) report.current(state);
       if (!outcome && Date.now() - started < GIVE_UP_MS) {
         timer = setTimeout(() => void check(), POLL_MS);

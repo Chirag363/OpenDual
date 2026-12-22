@@ -194,7 +194,7 @@ export function AppCard({ api, app, connections, busy, waiting, fresh, connect, 
     {(expired.length > 0 || active.length > 1) && <ul className="app-accounts">
       {active.length > 1 && active.map((item) => <li key={item.id}><span>{label(item)}</span>
         <button type="button" className="quiet-button" disabled={busy} onClick={() => remove(item)}>Remove</button></li>)}
-      {expired.map((item) => <li key={item.id}><span>{label(item)} <small>stopped working</small></span>
+      {expired.map((item) => <li key={item.id}><span>{label(item)} <small>stopped working. Sign in with the same account</small></span>
         <button type="button" className="button button-line" disabled={busy || waiting} onClick={() => again(item.id)}>Sign in again</button>
         {active.map((next) => <button type="button" key={next.id} className="quiet-button" disabled={busy} onClick={() => move(next, item.id)}>
           Use {active.length > 1 ? label(next) : "the connected account"} instead</button>)}

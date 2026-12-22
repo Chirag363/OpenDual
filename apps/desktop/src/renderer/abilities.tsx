@@ -157,7 +157,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} name={row.label ? `${row.name} · ${row.label}` : row.name}
         detail={join(
           signIn.waiting === row.app && !row.connected ? "Finish signing in in your browser" : !row.account ? "Not connected"
-            : !row.connected ? (apps?.error ? "Could not check the connection" : "Stopped working. Sign in to it again.") : undefined,
+            : !row.connected ? (apps?.error ? "Could not check the connection" : "Stopped working. Sign in with the same account.") : undefined,
           also.length > 0 && `Also used by ${also.join(", ")}`,
         )}>
         {moved && row.account && !row.connected && !apps?.error && <button type="button" className="quiet-button" disabled={disabled || Boolean(signIn.waiting || signIn.starting)}

@@ -17,6 +17,11 @@ it("waits for the new sign-in, not for an account that was already there", () =>
   expect(signInOutcome("gmail", before, [...before, account("next")])).toMatchObject({ id: "next" });
   expect(signInOutcome("gmail", before, [account("first"), account("old")])).toMatchObject({ id: "old" });
   expect(signInOutcome("gmail", before, [...before, account("next", "FAILED")])).toBe("failed");
+  // Signing in to "old" again: a tab left open for another account must not become its replacement.
+  const open = [...before, account("personal", "INITIATED")];
+  expect(signInOutcome("gmail", open, [...before, account("personal")], "old")).toBeUndefined();
+  expect(signInOutcome("gmail", open, [...before, account("personal"), account("next")], "old")).toMatchObject({ id: "next" });
+  expect(signInOutcome("gmail", open, [account("first"), account("old")], "old")).toMatchObject({ id: "old" });
 });
 
 it("offers to sign in again when an app stopped working, instead of looking never connected", () => {
