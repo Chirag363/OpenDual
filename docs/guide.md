@@ -34,7 +34,7 @@ Your Dual is you at work: what you do, what good work means to you, what it must
 
 To change your Dual or its areas, choose the button beside **Your Dual** in the sidebar. Each bot follows the change from its next message. If you used OpenDual before there were areas, choose **Set up** when it offers; the bots and chats you have stay as they are, and you can move a bot into an area from its edit page.
 
-To add a bot, choose **Add a bot** in the sidebar, pick a job and choose what it may use. A bot that works with files starts able to read and save in your project folder; switch that off if you like. Everything else is off until you turn it on.
+To add a bot, choose **Add a bot** in the sidebar, pick a job and choose what it may use. A bot that works with files, or whose job you describe yourself, starts able to read and save in your project folder; switch that off if you like. Everything else is off until you turn it on.
 
 Or ask your Dual in a chat, for example "make me a bot that tracks my invoices". It shows a card where you can change the name and role and turn on each access; everything is off until you do. Automations it suggests are created paused. Approving the card from your phone creates it with no access.
 

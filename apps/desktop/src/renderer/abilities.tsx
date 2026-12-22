@@ -155,7 +155,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     <Ability icon={FolderOpen} name="Project folder"
       title={folder ? join(folder, grants.access !== "none" && abilities?.files ? tokens(abilities.files[grants.access]) : undefined) : undefined}
       detail={!folder ? "No folder set up" : grants.access === "write" ? "Reads and writes files" : grants.access === "read" ? "Reads files only" : "No file access"}>
-      {folder ? <Switch label={`Let ${name} read and save files in the project folder`} on={grants.access !== "none"} disabled={disabled}
+      {folder ? <Switch label={`Let ${name} ${grants.access === "read" ? "read" : "read and save"} files in the project folder`} on={grants.access !== "none"} disabled={disabled}
         change={(on) => change({ access: on ? "write" : "none" })} /> : "Off"}
     </Ability>
     <Ability icon={Globe} name="Web pages" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
