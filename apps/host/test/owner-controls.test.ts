@@ -136,7 +136,7 @@ it("uses a server setup once, then keeps what the owner changes in Settings", as
     name: "Ana", timeZone: "Europe/London", provider: "anthropic", model: "claude-a", workspace: base, key: "setup-key", ...fields,
   }));
   async function run<T>(use: (client: ReturnType<typeof hostClient>) => Promise<T>): Promise<T> {
-    const config = readServerConfig(etc);
+    const config = readServerConfig(etc)!;
     const keys = new KeyFile(dataDir);
     const used = await applySetup(dataDir, keys, config);
     const host = await startHost({

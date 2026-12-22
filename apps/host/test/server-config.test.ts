@@ -29,8 +29,9 @@ it("sets up Codex on the owner's ChatGPT plan with no API key", async () => {
   expect(keyEnvironment(settings, "")).toEqual({});
   const directory = await mkdtemp(join(tmpdir(), "opendual-server-"));
   try {
+    expect(readServerConfig(directory)).toBeUndefined(); // no setup was run: the desktop app does it
     await writeFile(join(directory, "server.json"), JSON.stringify({ name: "Owner", timeZone: "Europe/London", provider: "codex", model: "gpt-6-luna", workspace: "/srv/opendual", key: "" }));
-    expect(readServerConfig(directory).settings.provider).toBe("codex");
+    expect(readServerConfig(directory)?.settings.provider).toBe("codex");
     await writeFile(join(directory, "server.json"), JSON.stringify({ name: "Owner", timeZone: "Europe/London", provider: "openai", model: "m", workspace: "/srv/opendual", key: "" }));
     expect(() => readServerConfig(directory)).toThrow("Invalid server configuration.");
   } finally {

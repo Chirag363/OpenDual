@@ -28,8 +28,16 @@ export function keyEnvironment(settings: ReturnType<typeof serverSettings>, key:
   return { OPENAI_API_KEY: key, ...(settings.baseUrl && { OPENDUAL_OPENAI_KEY_ORIGIN: settings.baseUrl }) };
 }
 
+/** The answers given to `opendual setup`. Undefined when it was never run: the owner then sets the server up from the desktop app. */
 export function readServerConfig(directory: string) {
-  const fields = JSON.parse(readFileSync(join(directory, "server.json"), "utf8")) as Record<string, unknown>;
+  let text: string;
+  try {
+    text = readFileSync(join(directory, "server.json"), "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+  const fields = JSON.parse(text) as Record<string, unknown>;
   const { name, timeZone, provider, model, workspace, key } = fields;
   if (typeof name !== "string" || typeof timeZone !== "string" || typeof provider !== "string" ||
       typeof model !== "string" || typeof workspace !== "string" || typeof key !== "string" || (!key && provider !== "codex")) {
@@ -44,7 +52,7 @@ export function readServerConfig(directory: string) {
  * what the owner sets later stays. Returns undefined when this setup was used before, else a function to call once the
  * host has started with its settings.
  */
-export async function applySetup(dataDir: string, keys: KeyFile, setup: ReturnType<typeof readServerConfig>): Promise<(() => void) | undefined> {
+export async function applySetup(dataDir: string, keys: KeyFile, setup: NonNullable<ReturnType<typeof readServerConfig>>): Promise<(() => void) | undefined> {
   const file = join(dataDir, "setup.json");
   try {
     if ((JSON.parse(readFileSync(file, "utf8")) as { applied?: unknown } | null)?.applied === setup.stamp) return undefined;
