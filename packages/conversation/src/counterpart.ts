@@ -6,7 +6,10 @@ export type Color = NonNullable<CounterpartProfile["color"]>;
 export const palette: Record<Color, string> = {
   sky: "#7cc4ff", coral: "#ff9a86", lilac: "#c9a7ff", lime: "#c8f169", amber: "#f5c451",
 };
-const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", researcher: "lilac", custom: "amber" };
+const byTemplate: Record<string, Color> = { personal: "coral", "senior-developer": "sky", researcher: "lilac", custom: "amber",
+  "code-reviewer": "sky", "bug-investigator": "coral", "test-writer": "lime", "status-reporter": "amber", "ticket-organizer": "sky", "meeting-follow-up": "lilac",
+  "research-analyst": "lilac", "inbox-sorter": "coral", "weekly-planner": "lime", "account-researcher": "sky", "outreach-writer": "amber", "feedback-organizer": "coral",
+};
 
 export type ColorProfile = { color?: CounterpartProfile["color"]; templateId?: string };
 

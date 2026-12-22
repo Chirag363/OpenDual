@@ -5,6 +5,8 @@ type AvatarProfile = Pick<Partial<CounterpartProfile>, "avatar" | "id" | "templa
 
 const byTemplate: Record<string, CounterpartAvatarPreset> = {
   personal: "sprout", "senior-developer": "prism", researcher: "orbit", custom: "spark",
+  "code-reviewer": "prism", "bug-investigator": "lantern", "test-writer": "totem", "status-reporter": "wave", "ticket-organizer": "pebble", "meeting-follow-up": "ripple",
+  "research-analyst": "orbit", "inbox-sorter": "crane", "weekly-planner": "crescent", "account-researcher": "owl", "outreach-writer": "kite", "feedback-organizer": "bloom",
 };
 
 /** A role's first avatar. Templates are stable, so every new counterpart opens with a fitting one. */
