@@ -71,10 +71,13 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   return `${who} wants to use ${words(approval.tool).toLowerCase()}`;
 }
 
+/** Roles from before jobs had playbooks. The proposal itself is all they follow, as with a custom one. */
+const withoutPlaybook = ["custom", "personal", "senior-developer", "researcher"];
+
 /** Where a proposed bot's instructions come from and where it goes: both take effect, so every approval card shows them. */
 export function proposalFacts({ templateId, area }: Pick<CounterpartProposal, "templateId" | "area">): { label: string; text: string }[] {
   return [
-    ...(templateId === "custom" ? [] : [{ label: "Follows", text: `OpenDual's ${templateId.replaceAll("-", " ")} instructions` }]),
+    ...(withoutPlaybook.includes(templateId) ? [] : [{ label: "Follows", text: `OpenDual's ${templateId.replaceAll("-", " ")} instructions` }]),
     ...(area ? [{ label: "Area", text: area }] : []),
   ];
 }

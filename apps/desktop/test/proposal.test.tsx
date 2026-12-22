@@ -38,7 +38,9 @@ it("shows whose instructions a proposed bot follows and its area, on every card"
   expect(card(item)).toContain("outreach writer instructions");
   expect(card(item)).toContain("<dt>Area</dt><dd>Selling</dd>");
   expect(approvalPreview(item).lines).toEqual(expect.arrayContaining(["Area: Selling", expect.stringContaining("outreach writer")]));
-  expect(card(approval)).not.toContain("<dt>Follows</dt>");
+  for (const templateId of ["custom", "senior-developer"]) {
+    expect(card({ ...approval, input: { ...(approval.input as object), templateId } })).not.toContain("<dt>Follows</dt>");
+  }
 });
 
 it("shows what was chosen once approved, and opens the new Dual", () => {
