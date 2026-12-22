@@ -42,6 +42,29 @@ it("makes an existing data directory and legacy runtime files private", async ()
   }
 }, 35_000); // two PowerShell runs
 
+it.runIf(process.platform === "win32")("replaces a permission list Windows will not edit, as sandbox tools leave behind", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "opendual-acl-order-"));
+  try {
+    // An allow rule before a deny rule is out of order: Windows applies it but refuses to change it.
+    const script = `
+      $ErrorActionPreference = 'Stop'
+      $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+      $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+      $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;$me)(D;OICI;FW;;;BG)", 'Access')
+      [System.IO.Directory]::SetAccessControl($env:OPENDUAL_ACL_CHECK_TARGET, $acl)
+      [System.IO.Directory]::GetAccessControl($env:OPENDUAL_ACL_CHECK_TARGET, 'Access').AreAccessRulesCanonical
+    `;
+    const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const canonical = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, OPENDUAL_ACL_CHECK_TARGET: directory }, windowsHide: true, timeout: 15_000, encoding: "utf8",
+    });
+    expect(canonical.trim()).toBe("False");
+    expect(() => prepareDataDirectory(directory)).not.toThrow();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 35_000); // two PowerShell runs
+
 it("keeps starting when unknown files appear in its own directory", async () => {
   const directory = await mkdtemp(join(tmpdir(), "opendual-owned-"));
   try {
