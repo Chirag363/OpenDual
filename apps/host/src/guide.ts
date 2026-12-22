@@ -10,7 +10,7 @@ export const guide: readonly { id: (typeof topicIds)[number]; title: string; tex
 
 A Claude subscription can't be used; Claude needs an API key. Each bot can have its own model, and one chat can use a different one.` },
   { id: "apps", title: "Connect Gmail, Calendar and other apps", text: `1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
-2. Search for the app at the top, or pick a kind such as **Files and docs**, and choose **Connect**, then sign in on the page that opens in your browser.
+2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
 If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.` },
@@ -60,7 +60,7 @@ One phone can hold several computers and servers. Tap the name under **OpenDual*
 The first time, OpenDual shows the server's own key for you to accept. Switch between this computer and your servers at the bottom of the sidebar.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Search the list and choose **Add**: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.` },
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.` },
   { id: "spending", title: "Spending and limits", text: `**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 

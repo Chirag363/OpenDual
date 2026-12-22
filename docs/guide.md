@@ -13,7 +13,7 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 ## Connect Gmail, Calendar and other apps
 
 1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
-2. Search for the app at the top, or pick a kind such as **Files and docs**, and choose **Connect**, then sign in on the page that opens in your browser.
+2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
 If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.
@@ -87,7 +87,7 @@ The first time, OpenDual shows the server's own key for you to accept. Switch be
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Search the list and choose **Add**: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.
 
 ## Spending and limits
 
