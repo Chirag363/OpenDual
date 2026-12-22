@@ -204,6 +204,7 @@ describe("a counterpart's granted accounts", () => {
     const one = { app: "gmail", account: "ca_1", access: "write" as const, label: "gmail_red-castle" };
     expect([...accountNames([one]).keys()]).toEqual(["gmail"]);
     expect([...accountNames([one, { ...one, account: "ca_2", label: "Work" }]).keys()]).toEqual(["gmail [ca_1]", "gmail (Work)"]);
+    expect([...accountNames([{ ...one, label: "work_gmail-main" }]).keys()]).toEqual(["gmail (work_gmail-main)"]); // the owner's own
     const toolkit = { slug: "gmail" };
     stub({ "GET /connected_accounts": { items: [
       { id: "ca_1", status: "ACTIVE", alias: null, word_id: "gmail_red-castle", toolkit, state: { val: { displayName: "asha@example.com" } } },

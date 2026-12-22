@@ -1,4 +1,4 @@
-import { grantName, type MoveAppAccess, type MovedAppAccess, type NameAppAccount } from "@opendual/protocol";
+import type { MoveAppAccess, MovedAppAccess, NameAppAccount } from "@opendual/protocol";
 import type { AppConnection } from "@opendual/tools/apps";
 import { RequestError } from "./request-error.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -21,7 +21,7 @@ export function moveAppAccess(store: SqliteStore, connections: readonly AppConne
       if (!grant) continue;
       const others = profile.apps!.filter((item) => item !== grant);
       const { label: _old, ...kept } = grant;
-      const label = next.alias?.trim().slice(0, 80) || grantName(grant);
+      const label = next.alias?.trim().slice(0, 80);
       // Access already given to the new account is the owner's latest word on it.
       const apps = others.some((item) => item.account === to) ? others : [...others, { ...kept, account: to, ...(label && { label }) }];
       store.updateCounterpart({ ...profile, apps, revision: profile.revision + 1 });
@@ -44,13 +44,16 @@ export function accountToName(connections: readonly AppConnection[], { account, 
   return item;
 }
 
-/** Gives every bot that may use the account its new name. */
-export function relabelGrants(store: SqliteStore, { account, name }: NameAppAccount): void {
-  store.transaction(() => {
+/** Gives every bot that may use the account its new name. Answers the bots it changed. */
+export function relabelGrants(store: SqliteStore, { account, name }: NameAppAccount): string[] {
+  return store.transaction(() => {
+    const changed: string[] = [];
     for (const profile of store.listCounterparts()) {
       if (!profile.apps?.some((item) => item.account === account && item.label !== name)) continue;
       const apps = profile.apps.map((item) => item.account === account ? { ...item, label: name } : item);
       store.updateCounterpart({ ...profile, apps, revision: profile.revision + 1 });
+      changed.push(profile.id);
     }
+    return changed;
   });
 }

@@ -13,11 +13,12 @@ export const needsSignIn = ({ status }: AppConnection) => status === "EXPIRED" |
 /**
  * How a sign-in went, from the accounts before it and now. Every sign-in makes a new account, even for the same person.
  * When it replaces an account, another sign-in that was already open does not count: its access would go to the wrong account.
+ * An account the owner is naming has to be new, or its name would go to one they already have.
  */
-export function signInOutcome(app: string, before: readonly AppConnection[], now: readonly AppConnection[], replaces?: string): AppConnection | "failed" | undefined {
+export function signInOutcome(app: string, before: readonly AppConnection[], now: readonly AppConnection[], replaces?: string, named = false): AppConnection | "failed" | undefined {
   const old = new Map(before.map((item) => [item.id, item.status]));
   const changed = now.filter((item) => item.app === app && old.get(item.id) !== item.status);
-  return changed.find((item) => item.status === "ACTIVE" && (!replaces || item.id === replaces || !old.has(item.id)))
+  return changed.find((item) => item.status === "ACTIVE" && (!old.has(item.id) || (!named && (!replaces || item.id === replaces))))
     ?? (changed.some((item) => !old.has(item.id) && (item.status === "FAILED" || item.status === "EXPIRED")) ? "failed" : undefined);
 }
 
@@ -58,18 +59,21 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     }
   }
 
-  /** Gives the bots and automations of an account that stopped working a working one, then drops the old one. */
-  async function move(account: AppConnection, from: string) {
+  /** Gives the bots and automations of an account that stopped working a working one, then drops the old one. Answers whether it is gone. */
+  async function move(account: AppConnection, from: string): Promise<boolean> {
+    let gone = true;
     try {
       if (account.id !== from) {
         const { bots, automations } = await api.moveAppAccess({ from, to: account.id });
         const used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
         setDone({ account, again: true, text: `${appName(account.app)} works again${used ? `, also for the ${used} that used it` : ""}.` });
-        report.current(await api.disconnectApp(from).catch(() => api.apps()));
+        report.current(await api.disconnectApp(from).catch(() => { gone = false; return api.apps(); }));
       } else setDone({ account, again: true, text: `${appName(account.app)} works again.` });
     } catch (error) {
       setProblem(`You are signed in, but your bots still use the old sign-in. ${errorText(error, "Try again.")}`);
+      return false;
     }
+    return gone;
   }
 
   useEffect(() => {
@@ -81,7 +85,7 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     const check = async () => {
       const state = await api.apps().catch(() => undefined);
       if (!live) return;
-      const outcome = state && !state.error && signInOutcome(app, before, state.connections, replaces);
+      const outcome = state && !state.error && signInOutcome(app, before, state.connections, replaces, Boolean(name));
       if (state && !state.error) report.current(state);
       if (!outcome && Date.now() - started < GIVE_UP_MS) {
         timer = setTimeout(() => void check(), POLL_MS);
@@ -93,9 +97,9 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
         return;
       }
       if (replaces) {
-        await move(outcome, replaces);
+        const gone = await move(outcome, replaces);
         const kept = before.find((item) => item.id === replaces)?.alias;
-        if (kept && outcome.id !== replaces && !outcome.alias) await giveName(outcome, kept);
+        if (gone && kept && outcome.id !== replaces && !outcome.alias) await giveName(outcome, kept);
         return;
       }
       if (name) await giveName(outcome, name);
@@ -106,5 +110,5 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     // Only a new sign-in starts a new watch.
   }, [api, waiting]);
 
-  return { start, move, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), starting, problem, done };
+  return { start, move, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), naming: waiting?.name, starting, problem, done };
 }

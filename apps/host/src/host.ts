@@ -792,7 +792,8 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
       const connections = await apps.connections(true).catch(() => { throw new RequestError(502, "Could not check your apps. Try again."); });
       const item = accountToName(connections, input);
       if (item.alias !== input.name) await nameConnection(apps.key, item.id, input.name).catch(() => { throw new RequestError(502, "Composio did not save the name. Try again, or use another name."); });
-      relabelGrants(store, input);
+      // As after any other edit: what started under the old profile can no longer use its tools.
+      for (const bot of relabelGrants(store, input)) stopRuns(bot, false);
       void apps.connections(true).catch(() => {}); // the Dual is told the new name from its next message
       return respond(response, 200, null);
     }

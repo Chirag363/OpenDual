@@ -17,6 +17,9 @@ it("waits for the new sign-in, not for an account that was already there", () =>
   expect(signInOutcome("gmail", before, [...before, account("next")])).toMatchObject({ id: "next" });
   expect(signInOutcome("gmail", before, [account("first"), account("old")])).toMatchObject({ id: "old" });
   expect(signInOutcome("gmail", before, [...before, account("next", "FAILED")])).toBe("failed");
+  // A name goes only to a new account, never to an old one that starts working meanwhile.
+  expect(signInOutcome("gmail", before, [account("first"), account("old")], undefined, true)).toBeUndefined();
+  expect(signInOutcome("gmail", before, [account("first"), account("old"), account("next")], undefined, true)).toMatchObject({ id: "next" });
   // Signing in to "old" again: a tab left open for another account must not become its replacement.
   const open = [...before, account("personal", "INITIATED")];
   expect(signInOutcome("gmail", open, [...before, account("personal")], "old")).toBeUndefined();
@@ -26,7 +29,7 @@ it("waits for the new sign-in, not for an account that was already there", () =>
 
 it("keeps a connected app to its name, and speaks up only when something is wrong", () => {
   const row = (connections: AppConnection[], fresh?: string) => renderToStaticMarkup(<ConnectedApp api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "Read and send email" }}
-    connections={connections} busy={false} fresh={fresh} connect={() => {}} rename={() => {}} again={() => {}} move={() => {}} remove={() => {}} />);
+    connections={connections} busy={false} fresh={fresh} connect={() => {}} rename={async () => true} again={() => {}} move={() => {}} remove={() => {}} />);
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const named = (id: string, alias: string, status?: string) => ({ ...account(id, status), alias });
   expect(text(row([account("one")]))).toBe("Gmail");

@@ -277,7 +277,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       return (await supervisor.client()).request("/v1/app-access", movedAppAccessSchema, moveAppAccessSchema.parse(input), "POST");
     },
     async nameAppAccount(input: unknown) {
-      await (await supervisor.client()).request("/v1/app-names", z.null(), nameAppAccountSchema.parse(input), "POST");
+      await (await supervisor.client()).request("/v1/app-names", z.null(), nameAppAccountSchema.parse(input), "POST").catch((error: unknown) => {
+        throw error instanceof HostError && error.status === 404 ? new Error("Update OpenDual on the server to name accounts.") : error;
+      });
       return apps();
     },
     appTools: (app: unknown) => control("appTools", app),

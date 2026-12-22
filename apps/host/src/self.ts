@@ -4,8 +4,8 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { decide } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, grantName, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
-import type { AppConnection } from "@opendual/tools/apps";
+import { DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
+import { accountNames, type AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
 import { nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { guide, topicIds } from "./guide.ts";
@@ -44,7 +44,9 @@ function modelLine(settings: Settings): string {
   return `Model: ${model}, through ${through}.${fast}`;
 }
 
-const accountName = ({ app, alias }: Pick<AppConnection, "app" | "alias">) => alias ? `${app} (${plain(alias)})` : app;
+/** An account without a name shows its id when the app has another one, so the Dual can still say which it means. */
+const accountName = ({ id, app, alias }: AppConnection, all: readonly AppConnection[]) =>
+  alias ? `${app} (${plain(alias)})` : all.some((other) => other.id !== id && other.app === app) ? `${app} [${id}]` : app;
 
 export function selfKnowledge(options: SelfOptions) {
   const { store, grantable } = options;
@@ -62,15 +64,15 @@ export function selfKnowledge(options: SelfOptions) {
     if (!grantable?.apps) return "Apps: none connected. The owner connects them in Settings → Apps.";
     const broken = "needs reconnecting in Settings → Status";
     if (profile.id !== DEFAULT_COUNTERPART_ID) {
-      const granted = (profile.apps ?? []).map(({ app, account, label, access }) => {
+      const granted = [...accountNames(profile.apps ?? [])].map(([name, { app, account, access }]) => { // named as in its tools
         const live = connections?.find((item) => item.id === account && item.app === app)?.status === "ACTIVE";
-        return `${accountName({ app, alias: grantName({ label }) ?? null })}, ${access === "write" ? "read and act" : "read only"}${connections && !live ? `, ${broken}` : ""}`;
+        return `${plain(name)}, ${access === "write" ? "read and act" : "read only"}${connections && !live ? `, ${broken}` : ""}`;
       });
       return granted.length ? `Apps you may use: ${granted.join("; ")}.` : "Apps: you were not given any. The owner can allow one in your Abilities tab.";
     }
     if (!connections) return "Apps: set up, not checked yet. Use opendual_status to see them.";
     if (!connections.length) return "Apps: none connected. The owner connects them in Settings → Apps.";
-    return `Connected apps: ${connections.map((item) => `${accountName(item)}${item.status === "ACTIVE" ? "" : `, ${broken}`}`).join("; ")}.`;
+    return `Connected apps: ${connections.map((item) => `${accountName(item, connections)}${item.status === "ACTIVE" ? "" : `, ${broken}`}`).join("; ")}.`;
   }
 
   function folderLine(profile: CounterpartProfile, settings: Settings): string {
