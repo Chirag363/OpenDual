@@ -4,8 +4,8 @@ import { openTerminal, terminalText } from "./terminal.ts";
 
 const USAGE = `Usage: pnpm chat [options]
 
-  --counterpart <name>  Chat with one of your counterparts (default: your Dual)
-  --list                Show your counterparts and what each is doing
+  --counterpart <name>  Chat with one of your bots (default: your Dual)
+  --list                Show your Dual and its bots, by area
   --chats               List chats for the selected counterpart
   --resume <id>         Read and reopen an existing chat
   --direct              Chat without the host. Counterparts and what they may use

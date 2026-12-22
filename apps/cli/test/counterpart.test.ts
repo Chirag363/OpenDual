@@ -8,7 +8,7 @@ import { say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { startHost } from "@opendual/host";
 import { readToken } from "@opendual/host/config";
 import { hostClient } from "@opendual/host-client";
-import { conversationsSchema, counterpartProfileSchema } from "@opendual/protocol";
+import { conversationsSchema, counterpartProfileSchema, dualStateSchema } from "@opendual/protocol";
 import { expect, it } from "vitest";
 
 it("lists counterparts and chats with the one named, never with someone else", async () => {
@@ -36,6 +36,14 @@ it("lists counterparts and chats with the one named, never with someone else", a
     const list = await cli(["--list"]);
     expect(list.output).toContain("(default)");
     expect(list.output).toMatch(/^Atlas · .+ · Ready$/m);
+
+    // Once the Dual is set up, the list is by area, and nobody from before is left out.
+    const area = { id: crypto.randomUUID(), name: "Coding" };
+    await client.request("/v1/dual/setup", dualStateSchema, {
+      dual: { profession: "senior-engineer", title: "Senior engineer", standards: "", never: "", voice: { tone: 50, detail: 50, initiative: 50 }, areas: [area] },
+      bots: [{ id: crypto.randomUUID(), templateId: "code-reviewer", areaId: area.id }],
+    });
+    expect((await cli(["--list"])).output).toMatch(/\(default\) · Senior engineer · Ready\n\nCoding\nCode reviewer · .+ · Ready\n\nOther bots\nAtlas · /);
 
     const chat = await cli(["--counterpart", "atlas"], "Hi\n");
     expect(chat.output).toContain("Atlas › Hello from Atlas.");
