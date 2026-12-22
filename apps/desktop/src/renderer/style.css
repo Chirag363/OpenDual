@@ -485,6 +485,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 36px; font-size: 13px; }
 .app-accounts li > span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 .app-accounts small { margin-inline-start: 8px; color: var(--text-3); font-size: 12px; }
+.same-login { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.same-login .settings-note { margin: 0; overflow-wrap: anywhere; }
 .account-name { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; width: 100%; }
 .account-name label { display: grid; gap: 4px; flex: 1; min-width: 180px; color: var(--text-2); font-size: 12px; font-weight: 500; }
 .account-name input { width: 100%; }

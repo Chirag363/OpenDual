@@ -6,6 +6,7 @@ import { AppBots } from "./app-bots.tsx";
 import { appGroups, catalogApps, findApps, popularApps, type CatalogApp } from "./app-catalog.ts";
 import { accountName, appName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
+import { sameLogin } from "@opendual/protocol";
 import type { AppConnection, AppsState, AppToolClass, AppToolSetting, DesktopApi } from "../shared/bridge.ts";
 import { errorText as message } from "../shared/model-setup.ts";
 
@@ -93,6 +94,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
     fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
     connect={(name) => connect(app, name)} rename={(account, name) => act(app.slug, async () => setState(await api.nameAppAccount({ account: account.id, name })), "Could not save the name.")}
     again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, async () => { await signIn.move(to, from); }, `Could not move your bots to ${app.name}.`)}
+    join={(keep, spare) => void act(app.slug, async () => { await signIn.move(keep, spare, `${keep.identity} is one account now. Your bots keep their access.`); }, `Could not join the ${app.name} accounts.`)}
     remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
 
   return (
@@ -199,14 +201,14 @@ function AccountNameForm({ label, action, value = "", taken, busy, save, cancel 
 }
 
 /** A connected app: its name, and a word only when something needs the owner. The rest opens on a click. */
-export function ConnectedApp({ api, app, connections, busy, waiting = false, fresh, connect, rename, again, move, remove }: {
+export function ConnectedApp({ api, app, connections, busy, waiting = false, fresh, connect, rename, again, move, join, remove }: {
   api: DesktopApi; app: CatalogApp; connections: AppConnection[]; busy: boolean;
   /** A sign-in is open in the browser, so another cannot start. */
   waiting?: boolean;
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
   /** Signs in to one more account, with the owner's name for it. */
-  connect: (name: string) => void; rename: (account: AppConnection, name: string) => Promise<boolean>; again: (account: string) => void; move: (to: AppConnection, from: string) => void; remove: (account: AppConnection) => void;
+  connect: (name: string) => void; rename: (account: AppConnection, name: string) => Promise<boolean>; again: (account: string) => void; move: (to: AppConnection, from: string) => void; join: (keep: AppConnection, spare: string) => void; remove: (account: AppConnection) => void;
 }) {
   const active = connections.filter((item) => item.status === "ACTIVE");
   const expired = connections.filter(needsSignIn);
@@ -225,6 +227,10 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
   const signInAgain = (item: AppConnection) => <button type="button" className="button button-line app-connect"
     aria-label={`Sign in again to ${app.name}${connections.length > 1 ? `, ${accountName(item)}` : ""}`} disabled={busy || waiting} onClick={() => again(item.id)}>Sign in again</button>;
   const only = !active.length && expired.length === 1 ? expired[0] : undefined;
+  // One login connected twice. The copy with a name is the one to keep.
+  const copy = active.find((item) => active.some((other) => sameLogin(item, other)));
+  const keep = copy && (active.find((item) => item.alias && (item === copy || sameLogin(item, copy))) ?? copy);
+  const spare = keep && active.find((item) => sameLogin(item, keep));
   return <li ref={row}>
     <div className="connected-row">
       <Logo id={app.slug} name={app.name} />
@@ -245,6 +251,8 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
           <button type="button" className="icon-button" aria-label={`Rename ${app.name}, ${accountName(item)}`} title="Rename" data-names={item.id} disabled={busy} onClick={() => setNaming(item.id)}><Pencil aria-hidden="true" /></button>
           <button type="button" className="icon-button" aria-label={`Remove ${app.name}, ${accountName(item)}`} title="Remove" disabled={busy} onClick={() => remove(item)}><Trash2 aria-hidden="true" /></button></li>;
       })}</ul>}
+      {keep && spare && <div className="same-login"><p className="settings-note">{keep.identity} is connected twice.</p>
+        <button type="button" className="button button-line" disabled={busy} onClick={() => join(keep, spare.id)}>Keep one</button></div>}
       {active.map((item) => <AppBots key={item.id} api={api} account={item} {...(active.length > 1 && { name: accountName(item) })} />)}
       {naming === "new" && <AccountNameForm label="Name for the new account" action="Continue to sign in" taken={taken()}
         busy={busy} save={(name) => { setNaming(""); connect(name); }} cancel={() => named("new")} />}

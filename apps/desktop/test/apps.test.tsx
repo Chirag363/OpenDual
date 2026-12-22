@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, sameLogin, type CounterpartProfile } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../src/shared/bridge.ts";
 import { botsFor } from "../src/renderer/app-bots.tsx";
 import { appAccountName } from "../src/renderer/app-name.ts";
@@ -29,7 +29,7 @@ it("waits for the new sign-in, not for an account that was already there", () =>
 
 it("keeps a connected app to its name, and speaks up only when something is wrong", () => {
   const row = (connections: AppConnection[], fresh?: string) => renderToStaticMarkup(<ConnectedApp api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "Read and send email" }}
-    connections={connections} busy={false} fresh={fresh} connect={() => {}} rename={async () => true} again={() => {}} move={() => {}} remove={() => {}} />);
+    connections={connections} busy={false} fresh={fresh} connect={() => {}} rename={async () => true} again={() => {}} move={() => {}} join={() => {}} remove={() => {}} />);
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const named = (id: string, alias: string, status?: string) => ({ ...account(id, status), alias });
   expect(text(row([account("one")]))).toBe("Gmail");
@@ -47,6 +47,18 @@ it("names an account only when the app has another one", () => {
   const work = { ...account("ca_1111"), alias: "Work" }, home = { ...account("ca_2222"), identity: "asha@example.com" };
   expect(appAccountName(work, [work, account("ca_3", "ACTIVE", "slack"), account("ca_4", "INITIATED")])).toBe("Gmail");
   expect([work, home].map((item) => appAccountName(item, [work, home]))).toEqual(["Gmail · Work", "Gmail · asha@example.com"]);
+});
+
+it("offers to keep one when the same Google account is connected twice", () => {
+  const login = (id: string, identity: string, app = "gmail") => ({ ...account(id, "ACTIVE", app), identity });
+  expect(sameLogin(login("a", "asha@example.com"), login("b", "Asha@example.com"))).toBe(true);
+  expect(sameLogin(login("a", "asha@example.com"), login("b", "work@example.com"))).toBe(false);
+  expect(sameLogin(login("a", "asha@example.com", "slack"), login("b", "asha@example.com", "slack"))).toBe(false); // two workspaces
+  expect(sameLogin(account("a"), account("b"))).toBe(false); // not known who they are
+  const row = (connections: AppConnection[]) => renderToStaticMarkup(<ConnectedApp api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "" }} connections={connections} busy={false} fresh="a"
+    connect={() => {}} rename={async () => true} again={() => {}} move={() => {}} join={() => {}} remove={() => {}} />);
+  expect(row([login("a", "asha@example.com"), login("b", "asha@example.com")])).toContain("Keep one");
+  expect(row([login("a", "asha@example.com"), login("b", "work@example.com")])).not.toContain("Keep one");
 });
 
 it("connects an app from its card", () => {

@@ -114,6 +114,13 @@ export const appGrantSchema = z.strictObject({
   access: z.enum(["read", "write"]),
 });
 export type AppGrant = z.infer<typeof appGrantSchema>;
+/**
+ * Whether two connections are one login, connected twice. Only Google's apps: there an address is one account, while
+ * one address can be in several Slack or Notion workspaces.
+ */
+export const sameLogin = (left: { id: string; app: string; identity?: string }, right: { id: string; app: string; identity?: string }) =>
+  left.id !== right.id && left.app === right.app && /^(gmail|google)/.test(left.app)
+  && Boolean(left.identity?.includes("@")) && left.identity!.toLowerCase() === right.identity?.toLowerCase();
 /** A grant's name for its account. Composio's made-up ids (gmail_red-castle) were saved as names once, and say nothing. */
 export const grantName = ({ app, label }: Pick<AppGrant, "app" | "label">) =>
   label?.startsWith(`${app}_`) && /^[a-z]+-[a-z]+$/.test(label.slice(app.length + 1)) ? undefined : label;

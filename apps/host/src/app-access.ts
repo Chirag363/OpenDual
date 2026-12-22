@@ -1,18 +1,18 @@
-import type { MoveAppAccess, MovedAppAccess, NameAppAccount } from "@opendual/protocol";
+import { sameLogin, type MoveAppAccess, type MovedAppAccess, type NameAppAccount } from "@opendual/protocol";
 import type { AppConnection } from "@opendual/tools/apps";
 import { RequestError } from "./request-error.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /**
  * Signing in to an app again makes a new account, and every grant names the old one. This gives the bots and app
- * automations that used `from` the new account instead. Only an account that no longer works is replaced, and only by
- * a working one of the same app, so this cannot widen what a bot reaches while its own account still works.
+ * automations that used `from` the new account instead. Only an account that no longer works, or the same login
+ * connected twice, is replaced, and only by a working one of the same app, so this cannot widen what a bot reaches while its own account still works.
  */
 export function moveAppAccess(store: SqliteStore, connections: readonly AppConnection[], { from, to }: MoveAppAccess): MovedAppAccess {
   const next = connections.find((item) => item.id === to && item.status === "ACTIVE");
   if (!next) throw new RequestError(409, "That account is not connected yet. Finish signing in first.");
   const old = connections.find((item) => item.id === from);
-  if (from === to || old?.status === "ACTIVE") throw new RequestError(409, "The old account still works, so nothing was moved.");
+  if (from === to || (old?.status === "ACTIVE" && !sameLogin(old, next))) throw new RequestError(409, "The old account still works, so nothing was moved.");
   if (old && old.app !== next.app) throw new RequestError(409, "Those accounts are for different apps.");
   return store.transaction(() => {
     const bots: string[] = [];

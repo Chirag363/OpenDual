@@ -1042,6 +1042,15 @@ it("gives bots and automations the new sign-in when an app is connected again, a
   const make = (name: string, apps: object[]) => app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
     id: randomUUID(), templateId: "custom", templateVersion: 1, name, apps,
   });
+  // One login connected twice: both work, and either can stand in for the other.
+  const twice = await make("Twice", [{ app: "gmail", account: "copy", access: "read" }]);
+  const login = (id: string, displayName: string) => ({ id, status: "ACTIVE", toolkit: { slug: "gmail" }, state: { val: { displayName } } });
+  const only = items;
+  items = [login("copy", "asha@example.com"), login("kept", "asha@example.com"), login("else", "work@example.com")];
+  expect((await app.raw("/v1/app-access", "POST", { from: "copy", to: "else" })).status).toBe(409); // someone else's mail
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "copy", to: "kept" })).toEqual({ bots: ["Twice"], automations: 0 });
+  expect((await app.json(`/v1/counterparts/${twice.id}`, counterpartProfileSchema)).apps).toEqual([{ app: "gmail", account: "kept", access: "read" }]);
+  items = only;
   const reader = await make("Reader", [{ app: "gmail", account: "old", access: "read", label: "Old name" }, { app: "slack", account: "chat", access: "write" }]);
   const other = await make("Other", [{ app: "slack", account: "chat", access: "write" }]);
   const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: reader.id });

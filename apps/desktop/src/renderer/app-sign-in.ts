@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { sameLogin } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { appName } from "./app-name.ts";
@@ -60,13 +61,13 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
   }
 
   /** Gives the bots and automations of an account that stopped working a working one, then drops the old one. Answers whether it is gone. */
-  async function move(account: AppConnection, from: string): Promise<boolean> {
+  async function move(account: AppConnection, from: string, joined?: string): Promise<boolean> {
     let gone = true;
     try {
       if (account.id !== from) {
         const { bots, automations } = await api.moveAppAccess({ from, to: account.id });
         const used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
-        setDone({ account, again: true, text: `${appName(account.app)} works again${used ? `, also for the ${used} that used it` : ""}.` });
+        setDone({ account, again: true, text: joined ?? `${appName(account.app)} works again${used ? `, also for the ${used} that used it` : ""}.` });
         report.current(await api.disconnectApp(from).catch(() => { gone = false; return api.apps(); }));
       } else setDone({ account, again: true, text: `${appName(account.app)} works again.` });
     } catch (error) {
@@ -100,6 +101,15 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
         const gone = await move(outcome, replaces);
         const kept = before.find((item) => item.id === replaces)?.alias;
         if (gone && kept && outcome.id !== replaces && !outcome.alias) await giveName(outcome, kept);
+        return;
+      }
+      // The browser may sign in to the account that is already here. Then the new sign-in takes its place, so it is not listed twice.
+      const twins = before.filter((item) => (item.status === "ACTIVE" || needsSignIn(item)) && sameLogin(item, outcome));
+      if (twins.length) {
+        let gone = true;
+        for (const twin of twins) gone = await move(outcome, twin.id, `${outcome.identity} was already connected, so it stays one account. To add another, choose a different Google account when you sign in.`) && gone;
+        const kept = twins.find((item) => item.alias)?.alias ?? name;
+        if (gone && kept) await giveName(outcome, kept);
         return;
       }
       if (name) await giveName(outcome, name);
