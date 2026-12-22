@@ -19,7 +19,7 @@
     "eval": "node packages/core/evals/cli.ts",
     "eval:host": "node apps/host/evals/cli.ts",
     "typecheck": "tsc -p tsconfig.json && pnpm --filter @opendual/mobile typecheck",
-    "lint": "oxlint --deny-warnings packages apps",
+    "lint": "oxlint --deny-warnings --react-plugin -D react/rules-of-hooks packages apps",
     "companion": "node apps/companion/src/main.ts",
     "mobile": "pnpm --filter @opendual/mobile start"
   },

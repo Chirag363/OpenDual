@@ -85,6 +85,8 @@ export function App({ api }: { api: DesktopApi }) {
     api.ready();
   }, [api]);
   const [computers, setComputers] = useState<RemoteState>();
+  /** Switching restarts the host and reloads the window; until then the window says so instead of showing the old host failing. */
+  const [switching, setSwitching] = useState<string>();
   useEffect(() => { void api.remote().then(setComputers, () => {}); }, [api, settingsOpen]);
   useEffect(() => {
     if (settingsOpen) return;
@@ -396,8 +398,6 @@ export function App({ api }: { api: DesktopApi }) {
     }} />;
   }
 
-  /** Switching restarts the host and reloads the window; until then the window says so instead of showing the old host failing. */
-  const [switching, setSwitching] = useState<string>();
   const switchComputer = (id: string | null) => {
     if (switching || computers?.active === id || (id === null && !computers?.active)) return;
     setSwitching(id === null ? "this computer" : computers?.servers.find((server) => server.id === id)?.name ?? "the server");
