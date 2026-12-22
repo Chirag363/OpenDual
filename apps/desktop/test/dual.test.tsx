@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
-import { areaProblem, DualPage, voiceSample } from "../src/renderer/dual.tsx";
+import { areaProblem, voiceSample } from "@opendual/conversation";
+import { DualPage } from "../src/renderer/dual.tsx";
 import { Rail } from "../src/renderer/rail.tsx";
 
 const coding = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";

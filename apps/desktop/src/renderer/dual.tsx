@@ -1,37 +1,17 @@
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { MAX_AREAS, type Area, type CounterpartProfile, type Dual, type DualState, type Traits } from "@opendual/protocol";
+import { areaProblem, nearestChoice, voiceChoices, voiceSample } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { Frame } from "./manage.tsx";
-
-/** How the Dual works and speaks, as choices in words. Each is stored as a point on the matching 0 to 100 dial. */
-export const voiceChoices = [
-  { key: "tone", title: "How should it talk to you?", options: [[20, "Gently"], [50, "Plainly"], [85, "Directly"]] },
-  { key: "detail", title: "How much should it say?", options: [[20, "Only the point"], [50, "Enough to act on"], [85, "The full reasoning"]] },
-  { key: "initiative", title: "When it sees a next step?", options: [[20, "Do only what I ask"], [50, "Suggest it"], [85, "Prepare it for me"]] },
-] as const;
-
-const nearest = (options: readonly (readonly [number, string])[], value: number) =>
-  options.reduce((best, option) => Math.abs(option[0] - value) < Math.abs(best[0] - value) ? option : best)[0];
-
-/** The same news in the chosen voice, so the owner hears the difference before saving. */
-export function voiceSample({ tone, detail, initiative }: Traits): string {
-  return [
-    tone > 65 ? "This isn't ready." : tone < 35 ? "This is close, and one thing needs another look." : "One thing needs fixing first.",
-    detail < 35 ? "The save can fail silently."
-      : detail > 65 ? "The save can fail silently: the error is ignored, so people see \"Saved\" while their work is lost. It happens whenever the disk is full or the connection drops, and nothing records it."
-        : "The save can fail silently, so people see \"Saved\" while their work is lost.",
-    initiative > 65 ? "I've prepared the fix for you to look at." : initiative < 35 ? "" : "I'd fix that before anything else. Shall I?",
-  ].filter(Boolean).join(" ");
-}
 
 export function VoiceFields({ voice, change }: { voice: Traits; change: (voice: Traits) => void }) {
   return <div className="voice-fields">
     {voiceChoices.map(({ key, title, options }) => <fieldset key={key}>
       <legend>{title}</legend>
       <div className="choice-row">{options.map(([value, text]) => <label key={value}>
-        <input type="radio" name={`voice-${key}`} checked={nearest(options, voice[key]) === value} onChange={() => change({ ...voice, [key]: value })} />{text}</label>)}</div>
+        <input type="radio" name={`voice-${key}`} checked={nearestChoice(options, voice[key]) === value} onChange={() => change({ ...voice, [key]: value })} />{text}</label>)}</div>
     </fieldset>)}
     <blockquote className="voice-sample"><p>{voiceSample(voice)}</p><footer>An example of how it would sound</footer></blockquote>
   </div>;
@@ -45,14 +25,6 @@ export function RuleFields({ standards, never, change }: { standards: string; ne
     <label className="wizard-wide">What it must never do
       <textarea rows={2} maxLength={1000} placeholder="Never promise a delivery date for me" value={never} onChange={(event) => change({ never: event.target.value })} /></label>
   </div>;
-}
-
-/** Why the areas cannot be saved as they are, or an empty string. */
-export function areaProblem(areas: readonly Pick<Area, "name">[]): string {
-  const names = areas.map(({ name }) => name.trim().toLowerCase());
-  if (!names.length) return "Keep at least one area.";
-  if (names.some((name) => !name)) return "Give each area a name.";
-  return new Set(names).size < names.length ? "Two areas have the same name." : "";
 }
 
 /** The areas of work: rename, remove or add one. */

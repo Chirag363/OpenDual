@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { type Area, type CounterpartTemplate, type DualState, type ModelOption, type Profession, type Settings, type SetupDual, type Traits } from "@opendual/protocol";
+import { type CounterpartTemplate, type DualState, type ModelOption, type Profession, type Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { areaProblem, chosenBots, planBot, planFor, setupInput, type Plan, type PlanBot } from "@opendual/conversation";
 import { OpenDualMark } from "./brand-mark.tsx";
-import { AreaFields, areaProblem, RuleFields, VoiceFields } from "./dual.tsx";
+import { AreaFields, RuleFields, VoiceFields } from "./dual.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
@@ -19,31 +20,6 @@ const LATER_KEY = "opendual.setup.model-later";
 const stepNames: Record<Step, string> = {
   profile: "You", work: "Your work", areas: "Areas", way: "How you work", team: "Your bots", model: "Model", connect: "Access", first: "First job",
 };
-
-/** One suggested bot, and whether the owner wants it. */
-export interface PlanBot { id: string; job: string; areaId: string; on: boolean; files: "none" | "read" | "write"; web: boolean }
-/** What the owner has chosen so far. Nothing exists on the host until the last step but one. */
-export interface Plan { profession: string; title: string; standards: string; never: string; voice: Traits; areas: Area[]; bots: PlanBot[] }
-
-/** A profession's suggestions, with the first job in each area ticked. */
-export function planFor(profession: Profession): Plan {
-  const areas = profession.areas.map(({ name, jobs }) => ({ id: crypto.randomUUID(), name, jobs }));
-  return {
-    profession: profession.id, title: profession.id === "other" ? "" : profession.title, standards: profession.standards, never: "",
-    voice: { tone: 50, detail: 50, initiative: 50 }, areas: areas.map(({ id, name }) => ({ id, name })),
-    bots: areas.flatMap(({ id: areaId, jobs }) => jobs.map((job, index) => ({ id: crypto.randomUUID(), job, areaId, on: index === 0, files: "none" as const, web: false }))),
-  };
-}
-
-/** What the host gets: only the ticked bots, and only the access the owner turned on. */
-export function setupInput({ bots, ...plan }: Plan, folder: string | null): SetupDual {
-  return {
-    dual: { ...plan, title: plan.title.trim(), standards: plan.standards.trim(), never: plan.never.trim(), areas: plan.areas.map(({ id, name }) => ({ id, name: name.trim() })) },
-    bots: bots.filter(({ on, areaId }) => on && plan.areas.some(({ id }) => id === areaId)).map(({ id, job, areaId, files, web }) => ({
-      id, templateId: job, areaId, ...(folder && files !== "none" && { workspace: { root: folder, access: files } }), ...(web && { web: true }),
-    })),
-  };
-}
 
 function remembered(): Plan | undefined {
   try {
@@ -164,7 +140,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
   const person = owner ?? settings.owner;
   const name = settings.owner?.name;
   const job = (id: string) => jobs.find((template) => template.id === id);
-  const team = plan?.bots.filter(({ on, areaId }) => on && plan.areas.some(({ id }) => id === areaId)) ?? [];
+  const team = plan ? chosenBots(plan) : [];
   const uses = (bot: PlanBot, tool: string) => job(bot.job)?.suggestedTools.includes(tool) ?? false;
   const setBot = (id: string, next: Partial<PlanBot>) => { if (plan) change({ bots: plan.bots.map((bot) => bot.id === id ? { ...bot, ...next } : bot) }); };
   const wrongAreas = plan ? areaProblem(plan.areas) : "";
@@ -188,7 +164,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
           {!professions && problem && <button type="button" className="button button-line" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
           <div className="setup-kinds">
             {professions?.map((item) => <label key={item.id}>
-              <input type="radio" name="profession" checked={plan?.profession === item.id} onChange={() => setPlan(planFor(item))} />
+              <input type="radio" name="profession" checked={plan?.profession === item.id} onChange={() => setPlan(planFor(item, () => crypto.randomUUID()))} />
               <span><strong>{item.title}</strong><span>{item.description}</span></span>
             </label>)}
           </div>
@@ -292,7 +268,7 @@ export function TeamFields({ plan, jobs, change }: { plan: Plan; jobs: Counterpa
         </label>;
       })}
       {others.length > 0 && <select aria-label={`Add another bot to ${area.name}`} value="" onChange={(event) => {
-        change([...plan.bots, { id: crypto.randomUUID(), job: event.target.value, areaId: area.id, on: true, files: "none", web: false }]);
+        change([...plan.bots, planBot(crypto.randomUUID(), event.target.value, area.id)]);
       }}><option value="">Add another…</option>{others.map(({ id, role }) => <option key={id} value={id}>{role}</option>)}</select>}
     </fieldset>;
   })}</>;

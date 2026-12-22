@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { CodexStatus, CounterpartTemplate, DualState, Profession, Settings } from "@opendual/protocol";
+import { planFor, setupInput } from "@opendual/conversation";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
-import { planFor, Setup, setupInput, TeamFields } from "../src/renderer/setup.tsx";
+import { Setup, TeamFields } from "../src/renderer/setup.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
@@ -14,6 +15,7 @@ const settings: Settings = {
 const api = {} as DesktopApi;
 const owner = { name: "Ana", timeZone: "Europe/Ljubljana" };
 const render = (initial: Settings, dual: DualState | null = null) => renderToStaticMarkup(<Setup api={api} initial={initial} dual={dual} finish={() => {}} />);
+const newId = () => crypto.randomUUID();
 const unnamed: DualState = { dual: null, fresh: true };
 
 it("starts with the owner, asks for no account, then asks what they do", () => {
@@ -54,7 +56,7 @@ const engineer: Profession = {
 };
 
 it("ticks the first job in each area and sends only ticked bots with the access that was turned on", () => {
-  const plan = planFor(engineer);
+  const plan = planFor(engineer, newId);
   expect(plan.bots.map(({ job, on }) => [job, on])).toEqual([["code-reviewer", true], ["test-writer", false], ["status-reporter", true]]);
   const off = setupInput(plan, "/work");
   expect(off.bots.map(({ templateId }) => templateId)).toEqual(["code-reviewer", "status-reporter"]);
@@ -67,14 +69,14 @@ it("ticks the first job in each area and sends only ticked bots with the access 
   expect(setupInput(granted, null).bots[0]).not.toHaveProperty("workspace");
   // Removing an area takes its bots with it.
   expect(setupInput({ ...plan, areas: plan.areas.slice(1) }, null).bots.map(({ templateId }) => templateId)).toEqual(["status-reporter"]);
-  expect(planFor({ ...engineer, id: "other", title: "Something else" }).title).toBe("");
+  expect(planFor({ ...engineer, id: "other", title: "Something else" }, newId).title).toBe("");
 });
 
 it("offers each area's bots by what they do", () => {
   const job = (id: string, role: string): CounterpartTemplate => ({
     id, version: 1, role, style: "", description: `${role} description`, responsibilities: [], suggestedTools: [], suggestedApps: [], suggestedRoutines: [], firstTask: "Go.", playbook: "Steps.",
   });
-  const html = renderToStaticMarkup(<TeamFields plan={planFor(engineer)} change={() => {}} jobs={[job("code-reviewer", "Code reviewer"), job("test-writer", "Test writer"), job("status-reporter", "Status reporter")]} />);
+  const html = renderToStaticMarkup(<TeamFields plan={planFor(engineer, newId)} change={() => {}} jobs={[job("code-reviewer", "Code reviewer"), job("test-writer", "Test writer"), job("status-reporter", "Status reporter")]} />);
   expect(html.match(/checked=""/g)).toHaveLength(2);
   expect(html).toContain("Add another bot to Planning");
   expect(html).toContain("Code reviewer description");
