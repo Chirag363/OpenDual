@@ -36,6 +36,7 @@ it("keeps a connected app to its name, and speaks up only when something is wron
   expect(open).toContain("red-castle Expired Sign in again Switch to blue-lake");
   expect(open).not.toContain("gmail_");
   expect(open).toContain("without asking");
+  expect(text(row([account("ca_1111"), account("ca_2222")], "ca_2222"))).toContain("Account 1111 Account 2222"); // no names, still told apart
 });
 
 it("connects an app from its card", () => {

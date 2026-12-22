@@ -87,7 +87,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   const card = (app: CatalogApp) => <AppCard key={app.slug} app={app} busy={busy === app.slug || signIn.starting === app.slug} waiting={signIn.waiting === app.slug}
     blocked={!state || (hasKey && !ready)} connect={() => connect(app)} />;
   const row = (app: CatalogApp) => <ConnectedApp key={app.slug} api={api} app={app} connections={live.filter((item) => item.app === app.slug)}
-    busy={busy === app.slug || signIn.starting === app.slug || signIn.waiting === app.slug || !ready}
+    busy={busy === app.slug || signIn.starting === app.slug || !ready} waiting={signIn.waiting === app.slug}
     fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
     connect={() => connect(app)} again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, () => signIn.move(to, from), `Could not move your bots to ${app.name}.`)}
     remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
@@ -173,11 +173,13 @@ export function AppCard({ app, busy, waiting, blocked = false, connect }: {
 }
 
 /** Composio names an account like gmail_red-castle. The app's name is already next to it. */
-const accountName = ({ alias, app }: AppConnection) => alias?.replace(new RegExp(`^${app}_`, "i"), "") || "Account";
+const accountName = ({ id, alias, app }: AppConnection) => alias?.replace(new RegExp(`^${app}_`, "i"), "") || `Account ${id.slice(-4)}`;
 
 /** A connected app: its name, and a word only when something needs the owner. The rest opens on a click. */
-export function ConnectedApp({ api, app, connections, busy, fresh, connect, again, move, remove }: {
+export function ConnectedApp({ api, app, connections, busy, waiting = false, fresh, connect, again, move, remove }: {
   api: DesktopApi; app: CatalogApp; connections: AppConnection[]; busy: boolean;
+  /** A sign-in is open in the browser, so another cannot start. */
+  waiting?: boolean;
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
   connect: () => void; again: (account: string) => void; move: (to: AppConnection, from: string) => void; remove: (account: AppConnection) => void;
@@ -188,7 +190,7 @@ export function ConnectedApp({ api, app, connections, busy, fresh, connect, agai
   const [tools, setTools] = useState(false);
   useEffect(() => { if (fresh) setOpen(true); }, [fresh]);
   const signInAgain = (item: AppConnection) => <button type="button" className="button button-line app-connect"
-    aria-label={`Sign in again to ${app.name}${connections.length > 1 ? `, ${accountName(item)}` : ""}`} disabled={busy} onClick={() => again(item.id)}>Sign in again</button>;
+    aria-label={`Sign in again to ${app.name}${connections.length > 1 ? `, ${accountName(item)}` : ""}`} disabled={busy || waiting} onClick={() => again(item.id)}>Sign in again</button>;
   const only = !active.length && expired.length === 1 ? expired[0] : undefined;
   return <li>
     <div className="connected-row">
@@ -209,7 +211,7 @@ export function ConnectedApp({ api, app, connections, busy, fresh, connect, agai
       })}</ul>}
       {active.map((item) => <AppBots key={item.id} api={api} account={item} {...(active.length > 1 && { name: accountName(item) })} />)}
       <div className="connected-actions">
-        {active.length > 0 && <button type="button" className="quiet-button" disabled={busy} onClick={connect}>Add account</button>}
+        {active.length > 0 && <button type="button" className="quiet-button" disabled={busy || waiting} onClick={connect}>Add account</button>}
         {active.length > 0 && <button type="button" className="quiet-button" aria-expanded={tools} onClick={() => setTools(!tools)}>Actions</button>}
         {connections.length === 1 && <button type="button" className="quiet-button connected-remove" aria-label={`Remove ${app.name}`} disabled={busy} onClick={() => remove(connections[0]!)}>Remove</button>}
       </div>

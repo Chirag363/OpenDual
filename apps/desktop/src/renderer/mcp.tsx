@@ -112,10 +112,12 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
           <h4 className="apps-heading">Added</h4>
           <ul className="connected-list">{mine.map((server) => {
             const preset = presetOf(server.target);
+            // Two servers can share a listed address, so one the owner named keeps its name.
+            const title = preset?.name === server.name ? preset.title : server.name;
             return <li key={server.name} className="connected-row">
               <Logo id={preset ? presetLogo(preset) : ""} name={server.name} icon={Plug} />
-              <span className="app-text"><strong>{preset?.title ?? server.name}</strong>{!preset && <small title={server.target}>{server.target}</small>}</span>
-              <button type="button" className="icon-button" aria-label={`Remove ${preset?.title ?? server.name}`} title="Remove" onClick={() => {
+              <span className="app-text"><strong>{title}</strong>{!preset && <small title={server.target}>{server.target}</small>}</span>
+              <button type="button" className="icon-button" aria-label={`Remove ${title}`} title="Remove" onClick={() => {
                 setBusy(server.name);
                 void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))
                   .finally(() => setBusy(""));
