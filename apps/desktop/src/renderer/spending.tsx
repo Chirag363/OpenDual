@@ -80,7 +80,7 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
           <th scope="row">{nameOf(row.counterpartId)}</th><td>{row.model || "Not recorded"}<small>{providers[row.provider] ?? row.provider}</small></td><td>{compact.format(row.tokens)}</td><td>{costText(row)}</td>
         </tr>)}</tbody>
       </table>
-      <p className="settings-note">Estimated from Anthropic's list prices in November 2026, so your bill can differ. Other providers and a ChatGPT subscription show tokens only.</p>
+      <p className="settings-note">Estimated from Anthropic's list prices in December 2026, so your bill can differ. Other providers and a ChatGPT subscription show tokens only.</p>
       <button type="button" className="button button-line" onClick={exportCsv}>Export as CSV</button>
     </>}
     <p className="settings-note">To cap one bot, set a daily limit in its profile.</p>

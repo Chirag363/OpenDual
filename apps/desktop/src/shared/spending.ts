@@ -2,12 +2,12 @@ import type { Spending } from "@opendual/protocol";
 
 type Row = Spending["rows"][number];
 
-// Anthropic's list prices in US dollars per million tokens read and written, as of 3 November 2026.
+// Anthropic's list prices in US dollars per million tokens read and written, as of 22 December 2026.
 // ponytail: a fixed table that ages with each release; read prices from a service if owners rely on the estimate.
 const PRICES: Record<string, [number, number]> = {
   "claude-fable-5-2": [8, 40], "claude-fable-5-1": [10, 50], "claude-fable-5": [10, 50],
-  "claude-opus-5-5": [4, 20], "claude-opus-5": [5, 25], "claude-opus-4-8": [5, 25], "claude-opus-4-7": [5, 25], "claude-opus-4-6": [5, 25],
-  "claude-sonnet-5-5": [2, 10], "claude-sonnet-5": [2, 10], "claude-sonnet-4-6": [3, 15],
+  "claude-opus-5-6": [4, 20], "claude-opus-5-5": [4, 20], "claude-opus-5": [5, 25], "claude-opus-4-8": [5, 25], "claude-opus-4-7": [5, 25], "claude-opus-4-6": [5, 25],
+  "claude-sonnet-5-6": [2, 10], "claude-sonnet-5-5": [2, 10], "claude-sonnet-5": [2, 10], "claude-sonnet-4-6": [3, 15],
   "claude-haiku-5-5": [0.1, 0.5], "claude-haiku-4-5": [1, 5],
 };
 
