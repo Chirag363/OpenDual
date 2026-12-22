@@ -820,7 +820,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-3); transition: transform .15s; }
 .switch:checked { background: var(--accent); border-color: var(--accent); }
 .switch:checked::after { transform: translateX(14px); background: var(--on-accent); }
-.switch:disabled { opacity: .5; cursor: default; }
+.switch:disabled, .switch[aria-disabled="true"], .account-pick[aria-disabled="true"] { opacity: .5; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
 .chip-button { min-height: 24px; cursor: pointer; }
 .chip-button:hover:not(:disabled) { background: var(--raised); color: var(--text); }

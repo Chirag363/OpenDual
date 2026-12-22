@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { otherLogin, sameLogin } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -28,12 +28,23 @@ const count = (value: number, one: string) => `${value} ${one}${value === 1 ? ""
 const pausedNote = (paused: number) => paused ? ` A chat already had an automation for this account, so ${count(paused, "automation")} ${paused === 1 ? "is" : "are"} off.` : "";
 
 let last: Promise<unknown> = Promise.resolve();
+/** The apps whose accounts are being changed, one entry a change, and how many changes have ended. Shared by every screen. */
+let changes: { apps: readonly string[]; ended: number } = { apps: [], ended: 0 };
+const watchers = new Set<() => void>();
+export const accountChanges = () => changes;
+const watchChanges = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; };
+const setChanges = (next: typeof changes) => { changes = next; for (const watcher of watchers) watcher(); };
+
 /**
  * Runs changes to accounts one after another, whichever screen asked. Two at once could each move the bots to the copy
  * the other is about to delete; in turn, the host refuses the second because its account is gone.
  */
-export function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const next = last.then(work);
+export function inTurn<T>(app: string, work: () => Promise<T>): Promise<T> {
+  setChanges({ ...changes, apps: [...changes.apps, app] });
+  const next = last.then(work).finally(() => {
+    const at = changes.apps.indexOf(app);
+    setChanges({ apps: changes.apps.filter((_, index) => index !== at), ended: changes.ended + 1 });
+  });
   last = next.catch(() => {});
   return next;
 }
@@ -44,10 +55,9 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
   const [starting, setStarting] = useState("");
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState<{ account: AppConnection; again: boolean; text: string }>();
-  /** The app whose accounts are being changed: nothing else may touch them until that is done. */
-  const [joining, setJoining] = useState("");
-  /** Goes up whenever bots were given another account, so lists of them load again. */
-  const [moves, setMoves] = useState(0);
+  const { apps: changing, ended } = useSyncExternalStore(watchChanges, accountChanges, accountChanges);
+  /** The changes this screen's list of accounts includes. Lists of bots load again when it goes up. */
+  const [seen, setSeen] = useState(ended);
   const report = useRef(changed);
   report.current = changed;
 
@@ -68,14 +78,13 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     }
   }
 
-  async function alone<T>(app: string, work: () => Promise<T>): Promise<T> {
-    setJoining(app);
-    try {
-      return await inTurn(work);
-    } finally {
-      setJoining("");
-    }
-  }
+  // The change may have been started by a screen that is closed now, so this one asks for itself.
+  useEffect(() => {
+    if (seen === ended) return;
+    let live = true;
+    void api.apps().then((state) => { if (live) report.current(state); }, () => {}).finally(() => { if (live) setSeen(ended); });
+    return () => { live = false; };
+  }, [api, ended, seen]);
 
   /** Composio names an account only once it exists, so a sign-in that was given up never keeps a name taken. */
   async function giveName(account: AppConnection, name: string): Promise<boolean> {
@@ -95,7 +104,6 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
       return true;
     } catch (error) {
       setProblem(`Your bots use the working ${appName(account.app)} account now, but the other one could not be removed. ${errorText(error, "Remove it under Apps.")}`);
-      await api.apps().then((state) => report.current(state), () => {});
       return false;
     }
   }
@@ -108,7 +116,6 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
       let off = "";
       if (account.id !== from) {
         const { bots, automations, paused } = await api.moveAppAccess({ from, to: account.id });
-        setMoves((value) => value + 1);
         used = [bots.length && count(bots.length, "bot"), automations && count(automations, "automation")].filter(Boolean).join(" and ");
         off = pausedNote(paused);
       }
@@ -128,7 +135,6 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     for (const copy of copies) {
       try {
         paused += (await api.moveAppAccess({ from: copy.id, to: account.id })).paused;
-        setMoves((value) => value + 1);
       } catch (error) {
         setProblem(`${account.identity} is still connected more than once. ${errorText(error, "Try again.")}`);
         return false;
@@ -159,7 +165,7 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
         setProblem(`Signing in to ${appName(app)} did not finish. Try again.`);
         return;
       }
-      await alone(app, () => finish(outcome));
+      await inTurn(app, () => finish(outcome));
     };
     /** What a finished sign-in means for the accounts that were already here. */
     const finish = async (outcome: AppConnection) => {
@@ -196,8 +202,11 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
   }, [api, waiting]);
 
   return {
-    start, joining, moves,
-    move: (account: AppConnection, from: string) => alone(account.app, () => move(account, from)),
-    merge: (account: AppConnection, copies: readonly AppConnection[], text: string) => alone(account.app, () => merge(account, copies, text)),
+    start, moves: seen,
+    /** Whether an app's accounts are being changed, or were and this screen's list is still the old one: nothing may touch them. */
+    changing: (app: string) => changing.includes(app) || seen !== ended,
+    remove: (account: AppConnection) => inTurn(account.app, () => api.disconnectApp(account.id)),
+    move: (account: AppConnection, from: string) => inTurn(account.app, () => move(account, from)),
+    merge: (account: AppConnection, copies: readonly AppConnection[], text: string) => inTurn(account.app, () => merge(account, copies, text)),
     waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), naming: waiting?.name, starting, problem, done };
 }

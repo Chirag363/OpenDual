@@ -165,11 +165,11 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
             : !row.connected ? (apps?.error ? "Could not check the connection" : "Stopped working. Sign in with the same account.") : undefined,
           also.length > 0 && `Also used by ${also.join(", ")}`,
         )}>
-        {moved && row.account && !row.connected && !apps?.error && <button type="button" className="quiet-button" disabled={disabled || Boolean(signIn.waiting || signIn.starting)}
+        {moved && row.account && !row.connected && !apps?.error && <button type="button" className="quiet-button" disabled={disabled || Boolean(signIn.waiting || signIn.starting) || signIn.changing(row.app)}
           onClick={() => void signIn.start(row.app, row.account)}>Sign in again</button>}
         {row.account ? <Switch label={`Let ${name} use ${row.name}${which ? ` ${which}` : ""}`} on={row.access !== "none"} disabled={disabled || (!row.connected && row.access === "none")}
           change={(on) => change({ apps: withApp(grants.apps, row, on ? "write" : "none") })} />
-          : <button type="button" className="button button-line" disabled={disabled || Boolean(signIn.waiting || signIn.starting)} onClick={() => void signIn.start(row.app)}>Connect</button>}
+          : <button type="button" className="button button-line" disabled={disabled || Boolean(signIn.waiting || signIn.starting) || signIn.changing(row.app)} onClick={() => void signIn.start(row.app)}>Connect</button>}
       </Ability>;
     })}
 

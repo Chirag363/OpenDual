@@ -4,7 +4,7 @@ import { DEFAULT_COUNTERPART_ID, otherLogin, sameLogin, type CounterpartProfile 
 import type { AppConnection, DesktopApi } from "../src/shared/bridge.ts";
 import { botsFor } from "../src/renderer/app-bots.tsx";
 import { appAccountName } from "../src/renderer/app-name.ts";
-import { inTurn, signInOutcome } from "../src/renderer/app-sign-in.ts";
+import { accountChanges, inTurn, signInOutcome } from "../src/renderer/app-sign-in.ts";
 import { AppCard, ConnectedApp } from "../src/renderer/apps.tsx";
 
 const account = (id: string, status = "ACTIVE", app = "gmail"): AppConnection => ({ id, app, status, alias: null });
@@ -65,13 +65,17 @@ it("offers to keep one when the same Google account is connected twice", () => {
 });
 
 it("changes accounts one at a time, also after one failed", async () => {
+  const { ended } = accountChanges();
   const steps: string[] = [];
   const work = (name: string, fails = false) => () => {
     steps.push(`${name} starts`);
     return Promise.resolve().then(() => { steps.push(`${name} ends`); if (fails) throw new Error(name); });
   };
-  const first = inTurn(work("a", true));
-  await Promise.all([expect(first).rejects.toThrow("a"), inTurn(work("b"))]);
+  const first = inTurn("gmail", work("a", true));
+  const second = inTurn("slack", work("b"));
+  expect(accountChanges().apps).toEqual(["gmail", "slack"]); // every screen keeps both from being touched
+  await Promise.all([expect(first).rejects.toThrow("a"), second]);
+  expect(accountChanges()).toEqual({ apps: [], ended: ended + 2 });
   expect(steps).toEqual(["a starts", "a ends", "b starts", "b ends"]);
 });
 

@@ -90,12 +90,12 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   const card = (app: CatalogApp) => <AppCard key={app.slug} app={app} busy={busy === app.slug || signIn.starting === app.slug} waiting={signIn.waiting === app.slug}
     blocked={!state || (hasKey && !ready)} connect={() => connect(app)} />;
   const row = (app: CatalogApp) => <ConnectedApp key={app.slug} api={api} app={app} connections={live.filter((item) => item.app === app.slug)}
-    busy={busy === app.slug || signIn.starting === app.slug || signIn.joining === app.slug || !ready} waiting={signIn.waiting === app.slug} moves={signIn.moves}
+    busy={busy === app.slug || signIn.starting === app.slug || signIn.changing(app.slug) || !ready} waiting={signIn.waiting === app.slug} moves={signIn.moves}
     fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
     connect={(name) => connect(app, name)} rename={(account, name) => act(app.slug, async () => setState(await api.nameAppAccount({ account: account.id, name })), "Could not save the name.")}
     again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, async () => { await signIn.move(to, from); }, `Could not move your bots to ${app.name}.`)}
     join={(keep, spares) => void act(app.slug, async () => { await signIn.merge(keep, spares, `${keep.identity} is one account now. Your bots keep their access.`); }, `Could not join the ${app.name} accounts.`)}
-    remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
+    remove={(account) => void act(app.slug, async () => setState(await signIn.remove(account)), `Could not remove ${app.name}.`)} />;
 
   return (
     <div className="apps">
