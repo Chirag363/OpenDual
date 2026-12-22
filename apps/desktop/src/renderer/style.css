@@ -426,29 +426,43 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .device-list small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
 .device-list .connected small::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: var(--success); vertical-align: 1px; }
 .settings fieldset > .apps-heading { margin-top: 24px; }
-.settings fieldset > .catalog-groups { margin-top: 20px; }
 .settings fieldset > .catalog-search { margin-top: 12px; }
 .apps-heading { margin: 24px 0 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
 .app-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app-card { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 10px 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.app-card-on { border-color: color-mix(in srgb, var(--success) 35%, transparent); }
-.app-grid-wide { grid-template-columns: minmax(0, 1fr); }
-.app-card-open { flex-wrap: wrap; }
-.app-card-open > .app-text { min-width: 150px; }
-.app-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
-.app-actions .quiet-button { min-height: 30px; padding: 0 8px; }
-.app-actions .quiet-button:hover, .app-actions .quiet-button[aria-expanded="true"] { background: var(--raised); color: var(--text); text-decoration: none; }
+/* The + is the button; it covers its card, so a click anywhere counts. */
+.app-card:has(.app-add) { position: relative; }
+.app-add::after, .connected-name::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.app-card:has(.app-add:not(:disabled)):hover { border-color: var(--line-strong); }
+.app-card:has(.app-add:focus-visible) { outline: 2px solid var(--live); outline-offset: 2px; }
+.app-card .app-add:not(:disabled):active { transform: none; }
+.app-add:focus-visible { outline: 0; }
+.connected-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.connected-list > li + li { border-top: 1px solid var(--line); }
+.connected-row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; }
+.connected-row > svg { flex: none; width: 16px; height: 16px; color: var(--text-3); }
+.connected-row:has([aria-expanded="true"]) > svg { transform: rotate(180deg); }
+.connected-row > small { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; }
+.connected-row > small .dot { width: 6px; height: 6px; }
+.connected-row .app-connect { position: relative; z-index: 1; }
+.connected-name { flex: 1; min-width: 0; text-align: start; font-size: 13px; font-weight: 500; }
+.connected-name:focus-visible { outline: 0; }
+.connected-name:focus-visible::after { outline: 2px solid var(--live); outline-offset: -2px; }
+.connected-panel { display: grid; gap: 16px; padding: 4px 12px 12px 56px; }
+.connected-actions { display: flex; gap: 16px; }
+.connected-actions .quiet-button { min-height: 32px; }
+.connected-actions .connected-remove { margin-inline-start: auto; }
+.connected-panel .grant { padding-inline: 0; }
+.connected-panel .app-bots .settings-note { margin-block: 4px 8px; }
+.settings fieldset > .catalog-heading { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 8px; }
+.catalog-heading h4 { color: var(--text-2); font-size: 12px; font-weight: 500; }
 .settings .catalog-search { margin: 12px 0 0; padding: 0 12px; }
 .settings .catalog-search input { min-height: 36px; }
 .catalog-search svg { flex: none; width: 16px; height: 16px; }
-.catalog-groups { display: flex; flex-wrap: wrap; gap: 6px; margin: 20px 0 10px; }
-.catalog-groups button { min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
-.catalog-groups button:hover { border-color: var(--line-strong); color: var(--text); }
-.catalog-groups button[aria-pressed="true"] { border-color: var(--line-strong); background: var(--raised); color: var(--text); }
-.app-accounts { list-style: none; width: 100%; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
-.app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 36px; font-size: 13px; }
-.app-accounts li > span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
-.app-accounts small { color: var(--text-3); }
+.app-accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 36px; font-size: 13px; }
+.app-accounts li > span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.app-accounts small { margin-inline-start: 8px; color: var(--text-3); font-size: 12px; }
 .app-bots h4 { font-size: 13px; font-weight: 500; }
 .app-bots .grant { cursor: pointer; }
 .app-tools { display: grid; gap: 8px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line); }

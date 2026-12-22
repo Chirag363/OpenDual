@@ -14,7 +14,7 @@ export function botsFor(app: string, profiles: readonly CounterpartProfile[], su
 }
 
 /** Which bots may use one connected account, right where it was connected. */
-export function AppBots({ api, account }: { api: DesktopApi; account: AppConnection }) {
+export function AppBots({ api, account, name: which }: { api: DesktopApi; account: AppConnection; /** Set when the app has several accounts. */ name?: string }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>();
   const [suits, setSuits] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [saving, setSaving] = useState("");
@@ -46,14 +46,14 @@ export function AppBots({ api, account }: { api: DesktopApi; account: AppConnect
 
   const bots = profiles && botsFor(account.app, profiles, suits);
   return <div className="app-bots">
-    <h4>Who can use {account.alias ? `${name} (${account.alias})` : name}</h4>
-    <p className="settings-note">Your Dual already can. A bot you turn on can read it and act in it, including sending and deleting, without asking.</p>
+    <h4>Bots that can use {which ?? "it"}</h4>
+    <p className="settings-note">They can read, send and delete without asking. Your Dual always can.</p>
     {problem && <p className="inline-error" role="alert">{problem}</p>}
     {!bots && !problem && <SkeletonRows rows={2} compact label="Loading bots" />}
     {bots?.length === 0 && <p className="key-state">You have no bots yet. Add one from the sidebar.</p>}
     {bots?.map(({ bot, suited }) => <label className="grant" key={bot.id}>
       <span className="grant-text"><strong>{bot.name}</strong>{suited && <span>Suits this job</span>}</span>
-      <input type="checkbox" role="switch" className="switch" aria-label={`Let ${bot.name} use ${name}`} disabled={Boolean(saving)}
+      <input type="checkbox" role="switch" className="switch" aria-label={`Let ${bot.name} use ${name}${which ? ` ${which}` : ""}`} disabled={Boolean(saving)}
         checked={Boolean(bot.apps?.some((grant) => grant.account === account.id))} onChange={(event) => void allow(bot, event.target.checked)} />
     </label>)}
   </div>;

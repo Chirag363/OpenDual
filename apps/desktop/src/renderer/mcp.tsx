@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { Plug, Search, Server, Terminal } from "lucide-react";
+import { Plug, Plus, Search, Server, Terminal, Trash2 } from "lucide-react";
 import { Logo } from "./logo.tsx";
 import { findServers, mcpPresets, presetLogo, presetOf, type McpPreset } from "./mcp-catalog.ts";
 import type { DesktopApi, McpServerInfo } from "../shared/bridge.ts";
@@ -99,7 +99,7 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
     <div>
       <fieldset disabled={Boolean(busy)}>
         <legend>MCP servers</legend>
-        <p className="settings-note">Give OpenDual tools from any server that speaks MCP. Adding one checks that it answers, then restarts OpenDual.
+        <p className="settings-note">Extra tools for your Dual. Adding one restarts OpenDual.
           {remote && ` These are ${remote}'s own, separate from this computer's.`}</p>
         <label className="settings-search catalog-search"><Search aria-hidden="true" />
           <input type="search" aria-label="Search MCP servers" placeholder="Search servers, for example GitHub" maxLength={100} value={query}
@@ -110,17 +110,16 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
 
         {mine.length > 0 && <>
           <h4 className="apps-heading">Added</h4>
-          <ul className="app-grid app-grid-wide">{mine.map((server) => {
+          <ul className="connected-list">{mine.map((server) => {
             const preset = presetOf(server.target);
-            return <li key={server.name} className="app-card app-card-on">
+            return <li key={server.name} className="connected-row">
               <Logo id={preset ? presetLogo(preset) : ""} name={server.name} icon={Plug} />
-              <span className="app-text"><strong>{preset?.title ?? server.name}</strong>
-                <small title={server.target}><span className="dot dot-green" aria-hidden="true" />{server.target}{server.signedIn ? ", token saved" : ""}</small></span>
-              <span className="app-actions"><button type="button" className="quiet-button" aria-label={`Remove ${preset?.title ?? server.name}`} onClick={() => {
+              <span className="app-text"><strong>{preset?.title ?? server.name}</strong>{!preset && <small title={server.target}>{server.target}</small>}</span>
+              <button type="button" className="icon-button" aria-label={`Remove ${preset?.title ?? server.name}`} title="Remove" onClick={() => {
                 setBusy(server.name);
                 void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))
                   .finally(() => setBusy(""));
-              }}>Remove</button></span>
+              }}><Trash2 aria-hidden="true" /></button>
             </li>;
           })}</ul>
         </>}
@@ -128,16 +127,15 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
           <h4 className="apps-heading">{label}</h4>
           <ul className="app-grid">{presets.map((preset) => <li key={preset.name} className="app-card">
             <Logo id={presetLogo(preset)} name={preset.title} />
-            <span className="app-text"><strong>{preset.title}</strong><small>{preset.about}</small></span>
-            <button type="button" className="button button-line app-connect" aria-label={`${busy === preset.name ? "Checking" : "Add"} ${preset.title}`} onClick={() => pick(preset)}>{busy === preset.name ? "Checking" : "Add"}</button>
+            <span className="app-text"><strong>{preset.title}</strong><small>{busy === preset.name ? "Checking" : preset.about}</small></span>
+            <button type="button" className="icon-button app-add" aria-label={`Add ${preset.title}`} onClick={() => pick(preset)}><Plus aria-hidden="true" /></button>
           </li>)}</ul>
         </Fragment>)}
         {wanted && !lists.length && !mine.length && <p className="key-state" role="status">No server matches “{wanted}”. If you know its address, add it below.</p>}
 
         {!tokenFor && addForm}
-        <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
         <p className="settings-note">{remote ? `Tokens entered here are saved on ${remote}, where only OpenDual can read them. A server takes web addresses only, not commands.`
-          : "Server settings are saved in tools.json. Tokens entered here are encrypted for this device."}</p>
+          : "Tokens are encrypted on this device."} Logos belong to their owners.</p>
       </fieldset>
     </div>
   );

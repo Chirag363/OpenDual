@@ -87,5 +87,5 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     // Only a new sign-in starts a new watch.
   }, [api, waiting]);
 
-  return { start, move, waiting: waiting?.app ?? "", starting, problem, done };
+  return { start, move, waiting: waiting?.app ?? "", again: Boolean(waiting?.replaces), starting, problem, done };
 }

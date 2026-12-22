@@ -11,9 +11,9 @@ export const guide: readonly { id: (typeof topicIds)[number]; title: string; tex
 A Claude subscription can't be used; Claude needs an API key. Each bot can have its own model, and one chat can use a different one.` },
   { id: "apps", title: "Connect Gmail, Calendar and other apps", text: `1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
 2. Search for the app at the top, or pick a kind such as **Files and docs**, and choose **Connect**, then sign in on the page that opens in your browser.
-3. Choose **Bots** on the app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
+3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
-If an account stops working, choose **Sign in again** on the app. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.` },
+If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.` },
   { id: "automations", title: "Automations and reminders", text: `Ask in a chat, for example "every weekday at 8, summarize my new email", or open **Automations** in the sidebar and choose **New automation**. There you can also edit, pause, run or delete one, and see reminders.
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
