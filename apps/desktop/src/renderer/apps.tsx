@@ -17,7 +17,8 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   const [key, setKey] = useState("");
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState(POPULAR);
-  const [more, setMore] = useState<CatalogApp[]>([]);
+  /** What Composio's own search answered, and to which words. No apps: it could not be asked. */
+  const [looked, setLooked] = useState<{ query: string; apps?: CatalogApp[] }>();
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [askedFor, setAskedFor] = useState("");
@@ -52,12 +53,11 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
 
   // Composio's own search adds apps that are newer than the list here.
   useEffect(() => {
-    setMore([]);
     if (!ready || wanted.length < 2) return;
     let current = true;
     const timer = setTimeout(() => void api.searchApps(wanted).then((found) => {
-      if (current) setMore(found.filter(({ slug }) => !catalogApps.has(slug)).map(({ slug, name, description }) => ({ slug, name, about: description })));
-    }).catch(() => {}), 400); // the list here still answers
+      if (current) setLooked({ query: wanted, apps: found.filter(({ slug }) => !catalogApps.has(slug)).map(({ slug, name, description }) => ({ slug, name, about: description })) });
+    }).catch(() => { if (current) setLooked({ query: wanted }); }), 400); // the list here still answers
     return () => { current = false; clearTimeout(timer); };
   }, [api, ready, wanted]);
 
@@ -77,7 +77,9 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   }, "Could not save the key.");
 
   const connected = [...new Set(live.map((item) => item.app))].map((slug): CatalogApp => catalogApps.get(slug) ?? { slug, name: appName(slug), about: "" });
-  const found = [...findApps(wanted), ...more];
+  const answer = looked?.query === wanted ? looked : undefined;
+  const searching = ready && wanted.length >= 2 && !answer;
+  const found = [...findApps(wanted), ...answer?.apps ?? []];
   const others = (wanted ? found : group === POPULAR ? popularApps.map((slug) => catalogApps.get(slug)!) : appGroups.find(({ label }) => label === group)!.apps)
     .filter(({ slug }) => !live.some((item) => item.app === slug));
   const mine = wanted ? connected.filter(({ slug, name }) => found.some((app) => app.slug === slug) || name.toLowerCase().includes(wanted.toLowerCase())) : connected;
@@ -86,7 +88,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
     const accounts = live.filter((item) => item.app === app.slug);
     return <AppCard key={app.slug} api={api} app={app} connections={accounts} busy={busy === app.slug || signIn.starting === app.slug}
       waiting={signIn.waiting === app.slug} fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
-      connect={() => connect(app)} again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, () => signIn.move(to, from), `Could not move your bots to ${app.name}.`)}
+      blocked={!state || (hasKey && !ready)} connect={() => connect(app)} again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, () => signIn.move(to, from), `Could not move your bots to ${app.name}.`)}
       remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
   };
 
@@ -129,7 +131,9 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
         </div>}
         {wanted && others.length > 0 && <h4 className="apps-heading">{mine.length ? "More apps" : "Apps"}</h4>}
         {others.length > 0 && <ul className="app-grid">{others.map(card)}</ul>}
-        {wanted && !others.length && !mine.length && <p className="key-state" role="status">No app matches “{wanted}”. If it has an MCP server, add it under MCP servers.</p>}
+        {wanted && !others.length && !mine.length && <p className="key-state" role="status">{searching ? "Searching" : !hasKey ? `“${wanted}” is not in this list. Turn on apps to search for newer ones too.`
+          : answer && !answer.apps ? `“${wanted}” is not in this list, and the search for newer apps did not answer. Try again.`
+            : `No app matches “${wanted}”. If it has an MCP server, add it under MCP servers.`}</p>}
         {!wanted && !others.length && <p className="key-state">You connected all of these.</p>}
         <p className="settings-note">Logos belong to their owners, who are not connected with OpenDual and do not endorse it.</p>
         {!state && !problem && <SkeletonRows rows={3} label="Loading apps" />}
@@ -152,8 +156,10 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   );
 }
 
-export function AppCard({ api, app, connections, busy, waiting, fresh, connect, again, move, remove }: {
+export function AppCard({ api, app, connections, busy, waiting, blocked = false, fresh, connect, again, move, remove }: {
   api: DesktopApi; app: CatalogApp; connections: AppConnection[]; busy: boolean; waiting: boolean;
+  /** The accounts are not known, so no new one can be added. */
+  blocked?: boolean;
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
   connect: () => void; again: (account: string) => void; move: (to: AppConnection, from: string) => void; remove: (account: AppConnection) => void;
@@ -173,20 +179,20 @@ export function AppCard({ api, app, connections, busy, waiting, fresh, connect, 
         : waiting ? "Waiting for sign-in" : expired.length ? "Sign in again to keep using it" : app.about}</small>
     </span>
     {active.length > 0 ? <span className="app-actions">
-      <button type="button" className="quiet-button" aria-expanded={shown === "bots"} onClick={() => toggle("bots")}>Bots</button>
-      <button type="button" className="quiet-button" aria-expanded={shown === "tools"} onClick={() => toggle("tools")}>Actions</button>
-      <button type="button" className="quiet-button" disabled={busy || waiting} onClick={connect}>Add account</button>
-      {active.length === 1 && <button type="button" className="quiet-button" disabled={busy} onClick={() => remove(active[0]!)}>Remove</button>}
+      <button type="button" className="quiet-button" aria-label={`Bots for ${app.name}`} aria-expanded={shown === "bots"} onClick={() => toggle("bots")}>Bots</button>
+      <button type="button" className="quiet-button" aria-label={`Actions of ${app.name}`} aria-expanded={shown === "tools"} onClick={() => toggle("tools")}>Actions</button>
+      <button type="button" className="quiet-button" aria-label={`Add account to ${app.name}`} disabled={busy || waiting || blocked} onClick={connect}>Add account</button>
+      {active.length === 1 && <button type="button" className="quiet-button" aria-label={`Remove ${app.name}`} disabled={busy} onClick={() => remove(active[0]!)}>Remove</button>}
     </span>
-      : !expired.length && <button type="button" className="button button-line app-connect" disabled={busy || waiting} onClick={connect}>{busy ? "Opening" : "Connect"}</button>}
+      : !expired.length && <button type="button" className="button button-line app-connect" aria-label={`${busy ? "Opening" : "Connect"} ${app.name}`} disabled={busy || waiting || blocked} onClick={connect}>{busy ? "Opening" : "Connect"}</button>}
     {(expired.length > 0 || active.length > 1) && <ul className="app-accounts">
       {active.length > 1 && active.map((item) => <li key={item.id}><span>{label(item)}</span>
-        <button type="button" className="quiet-button" disabled={busy} onClick={() => remove(item)}>Remove</button></li>)}
+        <button type="button" className="quiet-button" aria-label={`Remove ${label(item)}`} disabled={busy} onClick={() => remove(item)}>Remove</button></li>)}
       {expired.map((item) => <li key={item.id}><span>{label(item)} <small>stopped working. Sign in with the same account</small></span>
-        <button type="button" className="button button-line" disabled={busy || waiting} onClick={() => again(item.id)}>Sign in again</button>
+        <button type="button" className="button button-line" aria-label={`Sign in again to ${label(item)}`} disabled={busy || waiting || blocked} onClick={() => again(item.id)}>Sign in again</button>
         {active.map((next) => <button type="button" key={next.id} className="quiet-button" disabled={busy} onClick={() => move(next, item.id)}>
           Use {active.length > 1 ? label(next) : "the connected account"} instead</button>)}
-        <button type="button" className="quiet-button" disabled={busy} onClick={() => remove(item)}>Remove</button></li>)}
+        <button type="button" className="quiet-button" aria-label={`Remove ${label(item)}`} disabled={busy} onClick={() => remove(item)}>Remove</button></li>)}
     </ul>}
     {shown === "bots" && <div className="app-tools">{active.map((item) => <AppBots key={item.id} api={api} account={item} />)}</div>}
     {shown === "tools" && <AppTools api={api} app={app} />}

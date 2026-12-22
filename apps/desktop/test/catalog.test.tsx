@@ -38,6 +38,7 @@ it("has a logo and a safe address for every MCP server", () => {
 it("puts the search above the lists on both screens", () => {
   for (const [html, first] of [[renderToStaticMarkup(<AppsSection api={{} as DesktopApi} />), "Gmail"], [renderToStaticMarkup(<McpSection api={{} as DesktopApi} />), "Exa"]] as const) {
     expect(html.indexOf('type="search"')).toBeGreaterThan(0);
+    if (first === "Gmail") expect(html).toMatch(/<button[^>]*aria-label="Connect Gmail"[^>]*disabled/); // the accounts are not read yet
     expect(html.indexOf('type="search"')).toBeLessThan(html.indexOf(`>${first}<`));
   }
 });

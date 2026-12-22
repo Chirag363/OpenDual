@@ -27,6 +27,7 @@ it("offers to sign in again when an app stopped working, instead of looking neve
   const card = (connections: AppConnection[]) => renderToStaticMarkup(<AppCard api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "Read and send email" }}
     connections={connections} busy={false} waiting={false} connect={() => {}} again={() => {}} move={() => {}} remove={() => {}} />);
   expect(card([])).toContain(">Connect<");
+  expect(card([])).toContain('aria-label="Connect Gmail"');
   expect(card([account("old", "EXPIRED")])).toContain("Sign in again");
   expect(card([account("old", "EXPIRED")])).not.toContain(">Connect<");
   expect(card([account("old", "EXPIRED"), account("next")])).toContain("Use the connected account instead"); // a sign-in that was interrupted

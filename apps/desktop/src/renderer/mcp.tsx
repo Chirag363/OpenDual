@@ -116,7 +116,7 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
               <Logo id={preset ? presetLogo(preset) : ""} name={server.name} icon={Plug} />
               <span className="app-text"><strong>{preset?.title ?? server.name}</strong>
                 <small title={server.target}><span className="dot dot-green" aria-hidden="true" />{server.target}{server.signedIn ? ", token saved" : ""}</small></span>
-              <span className="app-actions"><button type="button" className="quiet-button" onClick={() => {
+              <span className="app-actions"><button type="button" className="quiet-button" aria-label={`Remove ${preset?.title ?? server.name}`} onClick={() => {
                 setBusy(server.name);
                 void api.removeMcpServer(server.name).then(setServers, (error: unknown) => setProblem(message(error, "Could not remove the server.")))
                   .finally(() => setBusy(""));
@@ -129,7 +129,7 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
           <ul className="app-grid">{presets.map((preset) => <li key={preset.name} className="app-card">
             <Logo id={presetLogo(preset)} name={preset.title} />
             <span className="app-text"><strong>{preset.title}</strong><small>{preset.about}</small></span>
-            <button type="button" className="button button-line app-connect" onClick={() => pick(preset)}>{busy === preset.name ? "Checking" : "Add"}</button>
+            <button type="button" className="button button-line app-connect" aria-label={`${busy === preset.name ? "Checking" : "Add"} ${preset.title}`} onClick={() => pick(preset)}>{busy === preset.name ? "Checking" : "Add"}</button>
           </li>)}</ul>
         </Fragment>)}
         {wanted && !lists.length && !mine.length && <p className="key-state" role="status">No server matches “{wanted}”. If you know its address, add it below.</p>}
