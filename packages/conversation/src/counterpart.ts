@@ -82,12 +82,21 @@ export function proposalFacts({ templateId, area }: Pick<CounterpartProposal, "t
   ];
 }
 
+type Edit = { find: string; replace: string };
+const isEdit = (item: unknown): item is Edit => typeof (item as Edit | null)?.find === "string" && typeof (item as Edit).replace === "string";
+
 /** A file write reads as the lines it adds, a proposed Dual in words, and anything else as its full input. */
 export function approvalPreview(approval: Approval): { kind: "diff" | "text" | "json"; lines: string[]; more: number } {
-  const input = approval.input as { path?: unknown; content?: unknown } | null;
+  const input = approval.input as { path?: unknown; content?: unknown; edits?: unknown } | null;
   if (approval.tool === "write_file" && typeof input?.path === "string" && typeof input.content === "string") {
     const lines = visible(input.content).split("\n");
     return { kind: "diff", lines: [`+++ ${visible(input.path)}`, ...lines.slice(0, PREVIEW_LINES).map((line) => `+ ${line}`)], more: Math.max(0, lines.length - PREVIEW_LINES) };
+  }
+  const edits = approval.tool === "write_file" && typeof input?.path === "string" && Array.isArray(input.edits) && input.edits.every(isEdit) ? input.edits : undefined;
+  if (edits?.length) {
+    const lines = edits.flatMap(({ find, replace }, index) => [
+      ...(index ? ["", ""] : []), ...visible(find).split("\n").map((line) => `- ${line}`), ...visible(replace).split("\n").map((line) => `+ ${line}`)]);
+    return { kind: "diff", lines: [`+++ ${visible(input!.path as string)}`, ...lines.slice(0, PREVIEW_LINES)], more: Math.max(0, lines.length - PREVIEW_LINES) };
   }
   const proposal = approval.tool === PROPOSE_COUNTERPART ? counterpartProposalSchema.safeParse(approval.input).data : undefined;
   if (proposal) {

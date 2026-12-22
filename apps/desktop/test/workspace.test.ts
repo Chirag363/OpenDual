@@ -41,6 +41,8 @@ it("names who asks and previews a file write as added lines, with hidden directi
   const long = approvalPreview(approval("write_file", { path: "a", content: Array(50).fill("l").join("\n") }));
   expect(long.lines).toHaveLength(41);
   expect(long.more).toBe(10);
+  const edit = approval("write_file", { path: "a.ts", edits: [{ find: "old\u202e", replace: "new\nline" }] });
+  expect(approvalPreview(edit)).toEqual({ kind: "diff", lines: ["+++ a.ts", "- old\\u202e", "+ new", "+ line"], more: 0 });
   expect(approvalPreview(approval("save", { text: "x" })).kind).toBe("json");
 });
 

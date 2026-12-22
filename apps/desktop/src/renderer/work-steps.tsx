@@ -56,8 +56,8 @@ function pathOf(input: unknown): string | undefined {
 const verbs: Record<string, (path: string | undefined, input: unknown) => string> = {
   list_files: (path) => path ? `Listed ${path}` : "Listed project files",
   git_changes: () => "Read the code changes",
-  read_file: (path) => `Read ${path ?? "a file"}`,
-  write_file: (path) => `Wrote ${path ?? "a file"}`,
+  read_file: (path, input) => (input as { search?: unknown } | null)?.search ? `Searched ${!path || path === "." ? "project files" : path}` : `Read ${path ?? "a file"}`,
+  write_file: (path, input) => `${(input as { edits?: unknown } | null)?.edits ? "Edited" : "Wrote"} ${path ?? "a file"}`,
   remember: () => "Saved a fact to memory",
   forget: () => "Forgot a fact",
   recall: () => "Searched its memory",
