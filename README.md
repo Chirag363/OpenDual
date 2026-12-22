@@ -23,7 +23,7 @@
 
 <img src="docs/assets/logo.svg" alt="" width="56" align="left">
 
-**OpenDual is your open-source digital counterpart.** It is a personal AI agent that runs on your own machine. It does real work with tools, remembers what matters to you, keeps track of what you promised, and asks before it acts. You talk to it from the desktop, the terminal or your phone, and you choose the model it thinks with.
+**OpenDual is your open-source digital counterpart.** It is a personal AI agent that runs on your own machine. It does real work with tools, remembers what matters to you, keeps track of what you promised, and uses only what you gave it. You talk to it from the desktop, the terminal or your phone, and you choose the model it thinks with.
 
 <br clear="left">
 
@@ -32,11 +32,12 @@
 | | |
 |---|---|
 | 💬 **Chat that gets things done** | A desktop app and a terminal client. Replies stream in, and a run timeline shows every tool call, decision and outcome. |
-| ✋ **You approve the actions** | Each tool has an action class (read, write, external, commitment). You decide what is allowed, what asks first, and what is never allowed. |
+| 🧑‍💼 **One Dual, bots for each part of your work** | Say what you do, such as senior engineer, founder or sales. Your Dual takes on your standards and voice, and its bots each do one job: a code reviewer, a status reporter, an inbox sorter. |
+| ✋ **You choose what each bot can use** | A new bot has no access to files, apps or the web. What you turn on it uses without asking again, and its activity shows everything it did. |
 | 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
 | 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web pages by address, a desktop shell tool, and any MCP server you add in Settings. |
-| 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can chat with any of your counterparts, see who is waiting for you, and approve actions from the phone. |
+| 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can set up your Dual, chat with any of your bots, and see who is working or waiting for you. |
 | 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT subscription**. |
 | 🧪 **Evals** | Scripted scenarios cover every guard and policy outcome. A real run can be turned into a redacted regression test. |
 
@@ -68,7 +69,7 @@ pnpm desktop
 
 The development app rebuilds and restarts when its source changes. Unsaved work in the app may be lost on restart.
 
-First-run setup asks who you are, which model to use and which folder to work in. It checks that an API key or a local model answers before you continue. Then try saving a note and approve the write. If something goes wrong later, open **Settings → Status**.
+First-run setup asks who you are and what you do, suggests areas and bots for your work, then asks which model to use and what the bots may reach. It checks that an API key or a local model answers before you continue, and ends with a first job to send. If something goes wrong later, open **Settings → Status**.
 
 To build an installer, run `pnpm desktop:package`. It writes `apps/desktop/dist/installer/OpenDual-Setup-<version>-x64.exe`.
 
@@ -81,9 +82,9 @@ pnpm host     # terminal 1: the local host
 pnpm chat     # terminal 2: the chat client
 ```
 
-To talk to one of your other counterparts, run `pnpm chat --counterpart Atlas`. `pnpm chat --list` shows who you have. Counterparts and what they may use are saved by the host, so chats here follow the same rules as the desktop.
+To talk to one of your bots, run `pnpm chat --counterpart Atlas`. `pnpm chat --list` shows who you have, by area. Bots and what they may use are saved by the host, so chats here follow the same rules as the desktop.
 
-For a single terminal, run `pnpm chat --direct`. It has no counterparts: it is a standalone assistant with its own basic tools. Conversations, notes and run logs stay in `.opendual/`.
+For a single terminal, run `pnpm chat --direct`. It has no bots: it is a standalone assistant with its own basic tools. Conversations, notes and run logs stay in `.opendual/`.
 
 #### Phone
 
@@ -175,7 +176,7 @@ The **host** listens only on your own machine. Phones never reach it directly: a
 
 ## Safety by design
 
-- **Approvals first:** writes, external actions and commitments ask by default. Commitments always ask, and a follow-up draft is never sent on its own.
+- **You give access, bot by bot:** nothing is on until you turn it on, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things. A new bot suggested in chat always waits for your yes.
 - **Bounded runs:** every run has guards for step limits, token budgets, deadlines, repeated calls and error streaks, plus a provider circuit breaker.
 - **Local and private:** the host listens only on loopback, keys are encrypted with the operating system's credential store, and provider errors are redacted before they are saved or shown.
 - **Your data stays yours:** conversations, memory and logs live in a local SQLite database and data folder that only you can read.

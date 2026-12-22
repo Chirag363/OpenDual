@@ -11,16 +11,20 @@ OpenDual runs on your own computer. The installer sets up the desktop app; the f
 
 ## First run
 
-There is no account and no sign-up. Setup has four steps, and each is saved as you go. The two circles are you and your Dual: they come together as setup goes on. If you close the app partway through, it picks up where you stopped.
+There is no account and no sign-up. What you choose is kept on this computer as you go. The two circles are you and your Dual: they come together as setup goes on. If you close the app partway through, it picks up where you stopped.
 
 1. **You:** your name and time zone.
-2. **Model:** where OpenDual's answers come from.
+2. **Your work:** pick what you do, such as senior engineer, founder or sales, or name it yourself.
+3. **Areas:** the parts of your week, such as Coding or Planning. Keep, rename, remove or add them.
+4. **How you work:** how your Dual should talk, what good work means to you, and what it must never do. Every bot follows this.
+5. **Your bots:** tick the ones you want in each area. You can add more later.
+6. **Model:** where OpenDual's answers come from.
    - **ChatGPT subscription** uses the plan you already have. Choose **Connect ChatGPT**, sign in on OpenAI's page in your browser, and come back once it says connected. This sign-in is OpenDual's own, even if you already use Codex in a terminal. It needs OpenAI's Codex app; if that is missing, setup links to it. Apps you connected in ChatGPT are not used; connect them in **Settings → Apps**.
    - **An API key** from Anthropic, OpenAI, Google and others. Pick the provider, paste the key and choose **Connect**.
    - **A model on this computer** uses Ollama or LM Studio and needs no key.
    - If you can't connect yet, choose **Do this later** and finish in **Settings**.
-3. **Project folder:** the folder OpenDual's file tools work in, such as a code project or a folder of documents. You can skip this and change it later in **Settings → Project folder**.
-4. **First task:** pick one to send, or create a counterpart such as a Senior Developer. OpenDual asks before it saves or changes anything; choose **Approve** on the card that appears.
+7. **Access:** the folder OpenDual's file tools work in, and which of your bots may read files, save files or open web pages. Everything is off until you turn it on, and what you turn on runs without asking again. You can change it later in **Settings → Project folder** and in each bot's **Abilities**.
+8. **First job:** pick one, read it in the message box, and send it.
 
 You can pair your phone and connect Gmail or Google Calendar any time from **Settings**.
 

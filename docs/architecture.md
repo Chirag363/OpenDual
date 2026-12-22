@@ -264,7 +264,7 @@ These hold in every version of the architecture.
 
 1. **The host is the one brain.** Every presence talks to the same host, so memory, permissions and history are shared everywhere.
 2. **The host never faces the network.** Only the companion (and later the relay) does, and only to devices the owner paired.
-3. **Anything done as the owner needs the owner's permission.** The action classes and approvals apply in chat, in meetings and in connected apps.
+3. **Anything done as the owner needs the owner's permission.** The owner gives each bot its access. What was given runs without asking again; a tool that must always ask, such as creating a bot, still does.
 4. **The harness is portable.** It imports no Node built-ins and receives its adapters, so new presences and hosts reuse it.
 5. **Models are swappable.** Any provider, the owner's ChatGPT plan through Codex, or a model running locally on the owner's machine.
 6. **The owner's data stays local.** Conversations, memory and logs live in local storage. The only exceptions are calls the owner chose: model providers and connectors.
