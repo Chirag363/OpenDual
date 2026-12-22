@@ -61,11 +61,13 @@ export function DualPage({ api, dual, profiles, dismiss, saved, reload }: {
     setBusy(true);
     setProblem("");
     try {
-      saved(await api.saveDual({ ...draft, title: draft.title.trim(), areas: draft.areas.map((area) => ({ ...area, name: area.name.trim() })) }));
+      saved(await api.saveDual({ ...draft, revision: dual.revision, title: draft.title.trim(), areas: draft.areas.map((area) => ({ ...area, name: area.name.trim() })) }));
     } catch (error) {
-      setProblem(errorText(error, "Could not save your Dual."));
+      const newer = (await api.dual().catch(() => null))?.dual;
+      setProblem(newer && newer.revision !== dual.revision ? "Your Dual was changed on another device. Save again to replace that change, or cancel to see it."
+        : errorText(error, "Could not save your Dual."));
       setBusy(false);
-      reload();
+      reload(); // so saving again uses the latest revision
     }
   }
 
