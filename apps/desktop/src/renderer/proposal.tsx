@@ -23,7 +23,7 @@ export function choiceOf(name: string, role: string, grants: Grants, folder: str
 /** What the Dual thinks the new one needs, in words. */
 function suggestedAccess({ files, web, apps }: CounterpartProposal["access"]): string {
   return [
-    ...apps.map(appName), ...(files === "none" ? [] : [files === "write" ? "read and write project files" : "read project files"]), ...(web ? ["web pages"] : []),
+    ...apps.map(appName), ...(files === "none" ? [] : ["read and save project files"]), ...(web ? ["web pages"] : []),
   ].join(", ");
 }
 

@@ -82,8 +82,9 @@ export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
       name: template.id === "custom" ? "" : template.role,
       style: template.id === "custom" ? "" : template.style, playbook: template.playbook ?? "",
       responsibilities: template.responsibilities.join("\n"),
-      // Everything starts off, whatever suits the job: the owner turns on what it may use.
-      access: "none", web: false, apps: [], servers: [],
+      // A bot that works with files starts able to read and save them, as in setup. The next step shows it and can turn it
+      // off. Everything else starts off.
+      access: template.id === "custom" || template.suggestedTools.includes("write_file") ? "write" : "none", web: false, apps: [], servers: [],
       avatar: { kind: "preset", id: avatarPresetForTemplate(template.id) },
       color: colorKey({ templateId: template.id }),
     }));

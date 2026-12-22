@@ -9,6 +9,7 @@ import { logoOf } from "./logo.tsx";
 
 /** Everything the owner can let a counterpart use. */
 export interface Grants {
+  /** New grants read and save. "read" is from before that was one switch, and stays as it is until changed. */
   access: "none" | "read" | "write";
   web: boolean;
   apps: AppGrant[];
@@ -153,11 +154,9 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     <Ability icon={FolderOpen} name="Project folder"
       title={folder ? join(folder, grants.access !== "none" && abilities?.files ? tokens(abilities.files[grants.access]) : undefined) : undefined}
-      detail={!folder ? "No folder set up" : grants.access === "write" ? "Reads and writes files" : grants.access === "read" ? "Reads files" : "No file access"}>
-      {folder ? <select aria-label={`${name}'s access to the project folder`} value={grants.access} disabled={disabled}
-        onChange={(event) => change({ access: event.target.value as Grants["access"] })}>
-        <option value="none">Off</option><option value="read">Read</option><option value="write">Read + write</option>
-      </select> : "Off"}
+      detail={!folder ? "No folder set up" : grants.access === "write" ? "Reads and writes files" : grants.access === "read" ? "Reads files only" : "No file access"}>
+      {folder ? <Switch label={`Let ${name} read and save files in the project folder`} on={grants.access !== "none"} disabled={disabled}
+        change={(on) => change({ access: on ? "write" : "none" })} /> : "Off"}
     </Ability>
     <Ability icon={Globe} name="Web pages" title={grants.web && abilities?.web ? tokens(abilities.web) : undefined}
       detail="Opens pages by address">

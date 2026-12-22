@@ -425,7 +425,7 @@ function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: s
 function proposedAccess(proposal: { files: string; web: boolean; apps: string[] }): string {
   return [
     ...proposal.apps,
-    ...(proposal.files === "none" ? [] : [proposal.files === "write" ? "read and write project files" : "read project files"]),
+    ...(proposal.files === "none" ? [] : ["read and save project files"]),
     ...(proposal.web ? ["web pages"] : []),
   ].join(", ");
 }

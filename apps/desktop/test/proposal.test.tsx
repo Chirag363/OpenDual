@@ -22,13 +22,13 @@ it("shows a proposed Dual with every suggested access off", () => {
   const html = card(approval);
   expect(html).toContain("Dual wants to create a new Dual, Invoice Tracker");
   expect(html).toContain("Find invoices");
-  expect(html).toContain("Suggested: Gmail, read project files, web pages.");
+  expect(html).toContain("Suggested: Gmail, read and save project files, web pages.");
   // Everything the model wrote that takes effect is on the card.
   expect(html).toContain("Be brief. Be direct.");
   expect(html).toContain("Propose the next action yourself");
   expect(html).toContain("Every Monday");
   expect(html).toContain("Create without access");
-  expect(html).toContain('<option value="none" selected="">Off</option>');
+  expect(html).toMatch(/aria-label="Let [^"]+ read and save files in the project folder"(?![^>]*checked)[^>]*>/); // off until the owner turns it on
   expect(html).not.toContain("checked");
   expect(html).not.toContain("templateId");
 });
