@@ -8,12 +8,12 @@ export interface Plan { profession: string; title: string; standards: string; ne
 
 export const planBot = (id: string, job: string, areaId: string, on = true): PlanBot => ({ id, job, areaId, on, files: "none", web: false });
 
-/** A profession's suggestions, with the first job in each area ticked. */
-export function planFor(profession: Profession, newId: () => string): Plan {
+/** A profession's suggestions, with the first job in each area ticked. Rules and voice already chosen are kept. */
+export function planFor(profession: Profession, newId: () => string, current?: Plan): Plan {
   const areas = profession.areas.map(({ name, jobs }) => ({ id: newId(), name, jobs }));
   return {
-    profession: profession.id, title: profession.id === "other" ? "" : profession.title, standards: profession.standards, never: "",
-    voice: { tone: 50, detail: 50, initiative: 50 }, areas: areas.map(({ id, name }) => ({ id, name })),
+    profession: profession.id, title: profession.id === "other" ? "" : profession.title, standards: profession.standards, never: current?.never ?? "",
+    voice: current?.voice ?? { tone: 50, detail: 50, initiative: 50 }, areas: areas.map(({ id, name }) => ({ id, name })),
     bots: areas.flatMap(({ id: areaId, jobs }) => jobs.map((job, index) => planBot(newId(), job, areaId, index === 0))),
   };
 }

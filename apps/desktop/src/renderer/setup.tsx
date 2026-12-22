@@ -17,23 +17,31 @@ const everyStep: readonly Step[] = ["profile", "work", "areas", "way", "team", "
 const STEP_KEY = "opendual.setup";
 const PLAN_KEY = "opendual.setup.plan";
 const LATER_KEY = "opendual.setup.model-later";
+/** Each computer this window can use has its own progress: a plan's bots and access belong to one host. */
+export const onComputer = (key: string, computer: string | null) => computer ? `${key}.${computer}` : key;
+/** Whether setup opens by itself. A server is ready before anyone said who its Dual is; that one can be put off. */
+export const opensSetup = (settings: Settings, dual: DualState | null, later: boolean) => !settings.setupDone || (dual?.fresh === true && !later);
+
 const stepNames: Record<Step, string> = {
   profile: "You", work: "Your work", areas: "Areas", way: "How you work", team: "Your bots", model: "Model", connect: "Access", first: "First job",
 };
 
-function remembered(): Plan | undefined {
+function remembered(key: string): Plan | undefined {
   try {
-    const plan = JSON.parse(localStorage.getItem(PLAN_KEY) ?? "null") as Plan | null;
+    const plan = JSON.parse(localStorage.getItem(key) ?? "null") as Plan | null;
     return plan && Array.isArray(plan.areas) && Array.isArray(plan.bots) ? plan : undefined;
   } catch { return undefined; }
 }
 /** Where to pick up. What was chosen is kept on this computer until setup is done. */
-function resumeAt(steps: readonly Step[], settings: Settings, plan: Plan | undefined): Step {
+export function resumeAt(steps: readonly Step[], settings: Settings, plan: Plan | undefined, saved: string | null): Step {
   if (steps.includes("profile") && !settings.owner) return "profile";
-  let saved: string | null = null;
-  try { saved = localStorage.getItem(STEP_KEY); } catch { /* starts from the beginning */ }
+  // The bots are still to be made, so there is nobody to give a first job.
+  if (saved === "first" && steps.includes("work")) return plan ? "connect" : "work";
   const step = steps.find((item) => item === saved && item !== "profile");
   return step && (plan || step === "model" || step === "connect" || step === "first") ? step : "work";
+}
+function recall(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; } // starts from the beginning
 }
 function remember(key: string, value: string | null) {
   try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* setup starts over next time */ }
@@ -46,17 +54,18 @@ export type AfterSetup = { draft: string; bot?: string } | undefined;
  * First-run setup: who the owner is and what they do, then the bots for each part of their work, then the model and the
  * access those bots need. A host that already has a model, such as a server, is asked only what it does not know yet.
  */
-export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial: Settings; dual: DualState | null | undefined; finish: (next: AfterSetup) => void }) {
+export function Setup({ api, initial, dual, computer, finish }: { api: DesktopApi; initial: Settings; dual: DualState | null | undefined; /** The server in use, or null for this computer. */ computer: string | null; finish: (next: AfterSetup) => void }) {
   const [settings, setSettings] = useState(initial);
   /** Everything but the Dual was set up before: this window can simply be closed. */
   const known = Boolean(initial.setupDone);
   // An old server has no Dual to set up, and one that is set up keeps it.
   const [steps] = useState(() => everyStep.filter((item) => known ? item !== "profile" && item !== "model" : dual && !dual.dual ? true : !["work", "areas", "way", "team"].includes(item)));
-  const [plan, setPlan] = useState(remembered);
-  const [step, setStep] = useState<Step>(() => { const at = resumeAt(steps, initial, plan); return steps.includes(at) ? at : steps[initial.owner ? 1 : 0]!; });
+  const [keys] = useState(() => ({ step: onComputer(STEP_KEY, computer), plan: onComputer(PLAN_KEY, computer), later: onComputer(LATER_KEY, computer) }));
+  const [plan, setPlan] = useState(() => remembered(keys.plan));
+  const [step, setStep] = useState<Step>(() => { const at = resumeAt(steps, initial, plan, recall(keys.step)); return steps.includes(at) ? at : steps[initial.owner ? 1 : 0]!; });
   /** The furthest step seen, so going back does not put the Dual to sleep. */
   const [reached, setReached] = useState(() => steps.indexOf(step));
-  const [modelSkipped, setModelSkipped] = useState(() => { try { return localStorage.getItem(LATER_KEY) !== null; } catch { return false; } });
+  const [modelSkipped, setModelSkipped] = useState(() => recall(keys.later) !== null);
   const main = useRef<HTMLElement>(null);
   const shown = useRef(step);
   /** The name and time zone as they are typed, for the circles. */
@@ -67,6 +76,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
   const [attempt, retry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
   const planned = steps.includes("work");
 
   useEffect(() => {
@@ -84,7 +94,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
     }).catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load the suggestions.")); });
     return () => { current = false; };
   }, [api, planned, attempt]);
-  useEffect(() => { if (plan) remember(PLAN_KEY, JSON.stringify(plan)); }, [plan]);
+  useEffect(() => { remember(keys.plan, plan ? JSON.stringify(plan) : null); }, [plan, keys]);
 
   // The button that was pressed is gone, so a new step takes the focus and is read out. The first one focuses its field.
   useEffect(() => {
@@ -94,9 +104,9 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
 
   function skipModel(skipped: boolean) {
     setModelSkipped(skipped);
-    remember(LATER_KEY, skipped ? "1" : null);
+    remember(keys.later, skipped ? "1" : null);
   }
-  function go(next: Step) { remember(STEP_KEY, next); setProblem(""); setStep(next); setReached((most) => Math.max(most, steps.indexOf(next))); }
+  function go(next: Step) { remember(keys.step, next); setProblem(""); setStep(next); setReached((most) => Math.max(most, steps.indexOf(next))); }
   const index = steps.indexOf(step);
   const forward = () => go(steps[index + 1]!);
   const back = index > 0 ? () => go(steps[index - 1]!) : undefined;
@@ -117,20 +127,26 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
   }
   /** Creates the Dual and its bots. Asking again after a lost answer finds what the first one made. */
   async function create() {
-    if (!plan) return forward();
+    if (!plan || !planned) return forward(); // it was made before the app was last closed
     setBusy(true);
     setProblem("");
     try {
       await api.setUpDual(setupInput(plan, folder?.path ?? null));
       forward();
     } catch (error) {
+      // An earlier try may have worked with other choices. That Dual stands, and is changed in its own places.
+      if ((await api.dual().catch(() => null))?.dual) {
+        setPlan(undefined);
+        setNotice("Your Dual was already set up. Check it beside Your Dual in the sidebar, and what each bot may use in its Abilities.");
+        return forward();
+      }
       setProblem(errorText(error, "Could not create your bots."));
     } finally {
       setBusy(false);
     }
   }
   function leave(next: AfterSetup) {
-    for (const key of [STEP_KEY, PLAN_KEY, LATER_KEY]) remember(key, null);
+    for (const key of Object.values(keys)) remember(key, null);
     finish(next);
   }
   async function done(next: AfterSetup) {
@@ -164,7 +180,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
           {!professions && problem && <button type="button" className="button button-line" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
           <div className="setup-kinds">
             {professions?.map((item) => <label key={item.id}>
-              <input type="radio" name="profession" checked={plan?.profession === item.id} onChange={() => setPlan(planFor(item, () => crypto.randomUUID()))} />
+              <input type="radio" name="profession" checked={plan?.profession === item.id} onChange={() => setPlan((current) => planFor(item, () => crypto.randomUUID(), current))} />
               <span><strong>{item.title}</strong><span>{item.description}</span></span>
             </label>)}
           </div>
@@ -208,7 +224,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
           {heading("What may they use?")}
           <p>Choose a project or a folder of documents. File tools stay inside it, and what a bot reads goes to the model you chose.</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
-          {team.some((bot) => uses(bot, "read_file") || uses(bot, "web_fetch")) && <fieldset className="setup-access">
+          {planned && team.some((bot) => uses(bot, "read_file") || uses(bot, "web_fetch")) && <fieldset className="setup-access">
             <legend>Access for each bot</legend>
             <p className="settings-note">Everything is off until you turn it on. What you turn on runs without asking again, including saving files.</p>
             {team.filter((bot) => uses(bot, "read_file") || uses(bot, "web_fetch")).map((bot) => <div className="access-row" key={bot.id}>
@@ -226,6 +242,7 @@ export function Setup({ api, initial, dual, finish }: { api: DesktopApi; initial
 
         {step === "first" && <section aria-labelledby="setup-title">
           {heading(planned ? "Ready. What's the first job?" : "Meet your Dual. What should it do first?")}
+          {notice && <p role="status">{notice}</p>}
           <p>Pick one and it goes in the message box for you to read and send.</p>
           <div className="setup-tasks">
             {team.length ? team.map((bot) => <button type="button" key={bot.id} disabled={busy} onClick={() => void done({ bot: bot.id, draft: job(bot.job)?.firstTask ?? "" })}>

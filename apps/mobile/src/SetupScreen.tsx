@@ -63,6 +63,8 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
       await client.call({ op: "setUpDual", ...setupInput(plan, null) });
       onDone({ bot: team[0]?.id, draft: team[0] && job(team[0].job)?.firstTask });
     } catch (error) {
+      // An earlier try, or another device, set the Dual up with other choices: show what is there.
+      if (error instanceof CompanionError && error.status === 409 && !error.outcomeUnknown) return onDone({});
       setProblem(error instanceof CompanionError && error.outcomeUnknown ? "OpenDual did not answer in time. Try again; nothing is created twice."
         : error instanceof Error ? error.message : "Could not create your bots.");
       setBusy(false);
@@ -95,7 +97,7 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
           {title("What do you do?", "Your Dual takes on your line of work. Its bots share your standards and do one job each.")}
           <View accessibilityRole="radiogroup" style={styles.list}>
             {choices.professions.map((item) => <Choice key={item.id} role="radio" on={plan?.profession === item.id} title={item.title} body={item.description}
-              onPress={() => { if (plan?.profession !== item.id) setPlan(planFor(item, randomUUID)); }} />)}
+              onPress={() => { if (plan?.profession !== item.id) setPlan((current) => planFor(item, randomUUID, current)); }} />)}
           </View>
           {plan && <>
             {label("What you call it")}

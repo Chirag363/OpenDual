@@ -5,7 +5,7 @@ import { planFor, setupInput } from "@opendual/conversation";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
-import { Setup, TeamFields } from "../src/renderer/setup.tsx";
+import { onComputer, opensSetup, resumeAt, Setup, TeamFields } from "../src/renderer/setup.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
@@ -14,7 +14,7 @@ const settings: Settings = {
 };
 const api = {} as DesktopApi;
 const owner = { name: "Ana", timeZone: "Europe/Ljubljana" };
-const render = (initial: Settings, dual: DualState | null = null) => renderToStaticMarkup(<Setup api={api} initial={initial} dual={dual} finish={() => {}} />);
+const render = (initial: Settings, dual: DualState | null = null) => renderToStaticMarkup(<Setup api={api} initial={initial} dual={dual} computer={null} finish={() => {}} />);
 const newId = () => crypto.randomUUID();
 const unnamed: DualState = { dual: null, fresh: true };
 
@@ -50,6 +50,28 @@ it("asks a server that already has a model only what it does not know, and can b
   expect(server).toContain("Not now");
 });
 
+it("opens by itself for a fresh server until it is put off, and keeps progress apart for each computer", () => {
+  const ready = { ...settings, owner, setupDone: true };
+  expect(opensSetup(ready, unnamed, false)).toBe(true);
+  expect(opensSetup(ready, unnamed, true)).toBe(false);
+  expect(opensSetup(ready, { dual: null, fresh: false }, false)).toBe(false);
+  expect(opensSetup(settings, null, true)).toBe(true);
+  expect(onComputer("key", "a")).not.toBe(onComputer("key", "b"));
+  expect(onComputer("key", null)).toBe("key");
+});
+
+it("resumes where setup stopped, but never at the first job before there are bots", () => {
+  const all = ["profile", "work", "areas", "way", "team", "model", "connect", "first"] as const;
+  const plan = planFor(engineer, newId);
+  const at = (saved: string | null, kept: typeof plan | undefined = plan, steps: Parameters<typeof resumeAt>[0] = all) => resumeAt(steps, { ...settings, owner }, kept, saved);
+  expect(at("team")).toBe("team");
+  expect(at("first")).toBe("connect");
+  expect(resumeAt(all, { ...settings, owner }, undefined, "first")).toBe("work");
+  expect(resumeAt(all, { ...settings, owner }, undefined, "areas")).toBe("work");
+  expect(at("first", plan, ["profile", "model", "connect", "first"])).toBe("first"); // they exist by then
+  expect(resumeAt(all, settings, plan, "team")).toBe("profile");
+});
+
 const engineer: Profession = {
   id: "senior-engineer", title: "Senior engineer", description: "Builds software.", standards: "Evidence first.",
   areas: [{ name: "Coding", jobs: ["code-reviewer", "test-writer"] }, { name: "Planning", jobs: ["status-reporter"] }],
@@ -69,6 +91,8 @@ it("ticks the first job in each area and sends only ticked bots with the access 
   expect(setupInput(granted, null).bots[0]).not.toHaveProperty("workspace");
   // Removing an area takes its bots with it.
   expect(setupInput({ ...plan, areas: plan.areas.slice(1) }, null).bots.map(({ templateId }) => templateId)).toEqual(["status-reporter"]);
+  // Another line of work changes the suggestions, not the rules and voice already chosen.
+  expect(planFor({ ...engineer, id: "sales" }, newId, { ...plan, never: "Never send." })).toMatchObject({ profession: "sales", never: "Never send." });
   expect(planFor({ ...engineer, id: "other", title: "Something else" }, newId).title).toBe("");
 });
 

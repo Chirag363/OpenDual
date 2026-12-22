@@ -9,6 +9,7 @@ import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { MessageActions } from "./message-actions.tsx";
+import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
@@ -82,7 +83,9 @@ export function App({ api }: { api: DesktopApi }) {
   const [dual, setDual] = useState<DualState | null>();
   const [templates, setTemplates] = useState<CounterpartTemplate[]>([]);
   const [dualOpen, setDualOpen] = useState(false);
-  const [dualLater, setDualLater] = useState(() => { try { return localStorage.getItem(DUAL_LATER_KEY) !== null; } catch { return false; } });
+  const [dualLater, setDualLater] = useState(false);
+  /** Setup was closed in this window, so a server with no Dual yet does not open it again at once. */
+  const setupClosed = useRef(false);
   /** After setup's first task: what to expect from it, until dismissed. */
   const [tip, setTip] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
@@ -99,12 +102,13 @@ export function App({ api }: { api: DesktopApi }) {
   useEffect(() => {
     if (settingsOpen) return;
     let current = true;
-    void Promise.all([api.settings(), api.dual()]).then(([value, state]) => {
+    void Promise.all([api.settings(), api.dual(), api.remote()]).then(([value, state, remote]) => {
       if (!current) return;
       setSettings(value);
       setDual(state);
-      // A server is ready to run before anyone has said who its Dual is, so the first app to connect asks.
-      if (!value.setupDone || state?.fresh) setSetup(value);
+      setComputers(remote);
+      try { setDualLater(localStorage.getItem(onComputer(DUAL_LATER_KEY, remote.active)) !== null); } catch { /* offered again */ }
+      if (opensSetup(value, state, setupClosed.current)) setSetup(value);
     }).catch(() => {});
     void api.templates().then((items) => { if (current) setTemplates(items); }).catch(() => {});
     void api.workspace().then((value) => { if (current) setWorkspace(value); }).catch(() => {});
@@ -396,7 +400,8 @@ export function App({ api }: { api: DesktopApi }) {
   }, [api]);
 
   if (setup) {
-    return <Setup api={api} initial={setup} dual={dual} finish={(next) => {
+    return <Setup api={api} initial={setup} dual={dual} computer={computers?.active ?? null} finish={(next) => {
+      setupClosed.current = true;
       setSetup(undefined);
       setDual((state) => state && { ...state, fresh: false });
       retry((count) => count + 1); // the provider, the folder and the bots may have changed
@@ -425,7 +430,7 @@ export function App({ api }: { api: DesktopApi }) {
   const area = dual?.dual?.areas.find(({ id }) => id === me?.areaId);
   const laterDual = () => {
     setDualLater(true);
-    try { localStorage.setItem(DUAL_LATER_KEY, "1"); } catch { /* offered again next time */ }
+    try { localStorage.setItem(onComputer(DUAL_LATER_KEY, computers?.active ?? null), "1"); } catch { /* offered again next time */ }
   };
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
