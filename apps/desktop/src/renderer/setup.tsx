@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { type CounterpartTemplate, type DualState, type ModelOption, type Profession, type Settings } from "@opendual/protocol";
+import { Plus } from "lucide-react";
+import { MAX_AREAS, type CounterpartTemplate, type DualState, type ModelOption, type Profession, type Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
-import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
-import { areaProblem, chosenBots, planBot, planFor, setupInput, type Plan, type PlanBot } from "@opendual/conversation";
+import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { areaChoices, areaProblem, chosenBots, nameArea, planBot, planFor, setupInput, toggleArea, usesFiles, type Plan, type PlanBot } from "@opendual/conversation";
 import { OpenDualMark } from "./brand-mark.tsx";
-import { AreaFields, RuleFields, VoiceFields } from "./dual.tsx";
+import { RuleFields, VoiceFields } from "./dual.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
+import { cityOf, TimeZoneField } from "./time-zone.tsx";
 import { TwoCircles } from "./two-circles.tsx";
 
 type Step = "profile" | "work" | "areas" | "way" | "team" | "model" | "connect" | "first";
@@ -125,13 +127,22 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
       setBusy(false);
     }
   }
+  async function saveProfile(owner: NonNullable<Settings["owner"]>, about: string | undefined) {
+    if (!await save({ owner })) return;
+    try {
+      if (about !== undefined) await api.saveOwnerProfile(about);
+      forward();
+    } catch (error) {
+      setProblem(errorText(error, "Could not save what you are working on."));
+    }
+  }
   /** Creates the Dual and its bots. Asking again after a lost answer finds what the first one made. */
   async function create() {
     if (!plan || !planned) return forward(); // it was made before the app was last closed
     setBusy(true);
     setProblem("");
     try {
-      await api.setUpDual(setupInput(plan, folder?.path ?? null));
+      await api.setUpDual(setupInput(plan, folder?.path ?? null, jobs));
       forward();
     } catch (error) {
       // An earlier try may have worked with other choices. That Dual stands, and is changed in its own places.
@@ -158,7 +169,9 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
   const job = (id: string) => jobs.find((template) => template.id === id);
   const team = plan ? chosenBots(plan) : [];
   const uses = (bot: PlanBot, tool: string) => job(bot.job)?.suggestedTools.includes(tool) ?? false;
-  const setBot = (id: string, next: Partial<PlanBot>) => { if (plan) change({ bots: plan.bots.map((bot) => bot.id === id ? { ...bot, ...next } : bot) }); };
+  const filing = team.filter((bot) => usesFiles(jobs, bot.job));
+  const browsing = team.filter((bot) => uses(bot, "web_fetch"));
+  const namesOf = (bots: PlanBot[]) => new Intl.ListFormat("en").format([...new Set(bots.map((bot) => job(bot.job)?.role ?? "your bot"))]);
   const wrongAreas = plan ? areaProblem(plan.areas) : "";
   const wanted = [...new Set(team.flatMap((bot) => job(bot.job)?.suggestedApps ?? []))];
   const heading = (text: string) => <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">{text}</h1>;
@@ -171,13 +184,13 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
           <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
         </header>
-        {step === "profile" && <Profile settings={settings} busy={busy} typed={setOwner} save={(owner) => void save({ owner }).then((saved) => { if (saved) forward(); })} />}
+        {step === "profile" && <Profile api={api} settings={settings} busy={busy} typed={setOwner} save={(owner, about) => void saveProfile(owner, about)} />}
 
         {step === "work" && <section aria-labelledby="setup-title">
           {heading(`${name ? `${name}, what` : "What"} do you do?`)}
           <p>Your Dual takes on your line of work. Its bots then share your standards and do one job each.</p>
           {!professions && !problem && <SkeletonRows rows={4} label="Loading suggestions" />}
-          {!professions && problem && <button type="button" className="button button-line" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
+          {!professions && problem && step === "work" && <button type="button" className="button button-line" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
           <div className="setup-kinds">
             {professions?.map((item) => <label key={item.id}>
               <input type="radio" name="profession" checked={plan?.profession === item.id} onChange={() => setPlan((current) => planFor(item, () => crypto.randomUUID(), current))} />
@@ -194,11 +207,10 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
 
         {step === "areas" && plan && <section aria-labelledby="setup-title">
           {heading("What fills your week?")}
-          <p>Each area holds the bots for one kind of work. Keep what fits, rename it, or add your own.</p>
-          <AreaFields areas={plan.areas} change={(areas) => change({ areas })} add={() => ({ id: crypto.randomUUID(), name: "" })}
-            note={(area) => plan.bots.filter(({ areaId }) => areaId === area.id).map((bot) => job(bot.job)?.role).filter(Boolean).join(", ") || "You can add bots to it next"} />
+          <p>Pick the kinds of work you want help with. Each one gets its own bots, and you choose those next.</p>
+          {professions ? <AreaPicker professions={professions} jobs={jobs} plan={plan} change={change} /> : !problem && <SkeletonRows rows={4} label="Loading suggestions" />}
           {wrongAreas && <p className="inline-error" role="alert">{wrongAreas}</p>}
-          {actions(proceed(Boolean(wrongAreas)))}
+          {actions(proceed(Boolean(wrongAreas) || !professions))}
         </section>}
 
         {step === "way" && plan && <section aria-labelledby="setup-title">
@@ -221,22 +233,17 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); forward(); } })} />}
 
         {step === "connect" && <section aria-labelledby="setup-title">
-          {heading("What may they use?")}
+          {heading(planned ? "Where do they work?" : "Where does it work?")}
           <p>Choose a project or a folder of documents. File tools stay inside it, and what a bot reads goes to the model you chose.</p>
           <FolderPicker api={api} folder={folder} changed={setFolder} />
-          {planned && team.some((bot) => uses(bot, "read_file") || uses(bot, "web_fetch")) && <fieldset className="setup-access">
-            <legend>Access for each bot</legend>
-            <p className="settings-note">Everything is off until you turn it on. What you turn on runs without asking again, including saving files.</p>
-            {team.filter((bot) => uses(bot, "read_file") || uses(bot, "web_fetch")).map((bot) => <div className="access-row" key={bot.id}>
-              <strong>{job(bot.job)?.role}</strong>
-              {uses(bot, "web_fetch") && <label className="access-web"><input type="checkbox" checked={bot.web} onChange={(event) => setBot(bot.id, { web: event.target.checked })} />Web pages</label>}
-              {uses(bot, "read_file") && <select aria-label={`Files for ${job(bot.job)?.role}`} value={bot.files} onChange={(event) => setBot(bot.id, { files: event.target.value as PlanBot["files"] })}>
-                <option value="none">No files</option><option value="read">Read files</option><option value="write">Read and save files</option>
-              </select>}
-            </div>)}
-          </fieldset>}
+          {planned && filing.length > 0 && <p className="setup-grant"><strong>{namesOf(filing)}</strong> can read and save files in this folder without asking each time. You can turn that off for any bot in its Abilities.</p>}
+          {planned && browsing.length > 0 && plan && <label className="setup-grant setup-grant-choice">
+            <input type="checkbox" checked={browsing.every(({ web }) => web)}
+              onChange={(event) => change({ bots: plan.bots.map((bot) => uses(bot, "web_fetch") ? { ...bot, web: event.target.checked } : bot) })} />
+            <span>Let <strong>{namesOf(browsing)}</strong> open web pages without asking each time</span>
+          </label>}
           {wanted.length > 0 && <p className="settings-note">Your bots also work well with {new Intl.ListFormat("en", { type: "disjunction" }).format(wanted.slice(0, 5))}. Connect apps later in Settings, then turn them on in a bot's Abilities.</p>}
-          {actions(<button type="button" className="button button-primary" disabled={busy || !folder} onClick={() => void create()}>
+          {actions(<button type="button" className="button button-primary" disabled={busy || !folder || (planned && !jobs.length)} onClick={() => void create()}>
             {busy ? "Creating…" : planned ? team.length ? `Create ${team.length === 1 ? "my bot" : `my ${team.length} bots`}` : "Create my Dual" : "Continue"}</button>)}
         </section>}
 
@@ -257,9 +264,10 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           </div>
         </section>}
         {problem && <p className="inline-error" role="alert">{problem}</p>}
+        {problem && planned && !professions && step !== "work" && <button type="button" className="button button-line setup-retry" onClick={() => { setProblem(""); retry((count) => count + 1); }}>Try again</button>}
       </main>
       <aside className="setup-side">
-        <TwoCircles step={Math.round(index * 3 / Math.max(1, steps.length - 1))} name={person?.name.trim() ?? ""} place={person?.timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? ""} title={plan?.title.trim()}
+        <TwoCircles step={Math.round(index * 3 / Math.max(1, steps.length - 1))} name={person?.name.trim() ?? ""} place={person ? cityOf(person.timeZone) : ""} title={plan?.title.trim()}
           model={known || (reached > steps.indexOf("model") && !modelSkipped) ? presetOf(settings).name.replace(/ \(.*/, "") : undefined}
           folder={reached >= steps.indexOf("connect") && folder?.own === false ? folder.path?.split(/[\\/]/).at(-1) : undefined} />
         <p className="setup-line">{step === "first" && "One human. Two presences."}</p>
@@ -277,6 +285,7 @@ export function TeamFields({ plan, jobs, change }: { plan: Plan; jobs: Counterpa
     const others = offered.filter(({ id }) => !mine.some(({ job }) => job === id));
     return <fieldset className="team-area" key={area.id}>
       <legend>{area.name}</legend>
+      {!mine.length && <p className="settings-note">No bots here yet. Add one, or leave it for later.</p>}
       {mine.map((bot) => {
         const template = jobs.find(({ id }) => id === bot.job);
         return template && <label className="team-bot" key={bot.id}>
@@ -286,24 +295,66 @@ export function TeamFields({ plan, jobs, change }: { plan: Plan; jobs: Counterpa
       })}
       {others.length > 0 && <select aria-label={`Add another bot to ${area.name}`} value="" onChange={(event) => {
         change([...plan.bots, planBot(crypto.randomUUID(), event.target.value, area.id)]);
-      }}><option value="">Add another…</option>{others.map(({ id, role }) => <option key={id} value={id}>{role}</option>)}</select>}
+      }}><option value="">{mine.length ? "Add another bot" : "Add a bot"}</option>{others.map(({ id, role }) => <option key={id} value={id}>{role}</option>)}</select>}
     </fieldset>;
   })}</>;
 }
 
-function Profile({ settings, busy, typed, save }: { settings: Settings; busy: boolean; typed: (owner: NonNullable<Settings["owner"]>) => void; save: (owner: NonNullable<Settings["owner"]>) => void }) {
+/** Kinds of work to tick, each with the bots it suggests, and a box for one that is not listed. */
+export function AreaPicker({ professions, jobs, plan, change }: { professions: readonly Profession[]; jobs: CounterpartTemplate[]; plan: Plan; change: (next: Partial<Plan>) => void }) {
+  const [own, setOwn] = useState("");
+  const newId = () => crypto.randomUUID();
+  const full = plan.areas.length >= MAX_AREAS;
+  function add(event: FormEvent) {
+    event.preventDefault();
+    if (!own.trim() || full) return;
+    change(nameArea(professions, plan, own, newId));
+    setOwn("");
+  }
+  return <>
+    <div className="area-picks">
+      {areaChoices(professions, plan).map((choice) => <label key={choice.name.toLowerCase()}>
+        <input type="checkbox" checked={Boolean(choice.id)} disabled={full && !choice.id} onChange={() => change(toggleArea(plan, choice, newId))} />
+        <span><strong>{choice.name}</strong><span>{choice.jobs.map((id) => jobs.find((job) => job.id === id)?.role).filter(Boolean).join(", ") || "You choose its bots next"}</span></span>
+      </label>)}
+    </div>
+    <form className="area-own" onSubmit={add}>
+      <input aria-label="Another kind of work" maxLength={80} placeholder="Something else, such as Hiring or Teaching" value={own} disabled={full} onChange={(event) => setOwn(event.target.value)} />
+      <button type="submit" className="button button-line" disabled={full || !own.trim()}><Plus aria-hidden="true" />Add</button>
+    </form>
+    {full && <p className="settings-note">That's the most areas one Dual can have. Untick one to add another.</p>}
+  </>;
+}
+
+function Profile({ api, settings, busy, typed, save }: {
+  api: DesktopApi; settings: Settings; busy: boolean; typed: (owner: NonNullable<Settings["owner"]>) => void;
+  /** `about` is left out when it was not changed. */
+  save: (owner: NonNullable<Settings["owner"]>, about: string | undefined) => void;
+}) {
   const [name, setName] = useState(settings.owner?.name ?? "");
   const [timeZone, setTimeZone] = useState(settings.owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  return <form aria-labelledby="setup-title" onSubmit={(event) => { event.preventDefault(); save({ name: name.trim(), timeZone }); }}>
+  /** The notes every bot reads (Settings, About you). They stay locked if the saved ones could not be read. */
+  const [about, setAbout] = useState<{ text: string; saved: string }>();
+  useEffect(() => {
+    let current = true;
+    void api.ownerProfile().then((text) => { if (current) setAbout({ text, saved: text }); }, () => {});
+    return () => { current = false; };
+  }, [api]);
+  return <form aria-labelledby="setup-title" onSubmit={(event) => {
+    event.preventDefault();
+    save({ name: name.trim(), timeZone }, about && about.text !== about.saved ? about.text : undefined);
+  }}>
     <h1 id="setup-title" tabIndex={-1} aria-describedby="setup-step">First, who are you?</h1>
     <p>OpenDual is your counterpart at work. First you, then what it should take on for you.</p>
     <fieldset disabled={busy}>
-      <div className="settings-grid">
+      <div className="settings-grid wizard-grid">
         <label>Your name<input required autoFocus={!settings.owner} maxLength={80} autoComplete="name" value={name} onChange={(event) => { setName(event.target.value); typed({ name: event.target.value, timeZone }); }} /></label>
-        <label>Time zone<select value={timeZone} onChange={(event) => { setTimeZone(event.target.value); typed({ name, timeZone: event.target.value }); }}>
-          {zones(timeZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
-        </select></label>
+        <TimeZoneField value={timeZone} change={(zone) => { setTimeZone(zone); typed({ name, timeZone: zone }); }} disabled={busy} />
+        <label className="wizard-wide">What are you working on? (optional)
+          <textarea rows={4} maxLength={4000} disabled={!about} value={about?.text ?? ""} onChange={(event) => setAbout((current) => current && { ...current, text: event.target.value })}
+            placeholder={"I lead payments at a small company. Five of us ship every Thursday.\nPriya looks after design, and Sam approves releases."} /></label>
       </div>
+      <p className="settings-note">Every bot reads this, so you don't have to explain it twice. Change it any time in Settings, About you.</p>
     </fieldset>
     <div className="setup-actions"><span /><button type="submit" className="button button-primary" disabled={busy || !name.trim()}>Continue</button></div>
   </form>;

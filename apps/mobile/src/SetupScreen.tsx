@@ -1,11 +1,11 @@
 // Setting up the owner's Dual from the phone: what they do, its areas, how it works, and its bots. Nothing here can
 // give a bot access; that is turned on at the computer.
 import { CompanionError, type CompanionClient } from "@opendual/companion-client";
-import { areaProblem, chosenBots, nearestChoice, planBot, planFor, setupInput, voiceChoices, voiceSample, type Plan } from "@opendual/conversation";
+import { areaChoices, areaProblem, chosenBots, nameArea, nearestChoice, planBot, planFor, setupInput, toggleArea, voiceChoices, voiceSample, type Plan } from "@opendual/conversation";
 import { MAX_AREAS } from "@opendual/protocol";
 import type { SetupChoices } from "@opendual/protocol/companion";
 import { randomUUID } from "expo-crypto";
-import { Check, Plus, X } from "lucide-react-native";
+import { Check, Plus } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Banner, Button, ErrorState, Header, SkeletonRows } from "./components";
@@ -25,6 +25,7 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [own, setOwn] = useState("");
   const [adding, setAdding] = useState<string>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const step = steps[index]!;
@@ -53,6 +54,11 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
   const change = (next: Partial<Plan>) => setPlan((current) => current && { ...current, ...next });
   const job = (id: string) => choices?.jobs.find((item) => item.id === id);
   const team = plan ? chosenBots(plan) : [];
+  function addOwn() {
+    if (!plan || !choices || !own.trim()) return;
+    change(nameArea(choices.professions, plan, own, randomUUID));
+    setOwn("");
+  }
 
   async function create() {
     if (!plan || busy) return;
@@ -107,15 +113,17 @@ export function SetupScreen({ client, computer, onDone, onLater }: {
         </>}
 
         {step === "areas" && plan && <>
-          {title("What fills your week?", "Each area holds the bots for one kind of work. Keep what fits, rename it, or add your own.")}
-          {plan.areas.map((area) => <View key={area.id} style={styles.row}>
-            <TextInput accessibilityLabel="Area name" style={[input, styles.grow]} value={area.name} maxLength={80} placeholder="Name this area" placeholderTextColor={tokens.text3}
-              onChangeText={(name) => change({ areas: plan.areas.map((item) => item.id === area.id ? { ...item, name } : item) })} />
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${area.name || "this area"}`} accessibilityState={{ disabled: plan.areas.length === 1 }}
-              disabled={plan.areas.length === 1} style={[styles.icon, plan.areas.length === 1 && { opacity: 0.4 }]}
-              onPress={() => change({ areas: plan.areas.filter(({ id }) => id !== area.id) })}><X size={20} color={tokens.text2} /></Pressable>
-          </View>)}
-          {plan.areas.length < MAX_AREAS && <TextButton label="Add an area" onPress={() => change({ areas: [...plan.areas, { id: randomUUID(), name: "" }] })} />}
+          {title("What fills your week?", "Pick the kinds of work you want help with. Each one gets its own bots, and you choose those next.")}
+          <View style={styles.list}>
+            {areaChoices(choices.professions, plan).map((area) => <Choice key={area.name.toLowerCase()} role="checkbox" on={Boolean(area.id)} title={area.name}
+              body={area.jobs.map((id) => job(id)?.role).filter(Boolean).join(", ") || "You choose its bots next"}
+              onPress={() => { if (area.id || plan.areas.length < MAX_AREAS) change(toggleArea(plan, area, randomUUID)); }} />)}
+          </View>
+          {plan.areas.length < MAX_AREAS ? <View style={styles.row}>
+            <TextInput accessibilityLabel="Another kind of work" style={[input, styles.grow]} value={own} maxLength={80} placeholder="Something else, such as Hiring" placeholderTextColor={tokens.text3}
+              onChangeText={setOwn} onSubmitEditing={addOwn} returnKeyType="done" />
+            <Button label="Add" variant="secondary" disabled={!own.trim()} onPress={addOwn} />
+          </View> : <Text style={[styles.small, { color: tokens.text2 }]}>That's the most areas one Dual can have. Untick one to add another.</Text>}
           {wrong ? <Text accessibilityLiveRegion="polite" style={[styles.lead, { color: tokens.warn }]}>{wrong}</Text> : null}
         </>}
 

@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { CodexStatus, CounterpartTemplate, DualState, Profession, Settings } from "@opendual/protocol";
-import { planFor, setupInput } from "@opendual/conversation";
+import { areaChoices, nameArea, planFor, setupInput, toggleArea } from "@opendual/conversation";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { tasksFor } from "../src/renderer/identity.tsx";
 import { ChatGptConnection } from "../src/renderer/chatgpt.tsx";
-import { onComputer, opensSetup, resumeAt, Setup, TeamFields } from "../src/renderer/setup.tsx";
+import { AreaPicker, onComputer, opensSetup, resumeAt, Setup, TeamFields } from "../src/renderer/setup.tsx";
+import { cityOf, findZones, zoneChoices } from "../src/renderer/time-zone.tsx";
 import { TwoCircles } from "../src/renderer/two-circles.tsx";
 
 const settings: Settings = {
@@ -21,6 +22,7 @@ const unnamed: DualState = { dual: null, fresh: true };
 it("starts with the owner, asks for no account, then asks what they do", () => {
   const fresh = render(settings, unnamed);
   expect(fresh).toContain("First, who are you?");
+  expect(fresh).toContain("What are you working on?");
   expect(fresh).toContain("No account and no sign-up");
   expect(fresh).toContain("Step 1 of 8");
   expect(fresh).toContain("Not awake yet");
@@ -77,7 +79,7 @@ const engineer: Profession = {
   areas: [{ name: "Coding", jobs: ["code-reviewer", "test-writer"] }, { name: "Planning", jobs: ["status-reporter"] }],
 };
 
-it("ticks the first job in each area and sends only ticked bots with the access that was turned on", () => {
+it("ticks the first job in each area and sends only ticked bots, able to read and save if their job uses files", () => {
   const plan = planFor(engineer, newId);
   expect(plan.bots.map(({ job, on }) => [job, on])).toEqual([["code-reviewer", true], ["test-writer", false], ["status-reporter", true]]);
   const off = setupInput(plan, "/work");
@@ -85,15 +87,53 @@ it("ticks the first job in each area and sends only ticked bots with the access 
   for (const bot of off.bots) expect(Object.keys(bot).sort()).toEqual(["areaId", "id", "templateId"]);
   // The same ids each time, so asking again after a lost answer creates nothing twice.
   expect(setupInput(plan, "/work")).toEqual(off);
+  const jobs = [{ id: "code-reviewer", suggestedTools: ["read_file", "write_file"] }, { id: "status-reporter", suggestedTools: [] }];
+  const [reviewer, reporter] = setupInput(plan, "/work", jobs).bots;
+  expect(reviewer).toMatchObject({ workspace: { root: "/work", access: "write" } });
+  expect(reviewer).not.toHaveProperty("web"); // web pages wait for the owner's tick
+  expect(reporter).not.toHaveProperty("workspace");
+  expect(setupInput(plan, null, jobs).bots[0]).not.toHaveProperty("workspace");
   const [first, ...others] = plan.bots;
-  const granted = { ...plan, bots: [{ ...first!, files: "read" as const, web: true }, ...others] };
-  expect(setupInput(granted, "/work").bots[0]).toMatchObject({ workspace: { root: "/work", access: "read" }, web: true });
-  expect(setupInput(granted, null).bots[0]).not.toHaveProperty("workspace");
+  expect(setupInput({ ...plan, bots: [{ ...first!, web: true }, ...others] }, "/work", jobs).bots[0]).toMatchObject({ web: true });
   // Removing an area takes its bots with it.
   expect(setupInput({ ...plan, areas: plan.areas.slice(1) }, null).bots.map(({ templateId }) => templateId)).toEqual(["status-reporter"]);
   // Another line of work changes the suggestions, not the rules and voice already chosen.
   expect(planFor({ ...engineer, id: "sales" }, newId, { ...plan, never: "Never send." })).toMatchObject({ profession: "sales", never: "Never send." });
   expect(planFor({ ...engineer, id: "other", title: "Something else" }, newId).title).toBe("");
+});
+
+it("offers areas to tick, this profession's first, and takes ones the owner names", () => {
+  const seller: Profession = { ...engineer, id: "sales", title: "Sales", areas: [{ name: "Open deals", jobs: ["status-reporter", "code-reviewer"] }, { name: "planning", jobs: [] }] };
+  const all = [seller, engineer];
+  const plan = planFor(engineer, newId);
+  const shown = (current: typeof plan) => areaChoices(all, current).map(({ name, id }) => [name, Boolean(id)]);
+  expect(shown(plan)).toEqual([["Coding", true], ["Planning", true], ["Open deals", false]]);
+
+  const added = { ...plan, ...toggleArea(plan, areaChoices(all, plan)[2]!, newId) };
+  expect(shown(added)[2]).toEqual(["Open deals", true]);
+  expect(added.bots.slice(-2).map(({ job, on }) => [job, on])).toEqual([["status-reporter", true], ["code-reviewer", false]]);
+  const removed = { ...added, ...toggleArea(added, areaChoices(all, added)[0]!, newId) };
+  expect(shown(removed)[0]).toEqual(["Coding", false]);
+  expect(removed.bots.every(({ areaId }) => removed.areas.some(({ id }) => id === areaId))).toBe(true);
+
+  const own = { ...plan, ...nameArea(all, plan, " Hiring ", newId) };
+  expect(shown(own).at(-1)).toEqual(["Hiring", true]);
+  expect(nameArea(all, own, "hiring", newId).areas).toEqual(own.areas); // named twice, there once
+  expect(nameArea(all, plan, "open deals", newId).bots).toHaveLength(plan.bots.length + 2); // one on offer brings its bots
+  expect(renderToStaticMarkup(<AreaPicker professions={all} jobs={[]} plan={own} change={() => {}} />).match(/checked=""/g)).toHaveLength(3);
+});
+
+it("finds a time zone by city, country or offset, under the names people use", () => {
+  const zones = zoneChoices("Asia/Calcutta", new Date("2026-12-22T05:00:00Z"));
+  const first = (query: string) => findZones(zones, query)[0]?.city;
+  expect(cityOf("Asia/Calcutta")).toBe("Kolkata");
+  expect(first("kolk")).toBe("Kolkata");
+  expect(first("calcutta")).toBe("Kolkata");
+  expect(first("india")).toBe("Kolkata");
+  expect(first("5:30 india")).toBe("Kolkata");
+  expect(first("new york")).toBe("New York");
+  expect(findZones(zones, "atlantis")).toEqual([]);
+  expect(findZones(zones, "")).toHaveLength(zones.length);
 });
 
 it("offers each area's bots by what they do", () => {

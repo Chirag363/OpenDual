@@ -13,9 +13,9 @@ OpenDual runs on your own computer. The installer sets up the desktop app; the f
 
 There is no account and no sign-up. What you choose is kept on this computer as you go. The two circles are you and your Dual: they come together as setup goes on. If you close the app partway through, it picks up where you stopped.
 
-1. **You:** your name and time zone.
+1. **You:** your name and time zone, and what you are working on, which every bot is told.
 2. **Your work:** pick what you do, such as senior engineer, founder or sales, or name it yourself.
-3. **Areas:** the parts of your week, such as Coding or Planning. Keep, rename, remove or add them.
+3. **Areas:** the parts of your week, such as Coding or Planning. Tick the ones you want help with, or type your own.
 4. **How you work:** how your Dual should talk, what good work means to you, and what it must never do. Every bot follows this.
 5. **Your bots:** tick the ones you want in each area. You can add more later.
 6. **Model:** where OpenDual's answers come from.
@@ -23,7 +23,7 @@ There is no account and no sign-up. What you choose is kept on this computer as 
    - **An API key** from Anthropic, OpenAI, Google and others. Pick the provider, paste the key and choose **Connect**.
    - **A model on this computer** uses Ollama or LM Studio and needs no key.
    - If you can't connect yet, choose **Do this later** and finish in **Settings**.
-7. **Access:** the folder OpenDual's file tools work in, and which of your bots may read files, save files or open web pages. Everything is off until you turn it on, and what you turn on runs without asking again. You can change it later in **Settings → Project folder** and in each bot's **Abilities**.
+7. **Access:** the folder your bots work in. Those that work with files can read and save there without asking each time. Opening web pages is off until you tick it. You can change it later in **Settings → Project folder** and in each bot's **Abilities**.
 8. **First job:** pick one, read it in the message box, and send it.
 
 You can pair your phone and connect Gmail or Google Calendar any time from **Settings**.

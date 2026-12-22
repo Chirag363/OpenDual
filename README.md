@@ -33,7 +33,7 @@
 |---|---|
 | 💬 **Chat that gets things done** | A desktop app and a terminal client. Replies stream in, and a run timeline shows every tool call, decision and outcome. |
 | 🧑‍💼 **One Dual, bots for each part of your work** | Say what you do, such as senior engineer, founder or sales. Your Dual takes on your standards and voice, and its bots each do one job: a code reviewer, a status reporter, an inbox sorter. |
-| ✋ **You choose what each bot can use** | A new bot has no access to files, apps or the web. What you turn on it uses without asking again, and its activity shows everything it did. |
+| ✋ **You choose what each bot can use** | A new bot that works with files can read and save in the one folder you choose. Apps and the web stay off until you turn them on. It uses what it has without asking again, and its activity shows everything it did. |
 | 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
 | 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web pages by address, a desktop shell tool, and any MCP server you add in Settings. |
@@ -176,7 +176,7 @@ The **host** listens only on your own machine. Phones never reach it directly: a
 
 ## Safety by design
 
-- **You give access, bot by bot:** nothing is on until you turn it on, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things. A new bot suggested in chat always waits for your yes.
+- **You give access, bot by bot:** bots that work with files can read and save in the folder you choose, and everything else is off until you turn it on. You can switch any of it off, and a paired phone can never turn anything on. Tools you turned on run without asking, including ones that send or change things. A new bot suggested in chat always waits for your yes.
 - **Bounded runs:** every run has guards for step limits, token budgets, deadlines, repeated calls and error streaks, plus a provider circuit breaker.
 - **Local and private:** the host listens only on loopback, keys are encrypted with the operating system's credential store, and provider errors are redacted before they are saved or shown.
 - **Your data stays yours:** conversations, memory and logs live in a local SQLite database and data folder that only you can read.

@@ -39,7 +39,7 @@ sudo journalctl -u opendual-host -u opendual-phone
 
 ## Say what it does for you
 
-A new server has a model but no Dual yet. The first desktop app or phone you connect asks what you do, suggests areas and bots, and creates them on the server. Until you turn something on for a bot from the desktop app, it has no access to files, apps or the web.
+A new server has a model but no Dual yet. The first desktop app or phone you connect asks what you do, suggests areas and bots, and creates them on the server. From the desktop app, bots that work with files can read and save in the server's project folder. Bots created from the phone start with no access until you turn it on in the desktop app.
 
 ## Pair a phone
 

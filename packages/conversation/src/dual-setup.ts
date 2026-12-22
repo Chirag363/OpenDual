@@ -1,12 +1,12 @@
 // Setting up the owner's Dual: the same suggestions, choices and wording on the desktop and the phone.
-import { byArea, DEFAULT_COUNTERPART_ID, type Area, type Dual, type Profession, type SetupDual, type Traits } from "@opendual/protocol";
+import { byArea, DEFAULT_COUNTERPART_ID, type Area, type CounterpartTemplate, type Dual, type Profession, type SetupDual, type Traits } from "@opendual/protocol";
 
 /** One suggested bot, and whether the owner wants it. */
-export interface PlanBot { id: string; job: string; areaId: string; on: boolean; files: "none" | "read" | "write"; web: boolean }
+export interface PlanBot { id: string; job: string; areaId: string; on: boolean; web: boolean }
 /** What the owner has chosen so far. Nothing exists on the host until they finish. */
 export interface Plan { profession: string; title: string; standards: string; never: string; voice: Traits; areas: Area[]; bots: PlanBot[] }
 
-export const planBot = (id: string, job: string, areaId: string, on = true): PlanBot => ({ id, job, areaId, on, files: "none", web: false });
+export const planBot = (id: string, job: string, areaId: string, on = true): PlanBot => ({ id, job, areaId, on, web: false });
 
 /** A profession's suggestions, with the first job in each area ticked. Rules and voice already chosen are kept. */
 export function planFor(profession: Profession, newId: () => string, current?: Plan): Plan {
@@ -21,13 +21,48 @@ export function planFor(profession: Profession, newId: () => string, current?: P
 /** The bots that will be created: ticked, and in an area that was kept. */
 export const chosenBots = (plan: Plan): PlanBot[] => plan.bots.filter(({ on, areaId }) => on && plan.areas.some(({ id }) => id === areaId));
 
-/** What the host gets: only the ticked bots, and only the access the owner turned on. */
-export function setupInput(plan: Plan, folder: string | null): SetupDual {
+const sameName = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase();
+/** An area to pick. One in the plan has its `id`. */
+export interface AreaChoice { name: string; jobs: readonly string[]; id?: string }
+
+/** Areas to pick from: this profession's first, then the other professions', then the owner's own. */
+export function areaChoices(professions: readonly Profession[], plan: Plan): AreaChoice[] {
+  const mine = professions.filter(({ id }) => id === plan.profession);
+  const choices: AreaChoice[] = [];
+  for (const { name, jobs } of [...mine, ...professions].flatMap(({ areas }) => areas)) {
+    if (!choices.some((choice) => sameName(choice.name, name))) choices.push({ name, jobs });
+  }
+  for (const { id, name } of plan.areas) {
+    const known = choices.find((choice) => sameName(choice.name, name));
+    if (known) known.id = id; else choices.push({ id, name, jobs: [] });
+  }
+  return choices;
+}
+
+/** Adds an area with its suggested bots, the first one ticked, or takes it out with them. */
+export function toggleArea(plan: Plan, { id, name, jobs }: AreaChoice, newId: () => string): Pick<Plan, "areas" | "bots"> {
+  if (id) return { areas: plan.areas.filter((area) => area.id !== id), bots: plan.bots.filter(({ areaId }) => areaId !== id) };
+  const areaId = newId();
+  return { areas: [...plan.areas, { id: areaId, name }], bots: [...plan.bots, ...jobs.map((job, index) => planBot(newId(), job, areaId, index === 0))] };
+}
+
+/** Adds an area by name. A name that is on offer brings its suggested bots; one already picked changes nothing. */
+export function nameArea(professions: readonly Profession[], plan: Plan, name: string, newId: () => string): Pick<Plan, "areas" | "bots"> {
+  const known = areaChoices(professions, plan).find((choice) => sameName(choice.name, name));
+  return known?.id ? { areas: plan.areas, bots: plan.bots } : toggleArea(plan, known ?? { name: name.trim(), jobs: [] }, newId);
+}
+
+type Job = Pick<CounterpartTemplate, "id" | "suggestedTools">;
+/** Whether a job works with files. Its bot then reads and saves in the owner's folder. */
+export const usesFiles = (jobs: readonly Job[], job: string): boolean => jobs.some(({ id, suggestedTools }) => id === job && suggestedTools.includes("write_file"));
+
+/** What the host gets: only the ticked bots. With a folder, those that work with files may read and save in it. */
+export function setupInput(plan: Plan, folder: string | null, jobs: readonly Job[] = []): SetupDual {
   const { bots: _bots, ...dual } = plan;
   return {
     dual: { ...dual, title: plan.title.trim(), standards: plan.standards.trim(), never: plan.never.trim(), areas: plan.areas.map(({ id, name }) => ({ id, name: name.trim() })) },
-    bots: chosenBots(plan).map(({ id, job, areaId, files, web }) => ({
-      id, templateId: job, areaId, ...(folder && files !== "none" && { workspace: { root: folder, access: files } }), ...(web && { web: true }),
+    bots: chosenBots(plan).map(({ id, job, areaId, web }) => ({
+      id, templateId: job, areaId, ...(folder && usesFiles(jobs, job) && { workspace: { root: folder, access: "write" as const } }), ...(web && { web: true }),
     })),
   };
 }
@@ -35,7 +70,7 @@ export function setupInput(plan: Plan, folder: string | null): SetupDual {
 /** Why the areas cannot be saved as they are, or an empty string. */
 export function areaProblem(areas: readonly Pick<Area, "name">[]): string {
   const names = areas.map(({ name }) => name.trim().toLowerCase());
-  if (!names.length) return "Keep at least one area.";
+  if (!names.length) return "Choose at least one area.";
   if (names.some((name) => !name)) return "Give each area a name.";
   return new Set(names).size < names.length ? "Two areas have the same name." : "";
 }
