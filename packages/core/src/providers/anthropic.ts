@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { NOT_SEARCHED, ProviderError, type Message, type Provider, type SearchResult } from "../types.ts";
+import { NOT_SEARCHED, ProviderError, SearchFailed, type Message, type Provider, type SearchResult } from "../types.ts";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 const COMPACTION_BETA = "compact-2026-09-04";
@@ -42,6 +42,7 @@ export function anthropicProvider(options: AnthropicProviderOptions = {}): Provi
       const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: query }];
       const content: Anthropic.Beta.BetaContentBlock[] = [];
       const result: SearchResult = { text: "", sources: [], inputTokens: 0, outputTokens: 0 };
+      let declined = false;
       try {
         for (let pauses = 0; ; pauses++) {
           const response = await client.beta.messages.stream({
@@ -52,17 +53,18 @@ export function anthropicProvider(options: AnthropicProviderOptions = {}): Provi
           result.inputTokens += usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
           result.outputTokens += usage.output_tokens;
           content.push(...response.content);
-          if (response.stop_reason === "refusal") throw new ProviderError("The model declined this search.", false);
+          declined = response.stop_reason === "refusal";
           if (response.stop_reason !== "pause_turn" || pauses >= MAX_PAUSES) break;
           messages.push({ role: "assistant", content: response.content });
         }
       } catch (error) {
         throw classify(error, true);
       }
+      if (declined) throw new SearchFailed("The model declined this search.", result);
       const answers = content.flatMap((block) => block.type === "web_search_tool_result" ? [block.content] : []);
       if (!answers.some(Array.isArray)) {
         const failed = answers.find((answer) => !Array.isArray(answer));
-        throw new Error(failed && "error_code" in failed ? `The web search failed: ${failed.error_code}.` : NOT_SEARCHED);
+        throw new SearchFailed(failed && "error_code" in failed ? `The web search failed: ${failed.error_code}.` : NOT_SEARCHED, result);
       }
       // What it wrote before its last search is only "let me look that up".
       const last = content.findLastIndex((block) => block.type === "web_search_tool_result");

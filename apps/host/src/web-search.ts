@@ -2,7 +2,7 @@
 // there is nothing to set up. It runs as a call of its own: it sees the question and nothing else of the chat.
 import { decide } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
-import type { Provider, SearchResult } from "@opendual/core/types";
+import { SearchFailed, type Provider, type SearchResult } from "@opendual/core/types";
 import type { Settings } from "@opendual/protocol";
 import { z } from "zod";
 import { backgroundSettings } from "./background-memory.ts";
@@ -58,13 +58,14 @@ export function webSearchTool({ store, settings, provider, redact, now }: WebSea
       const model = provider(chosen);
       if (!model.search) throw new Error("This model has no web search.");
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: chosen.owner?.timeZone }).format(now());
+      const record = ({ inputTokens, outputTokens }: { inputTokens: number; outputTokens: number }) => store.recordBackgroundUsage({
+        counterpartId: scope.id, provider: chosen.provider, model: chosen.model, kind: "search", inputTokens, outputTokens, createdAt: now(),
+      });
       const result = await model.search({ system: `${SYSTEM}\nToday is ${today}.`, query, signal }).catch((error: unknown) => {
+        if (error instanceof SearchFailed) record(error);
         throw new Error(redact(error instanceof Error ? error.message : String(error)));
       });
-      store.recordBackgroundUsage({
-        counterpartId: scope.id, provider: chosen.provider, model: chosen.model, kind: "search",
-        inputTokens: result.inputTokens, outputTokens: result.outputTokens, createdAt: now(),
-      });
+      record(result);
       return searchText(result);
     },
   });

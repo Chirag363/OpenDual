@@ -60,6 +60,17 @@ export interface SearchResult {
   outputTokens: number;
 }
 
+/** A search that gave no result, with the tokens it used all the same. */
+export class SearchFailed extends Error {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  constructor(message: string, used: { inputTokens: number; outputTokens: number }) {
+    super(message);
+    this.inputTokens = used.inputTokens;
+    this.outputTokens = used.outputTokens;
+  }
+}
+
 export const NOT_SEARCHED = "The model did not search the web, so there is no result.";
 
 export interface Limits {

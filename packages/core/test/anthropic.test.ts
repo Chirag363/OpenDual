@@ -86,6 +86,7 @@ it("searches the web, takes up a paused search, and keeps the pages the answer c
   expect(paused.bodies[1]!.messages).toHaveLength(2);
 
   await expect(answering({ content: [cited], stop_reason: "end_turn" }).search()).rejects.toThrow("did not search");
+  await expect(answering({ content: [], stop_reason: "refusal" }).search()).rejects.toMatchObject({ message: "The model declined this search.", inputTokens: 10, outputTokens: 5 });
   const limited = { ...found, content: { type: "web_search_tool_result_error", error_code: "too_many_requests" } };
   await expect(answering({ content: [using, limited, cited], stop_reason: "end_turn" }).search()).rejects.toThrow("too_many_requests");
   await expect(answering({ content: [], stop_reason: "refusal" }).search()).rejects.toThrow("declined");

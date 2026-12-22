@@ -2,7 +2,7 @@
 // the rest through chat completions. Plain fetch, so the core stays portable. Core messages (the Anthropic shape) are
 // translated to either API and back.
 import { imageBlocks } from "../attachments.ts";
-import { NOT_SEARCHED, ProviderError, type Message, type MessageParam, type Provider, type SearchResult, type ToolSpec, type TurnRequest } from "../types.ts";
+import { NOT_SEARCHED, ProviderError, SearchFailed, type Message, type MessageParam, type Provider, type SearchResult, type ToolSpec, type TurnRequest } from "../types.ts";
 
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
@@ -261,12 +261,13 @@ export class ResponsesBuilder {
 
   /** The answer of a call that was made to search the web. */
   searchResult(): SearchResult {
-    if (!this.items.some((item) => item.type === "web_search_call")) throw new Error(NOT_SEARCHED);
+    const used = { inputTokens: this.usage.input_tokens, outputTokens: this.usage.output_tokens };
+    if (!this.items.some((item) => item.type === "web_search_call")) throw new SearchFailed(NOT_SEARCHED, used);
     const parts = this.parts();
     return {
       text: parts.flatMap((part) => part.type === "output_text" && part.text ? [part.text] : []).join("\n"),
       sources: parts.flatMap((part) => part.annotations ?? []).flatMap(({ type, url, title }) => type === "url_citation" && url ? [{ url, title }] : []),
-      inputTokens: this.usage.input_tokens, outputTokens: this.usage.output_tokens,
+      ...used,
     };
   }
 

@@ -307,7 +307,7 @@ data: ${JSON.stringify(event)}
     expect(await answering({ type: "web_search_call", id: "ws" }, message).search!(ask))
       .toEqual({ text: "Ada won.", sources: [{ url: "https://a.example/", title: "A" }], inputTokens: 3, outputTokens: 4 });
     expect(body).toMatchObject({ input: "Who won?", tools: [{ type: "web_search" }], store: false });
-    await expect(answering(message).search!(ask)).rejects.toThrow("did not search");
+    await expect(answering(message).search!(ask)).rejects.toMatchObject({ message: expect.stringContaining("did not search"), inputTokens: 3, outputTokens: 4 });
     expect(openaiCompatibleProvider({ model: "m", baseUrl: "http://localhost:11434/v1" }).search).toBeUndefined();
     expect(openaiCompatibleProvider({ model: "m", baseUrl: "https://gateway.example/v1", api: "responses" }).search).toBeUndefined();
   });

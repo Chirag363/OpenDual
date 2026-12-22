@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { call, say, scriptedProvider, type ScriptedTurn } from "@opendual/core/providers/scripted";
-import type { SearchRequest, SearchResult } from "@opendual/core/types";
+import { SearchFailed, type SearchRequest, type SearchResult } from "@opendual/core/types";
 import { hostClient } from "../../../packages/host-client/src/index.ts";
-import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, settingsSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runsSchema, settingsSchema } from "@opendual/protocol";
 import { afterEach, expect, it } from "vitest";
 import { readToken } from "../src/config.ts";
 import { startHost } from "../src/host.ts";
@@ -37,16 +37,18 @@ async function fixture(script: ScriptedTurn[], search: ((request: SearchRequest)
   cleanup.push(() => host.close());
   const client = hostClient(Number(new URL(host.url).port), readToken(dataDir));
   const presence = { kind: "desktop", name: "Test", can: ["text", "owner"] } as const;
+  const chats: string[] = [];
   /** Sends a message in a new chat and waits for `turns` more model calls. */
   const ask = async (text: string, turns: number, counterpartId?: string) => {
     const until = provider.requests.length + turns;
     const chat = await client.request("/v1/conversations", conversationSchema, { title: "Chat", ...(counterpartId && { counterpartId }) });
+    chats.push(chat.id);
     await client.send({ ...presence, can: [...presence.can] }, { type: "owner.message", conversationId: chat.id, text });
     await expect.poll(() => provider.requests.length, { timeout: 5_000 }).toBe(until);
     return provider.requests.at(-1)!;
   };
   const offers = async (counterpartId?: string) => (await ask("Hi", 1, counterpartId)).tools.some(({ name }) => name === "web_search");
-  return { client, ask, offers, host, dataDir };
+  return { client, chats, ask, offers, host, dataDir };
 }
 
 it("searches with only the question, gives the model the pages, and counts the tokens", async () => {
@@ -65,6 +67,24 @@ it("searches with only the question, gives the model the pages, and counts the t
   cleanup.push(() => db.close());
   expect({ ...db.prepare("SELECT counterpart_id, kind, input_tokens, output_tokens FROM background_usage WHERE kind = 'search'").get() })
     .toEqual({ counterpart_id: DEFAULT_COUNTERPART_ID, kind: "search", input_tokens: 300, output_tokens: 40 });
+});
+
+it("counts a search that failed toward the day's limit", async () => {
+  let searches = 0;
+  const app = await fixture([call({ name: "web_search", input: { query: "First?" } }), say("Sorry.")], async () => {
+    searches++;
+    throw new SearchFailed("The model declined this search.", { inputTokens: 900_000, outputTokens: 0 });
+  });
+  const bot = await app.client.request("/v1/counterparts", counterpartProfileSchema, { id: randomUUID(), templateId: "custom", templateVersion: 1, name: "Web", web: true });
+  await app.client.request(`/v1/counterparts/${bot.id}`, counterpartProfileSchema, { revision: bot.revision, dailyTokens: 100_000 }, "PUT");
+  await app.ask("Search", 1, bot.id);
+  await expect.poll(async () => (await app.client.request(`/v1/conversations/${app.chats.at(-1)}/runs`, runsSchema))[0]?.status).toBe("finished");
+  expect(searches).toBe(1);
+  await app.host.close();
+  const store = new SqliteStore(join(app.dataDir, "host.sqlite"));
+  cleanup.push(() => store.close());
+  expect(store.usage(bot.id, 0).inputTokens).toBeGreaterThanOrEqual(900_000);
+  expect(store.blocked(bot.id)).toBe("daily-limit");
 });
 
 it("offers search only with web access, a model that has one, and no block on web pages", async () => {
