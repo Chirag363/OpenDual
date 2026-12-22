@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, messagesSchema, runsSchema, approvalsSchema,
+  activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
   streamEventSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
-import { companionCounterpartsSchema, companionRequestSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
+import { companionCounterpartsSchema, companionRequestSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
@@ -152,12 +152,22 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     const client = await options.host();
     switch (request.op) {
       case "counterparts": {
-        const [profiles, activity] = await Promise.all([
+        const [profiles, activity, state] = await Promise.all([
           client.request("/v1/counterparts", counterpartProfilesSchema), client.request("/v1/activity", activitySchema),
+          client.request("/v1/dual", dualStateSchema),
         ]);
         // The schema keeps only the fields a phone shows; a profile also holds folders, models and grants.
-        return companionCounterpartsSchema.parse({ counterparts: profiles.filter(({ status }) => status === "active"), activity });
+        return companionCounterpartsSchema.parse({ counterparts: profiles.filter(({ status }) => status === "active"), activity, ...state });
       }
+      case "setupChoices": {
+        const [professions, templates] = await Promise.all([
+          client.request("/v1/professions", professionsSchema), client.request("/v1/counterpart-templates", counterpartTemplatesSchema),
+        ]);
+        return setupChoicesSchema.parse({ professions, jobs: templates.filter(({ playbook }) => playbook) });
+      }
+      case "setUpDual":
+        await client.request("/v1/dual/setup", dualStateSchema, { dual: request.dual, bots: request.bots });
+        return {};
       case "conversations":
         return client.request(`/v1/conversations${request.counterpartId ? `?counterpartId=${request.counterpartId}` : ""}`, conversationsSchema);
       case "createConversation":

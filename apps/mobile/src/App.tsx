@@ -19,6 +19,7 @@ import { ConversationsScreen, useConversationsData, type OpenChat } from "./Conv
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
+import { SetupScreen, type SetupDone } from "./SetupScreen";
 import { InboxScreen, RoutinesScreen, SettingsScreen } from "./SecondaryScreens";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -69,25 +70,46 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   const [chat, setChat] = useState<OpenChat | null>(null);
   const [switching, setSwitching] = useState(false);
   const data = useConversationsData(client);
+  /** Setup opened by the owner, or put off. A computer nobody has used yet opens it by itself. */
+  const [setup, setSetup] = useState<"open" | "later">();
+  const settingUp = setup === "open" || (setup === undefined && data.people.fresh === true);
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (chat) return false; // ChatScreen handles it: sheet first, then back to chats.
+      if (chat || settingUp) return false; // The screen on top handles it: a sheet or step first, then back to chats.
       if (tab !== "chats") { setTab("chats"); return true; }
       return false;
     });
     return () => back.remove();
-  }, [chat, tab]);
+  }, [chat, tab, settingUp]);
 
   function openChat(next: OpenChat) {
     setChat(next);
     setTab("chats");
   }
 
+  /** Goes straight to the first bot's own chat, with its first job written out. */
+  async function finishSetup({ bot, draft }: SetupDone) {
+    setSetup("later");
+    if (!bot) return data.load();
+    data.setWho(bot); // reads the new bots and this one's chats
+    try {
+      const [people, chats] = await Promise.all([client.counterparts(), client.call({ op: "conversations", counterpartId: bot })]);
+      const counterpart = people?.counterparts.find(({ id }) => id === bot);
+      if (counterpart && chats[0]) openChat({ conversation: chats[0], counterpart, draft });
+    } catch {
+      // The bots exist; Chats shows them, or says why it cannot.
+    }
+  }
+
+  if (settingUp) {
+    return <SetupScreen client={client} computer={computer.label} onDone={(done) => void finishSetup(done)} onLater={() => setSetup("later")} />;
+  }
+
   if (chat) {
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        <ChatScreen client={client} conversation={chat.conversation} counterpart={chat.counterpart}
+        <ChatScreen client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft}
           onBack={() => { setChat(null); setTab("chats"); }} onUnpaired={onPairAgain} />
       </View>
     );
@@ -97,7 +119,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={openChat} onUnpair={onPairAgain}
-          computer={computer.label} onSwitch={() => setSwitching(true)} />}
+          computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
         {tab === "inbox" && <InboxScreen data={data} onOpen={openChat} onUnpair={onPairAgain} />}
         {tab === "routines" && <RoutinesScreen />}
         {tab === "settings" && <SettingsScreen deviceName={computer.name} computer={computer.label} computers={computers}

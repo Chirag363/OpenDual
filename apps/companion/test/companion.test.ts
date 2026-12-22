@@ -9,7 +9,7 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
-import { conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -376,6 +376,42 @@ describe("counterparts", () => {
     await host.request(`/v1/counterparts/${atlas.id}`, counterpartProfileSchema, { revision: atlas.revision, status: "archived" }, "PUT");
     expect(value("counterparts", await device.request({ op: "counterparts" })).counterparts.map(({ id }) => id)).toEqual([DEFAULT_COUNTERPART_ID]);
     expect((await device.request({ op: "createConversation", counterpartId: atlas.id })).reply).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it("sets up a fresh computer from the phone, once, and never with access", async () => {
+    const app = await setup();
+    const { device } = await paired(app);
+    const list = async () => value("counterparts", await device.request({ op: "counterparts" }));
+    expect(await list()).toMatchObject({ dual: null, fresh: true });
+    const { professions, jobs } = value("setupChoices", await device.request({ op: "setupChoices" }));
+    const { areas: suggested, id: profession, title, standards } = professions[0]!;
+    expect(suggested.flatMap((area) => area.jobs).filter((name) => !jobs.some(({ id }) => id === name))).toEqual([]);
+    const areas = suggested.map(({ name }) => ({ id: crypto.randomUUID(), name }));
+    const input = {
+      op: "setUpDual",
+      dual: { profession, title, standards, never: "", voice: { tone: 50, detail: 50, initiative: 50 }, areas },
+      bots: suggested.map(({ jobs: [templateId] }, index) => ({ id: crypto.randomUUID(), templateId: templateId!, areaId: areas[index]!.id })),
+    };
+
+    // The phone has no way to say what a bot may reach.
+    const [first, ...others] = input.bots;
+    for (const extra of [{ workspace: { root: "/", access: "write" } }, { web: true }, { apps: [] }]) {
+      expect((await device.request({ ...input, bots: [{ ...first!, ...extra }, ...others] })).status).toBe(400);
+    }
+    expect((await list()).dual).toBeNull();
+
+    // A lost answer is asked for again and makes nothing twice.
+    for (let attempt = 0; attempt < 2; attempt++) expect((await device.request(input)).reply).toMatchObject({ ok: true, value: {} });
+    const after = await list();
+    expect(after).toMatchObject({ fresh: false, dual: { title, areas } });
+    expect(after.counterparts).toHaveLength(1 + input.bots.length);
+    expect(after.counterparts.find(({ id }) => id === first!.id)?.areaId).toBe(first!.areaId);
+    const profiles = await hostClient(app.hostPort, readToken(app.hostDir)).request("/v1/counterparts", counterpartProfilesSchema);
+    for (const bot of profiles.filter(({ id }) => id !== DEFAULT_COUNTERPART_ID)) {
+      expect([bot.workspace ?? null, bot.web ?? false, bot.apps ?? [], bot.servers ?? []]).toEqual([null, false, [], []]);
+    }
+    // Once there is a Dual, a phone cannot replace it.
+    expect((await device.request({ ...input, dual: { ...input.dual, title: "Someone else" } })).reply).toMatchObject({ ok: false, status: 409 });
   });
 
   it("keeps the list when a newer desktop uses a colour this app does not know", () => {

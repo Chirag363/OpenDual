@@ -25,10 +25,12 @@ function explain(error: unknown, action: string): string {
   return error instanceof Error ? error.message : `Could not ${action}.`;
 }
 
-export function ChatScreen({ client, conversation, counterpart, onBack, onUnpaired }: {
+export function ChatScreen({ client, conversation, counterpart, firstDraft = "", onBack, onUnpaired }: {
   client: CompanionClient;
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
+  /** A message to start with, for the owner to read and send. */
+  firstDraft?: string;
   onBack: () => void;
   onUnpaired: () => Promise<void>;
 }) {
@@ -36,7 +38,7 @@ export function ChatScreen({ client, conversation, counterpart, onBack, onUnpair
   const id = conversation.id;
   const insets = useSafeAreaInsets();
   const [thread, setThread] = useState<Thread>(() => emptyThread(id));
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(firstDraft);
   const [sending, setSending] = useState(false);
   const [live, setLive] = useState(false);
   const [everLive, setEverLive] = useState(false);
