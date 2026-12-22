@@ -460,6 +460,14 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     return profile;
   }
 
+  /** Stops what a counterpart is running, and with `queued` what is waiting too. */
+  function stopRuns(id: string, queued: boolean): void {
+    const chats = new Set(store.listConversations(id).map((chat) => chat.id));
+    for (const run of store.unfinishedRuns()) {
+      if (chats.has(run.conversationId) && (queued || run.status === "running")) manager.stop(run);
+    }
+  }
+
   function requireRunnable(conversationId: string, typed: boolean): void {
     const conversation = found(store.getConversation(conversationId));
     const profile = activeCounterpart(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
@@ -647,12 +655,7 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
           if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());
           // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
           const halted = store.held(id) !== undefined;
-          if (halted || id !== DEFAULT_COUNTERPART_ID) {
-            const chats = new Set(store.listConversations(id).map((chat) => chat.id));
-            for (const run of store.unfinishedRuns()) {
-              if (chats.has(run.conversationId) && (halted || run.status === "running")) manager.stop(run);
-            }
-          }
+          if (halted || id !== DEFAULT_COUNTERPART_ID) stopRuns(id, halted);
           return respond(response, 200, updated);
         }
       }
@@ -775,7 +778,10 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
       const apps = options.grantable?.apps;
       if (!apps) throw new RequestError(409, "Connect the account in Settings first.");
       const connections = await apps.connections(true).catch(() => { throw new RequestError(502, "Could not check your apps. Try again."); });
+      const using = store.listCounterparts().filter((profile) => profile.apps?.some((item) => item.account === input.from));
       const moved = moveAppAccess(store, connections, input);
+      // As after any other edit: what started under the old profile can no longer use its tools.
+      for (const { id: bot } of using) stopRuns(bot, false);
       if (moved.automations) void watches.check();
       return respond(response, 200, moved);
     }

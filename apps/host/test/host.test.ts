@@ -1038,7 +1038,7 @@ it("gives bots and automations the new sign-in when an app is connected again, a
     }
     return Response.json({ slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } });
   });
-  const app = await fixture({ provider: scriptedProvider([]) });
+  const app = await fixture({ provider: scriptedProvider([() => new Promise(() => {})]) });
   const make = (name: string, apps: object[]) => app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
     id: randomUUID(), templateId: "custom", templateVersion: 1, name, apps,
   });
@@ -1058,11 +1058,16 @@ it("gives bots and automations the new sign-in when an app is connected again, a
 
   items = [{ id: "old", status: "EXPIRED", toolkit: { slug: "gmail" } }, { id: "new", ...mail }];
   used.length = 0;
+  const busy = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: reader.id });
+  await app.send(busy.id, "Read my mail");
+  const status = async () => (await app.json(`/v1/conversations/${busy.id}/runs`, runsSchema))[0]?.status;
+  await vi.waitFor(async () => expect(await status()).toBe("running"));
   expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: ["Reader"], automations: 1 });
   expect((await app.json(`/v1/counterparts/${reader.id}`, counterpartProfileSchema)).apps).toEqual([
     { app: "slack", account: "chat", access: "write" }, { app: "gmail", account: "new", access: "read", label: "Work" }, // read stays read
   ]);
   expect((await app.json(`/v1/counterparts/${other.id}`, counterpartProfileSchema)).revision).toBe(other.revision);
+  await vi.waitFor(async () => expect(await status()).toBe("finished")); // its access changed, so it stops like after an edit
   await vi.waitFor(async () => {
     expect((await app.json("/v1/app-routines", appRoutinesSchema))[0]).toMatchObject({ account: "new", enabled: true });
     expect(used).toEqual(["new"]);
