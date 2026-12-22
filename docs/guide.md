@@ -28,7 +28,7 @@ Choosing **Run now** on a paused automation also turns it back on. Automations c
 
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
-For an always-on installation, see [Install OpenDual on a VPS](vps-install.md). Open chats over SSH and pair a phone over Tailscale or an SSH tunnel. The VPS install supports Ubuntu 24.04 x86-64, and its shell tool is disabled.
+For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.
 
 ## Your Dual, areas and bots
 
@@ -77,13 +77,13 @@ One phone can hold several computers and servers. Tap the name under **OpenDual*
 
 ## Use a server
 
-**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there. Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
+**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
 - **A new key** makes a key on this computer and shows the command to run once on the server.
 
-The first time, OpenDual shows the server's own key for you to accept. Switch between this computer and your servers at the bottom of the sidebar.
+The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.
 
 ## Tools, MCP servers and what runs on its own
 

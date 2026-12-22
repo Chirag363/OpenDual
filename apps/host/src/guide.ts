@@ -22,7 +22,7 @@ Choosing **Run now** on a paused automation also turns it back on. Automations c
 
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
-For an always-on installation, see [Install OpenDual on a VPS](vps-install.md). Open chats over SSH and pair a phone over Tailscale or an SSH tunnel. The VPS install supports Ubuntu 24.04 x86-64, and its shell tool is disabled.` },
+For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.` },
   { id: "bots", title: "Your Dual, areas and bots", text: `Your Dual is you at work: what you do, what good work means to you, what it must never do, and how it should talk. Your work is split into areas, such as Coding or Planning, and each area holds bots that do one job each. Every bot follows your Dual, and has its own chats and memory.
 
 To change your Dual or its areas, choose the button beside **Your Dual** in the sidebar. Each bot follows the change from its next message. If you used OpenDual before there were areas, choose **Set up** when it offers; the bots and chats you have stay as they are, and you can move a bot into an area from its edit page.
@@ -53,13 +53,13 @@ Only the question is sent for a search, not your chat.` },
 The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see and change is the server's: its chats, bots, memory, keys, apps, MCP servers, project folder and phones. This computer keeps its own, and keeps running. A phone reaches a server over Tailscale, so install Tailscale on both first.
 
 One phone can hold several computers and servers. Tap the name under **OpenDual** at the top of the chats to switch, or to add another; **Settings** in the phone app lists them too.` },
-  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there. Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
+  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
 - **A new key** makes a key on this computer and shows the command to run once on the server.
 
-The first time, OpenDual shows the server's own key for you to accept. Switch between this computer and your servers at the bottom of the sidebar.` },
+The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
 Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.` },

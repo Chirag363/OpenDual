@@ -1,0 +1,67 @@
+# OpenDual on your own server. Start it with: sudo docker compose up -d
+# Then add the server in the desktop app, under Settings > Server. Guide: docs/docker-install.md
+name: opendual
+
+x-service: &service
+  image: ${OPENDUAL_IMAGE:-ghcr.io/gatt101/opendual:latest}
+  # The host listens on this server's 127.0.0.1 only, and the phone service there or on Tailscale. Nothing is public.
+  network_mode: host
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs: /tmp
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  prepare:
+    image: ${OPENDUAL_IMAGE:-ghcr.io/gatt101/opendual:latest}
+    user: root
+    command: [sh, deploy/docker/prepare]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/lib/opendual/host:/var/lib/opendual/host
+      - /var/lib/opendual/phone:/var/lib/opendual/phone
+      - /srv/opendual:/srv/opendual
+
+  host:
+    <<: *service
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+    stop_grace_period: 30s
+    volumes:
+      - /var/lib/opendual/host:/var/lib/opendual/host
+      - /srv/opendual:/srv/opendual
+      - phone-socket:/run/opendual-phone
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:45432/v1/identity?nonce='+'a'.repeat(43)).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      start_interval: 2s
+
+  phone:
+    <<: *service
+    depends_on:
+      host: { condition: service_healthy }
+    # A socket left by a crash would stop the next start.
+    command: [sh, -c, "rm -f /run/opendual-phone/admin.sock && exec node apps/companion/src/main.ts"]
+    volumes:
+      - /var/lib/opendual/host:/var/lib/opendual/host:ro
+      - /var/lib/opendual/phone:/var/lib/opendual/phone
+      - phone-socket:/run/opendual-phone
+    healthcheck:
+      test: [CMD, node, apps/companion/src/main.ts, devices]
+      interval: 30s
+      timeout: 10s
+      start_period: 45s
+      start_interval: 2s
+
+volumes:
+  phone-socket:
