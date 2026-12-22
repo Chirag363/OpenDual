@@ -2,13 +2,14 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
-import { abilitiesOf, counterpartIdentity, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
+import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
-import { acceptProposal, counterpartTools, createProfile, requireRoom, type NewCounterpartOptions } from "./new-counterpart.ts";
+import { professions } from "./jobs.ts";
+import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { RequestError } from "./request-error.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
@@ -21,7 +22,7 @@ import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/to
 import { runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
+  createGrantSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -289,6 +290,14 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
   // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
   const tools = options.grantable
     ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
+  /** The default Dual is the owner's Dual itself: it leads the team and answers for all of its areas. */
+  const mainIdentity = () => {
+    const base = options.system ?? ASSISTANT_SYSTEM;
+    const dual = store.getDual();
+    if (!dual) return base;
+    return `${base}\n\n${dualText(dual)}\nYou are this Dual, and you lead its bots. The owner's areas of work: ${dual.areas.map(({ name }) => name).join("; ")}. `
+      + "When a bot has the job, say which one. When none does and the work will come back, offer a new bot in the area it fits.";
+  };
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
    * owner chose to share it. Name and time zone reach every Dual.
@@ -298,7 +307,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     const counterpart = found(store.getCounterpart(id));
     const main = id === DEFAULT_COUNTERPART_ID;
     return promptSections({
-      identity: main ? options.system ?? ASSISTANT_SYSTEM : counterpartIdentity(counterpart), model: running, owner: current.owner,
+      identity: main ? mainIdentity() : counterpartIdentity(counterpart, store.getDual()), model: running, owner: current.owner,
       profile: main || current.ownerNotesShared ? readOwnerProfile(options.dataDir) : undefined,
       known: store.memory.knownFacts(id),
       recentChats: store.memory.recentChats(id, { excludeConversationId: conversationId }),
@@ -580,6 +589,25 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
     if (collection === "counterpart-templates" && id === undefined && method === "GET") {
       return respond(response, 200, counterpartTemplates);
     }
+    if (collection === "professions" && id === undefined && method === "GET") return respond(response, 200, professions);
+    if (collection === "dual" && action === undefined) {
+      const state = () => {
+        const dual = store.getDual() ?? null;
+        return { dual, fresh: !dual && store.listConversations().length === 0 && store.listCounterparts().length === 1 };
+      };
+      if (id === undefined && method === "GET") return respond(response, 200, state());
+      if (id === "setup" && method === "POST") {
+        setUpDual(newCounterpart, await readJson(request, setupDualSchema));
+        return respond(response, 200, state());
+      }
+      if (id === undefined && method === "PUT") {
+        // Reaches each bot with its next message; work under way keeps what it started with.
+        const changes = await readJson(request, dualSchema);
+        if (!store.getDual()) throw new RequestError(409, "Set up your Dual first.");
+        if (!store.saveDual({ ...changes, revision: changes.revision + 1 })) throw new RequestError(409, "Your Dual was changed on another device. Reload and try again.", "revision-conflict");
+        return respond(response, 200, state());
+      }
+    }
     if (collection === "counterparts" && action === undefined) {
       if (id === undefined && method === "GET") return respond(response, 200, store.listCounterparts());
       if (id === undefined && method === "POST") {
@@ -602,6 +630,7 @@ async function listen(options: HostOptions & { tools: readonly Tool[]; scheduleC
             throw new RequestError(409, "The default Dual must stay active.");
           }
           if (current.status === "archived" && changes.status === "active") requireRoom(store);
+          requireArea(store, changes.areaId);
           const updated = { ...current, ...changes, revision: changes.revision + 1 };
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
             throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");

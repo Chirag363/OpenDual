@@ -5,7 +5,7 @@ import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings,
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
-import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
+import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
 import { WatchStore } from "./watching.ts";
@@ -79,6 +79,20 @@ export class SqliteStore implements Store {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  /** Who the owner's Dual is, or undefined until they set it up. */
+  getDual(): Dual | undefined {
+    const row = this.db.prepare("SELECT body FROM dual WHERE id = 1").get();
+    return row && dualSchema.parse(decode(row));
+  }
+
+  /** Saves the Dual when `dual` is the next revision of what is stored. */
+  saveDual(dual: Dual): boolean {
+    if ((this.getDual()?.revision ?? 0) !== dual.revision - 1) return false;
+    this.db.prepare("INSERT INTO dual (id, body) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body")
+      .run(JSON.stringify(dualSchema.parse(dual)));
+    return true;
   }
 
   getCounterpart(id: string): CounterpartProfile | undefined {

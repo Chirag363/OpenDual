@@ -6,7 +6,7 @@ import { defineTool, type Tool } from "@opendual/core/tools";
 import type { ToolSpec } from "@opendual/core/types";
 import {
   counterpartProfileSchema, counterpartProposalSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
-  type Approval, type CounterpartChoice, type CounterpartProfile, type createCounterpartSchema,
+  type Approval, type CounterpartChoice, type CounterpartProfile, type createCounterpartSchema, type Dual, type SetupDual,
 } from "@opendual/protocol";
 import { z } from "zod";
 import { counterpartTemplates } from "./counterpart-templates.ts";
@@ -34,6 +34,35 @@ export function requireRoom(store: SqliteStore): void {
   if (isFull(store)) throw new RequestError(409, `You can have at most ${MAX_COUNTERPARTS} active counterparts. Archive one first.`);
 }
 
+/** Refuses an area the owner's Dual does not have. */
+export function requireArea(store: SqliteStore, areaId: string | null | undefined): void {
+  if (areaId && !store.getDual()?.areas.some(({ id }) => id === areaId)) throw new RequestError(400, "This area no longer exists. Choose another.");
+}
+
+/**
+ * First setup of the owner's Dual: who it is, its areas and its first bots, saved together or not at all. The same
+ * request again, after a lost response, finds what the first one made.
+ */
+export function setUpDual(options: Pick<NewCounterpartOptions, "store" | "folder" | "now">, input: SetupDual): Dual {
+  const { store } = options;
+  const dual: Dual = { ...input.dual, revision: 1 };
+  return store.transaction(() => {
+    const existing = store.getDual();
+    if (existing) {
+      if (isDeepStrictEqual({ ...existing, revision: 1 }, dual) && input.bots.every(({ id }) => store.getCounterpart(id))) return existing;
+      throw new RequestError(409, "Your Dual is already set up. Change it on its own page.", "revision-conflict");
+    }
+    store.saveDual(dual);
+    for (const bot of input.bots) {
+      const template = counterpartTemplates.find(({ id }) => id === bot.templateId);
+      if (!template) throw new RequestError(404, "One of these bots is no longer offered. Start again.");
+      const { profile, created } = createProfile(options, { ...bot, templateVersion: template.version, name: template.role });
+      if (created) store.createConversation({ id: randomUUID(), title: profile.name, counterpartId: profile.id, createdAt: options.now() });
+    }
+    return dual;
+  });
+}
+
 /** Saves a counterpart. The same request again, after a lost response, finds the one it made. */
 export function createProfile({ store, folder }: Pick<NewCounterpartOptions, "store" | "folder">, input: z.output<typeof createCounterpartSchema>): { profile: CounterpartProfile; created: boolean } {
   if (input.workspace && input.workspace.root !== folder) {
@@ -41,9 +70,10 @@ export function createProfile({ store, folder }: Pick<NewCounterpartOptions, "st
   }
   const template = counterpartTemplates.find((item) => item.id === input.templateId);
   if (!template) throw new RequestError(404, "Not found.");
+  requireArea(store, input.areaId);
   if (template.version !== input.templateVersion) throw new RequestError(409, "Refresh the template catalog.");
   const profile = counterpartProfileSchema.parse({
-    role: template.role, style: template.style, responsibilities: template.responsibilities,
+    role: template.role, style: template.style, responsibilities: template.responsibilities, ...(template.playbook && { playbook: template.playbook }),
     model: { kind: "inherit" }, mode: "copilot", status: "active", revision: 1, ...input,
   });
   const existing = store.getCounterpart(input.id);
@@ -66,10 +96,11 @@ export function acceptProposal(options: NewCounterpartOptions, approval: Approva
   const { store } = options;
   const template = counterpartTemplates.find(({ id }) => id === proposal.templateId);
   if (!template) throw new RequestError(409, "This role is no longer available.");
+  const area = store.getDual()?.areas.find(({ name }) => proposal.area && name.toLowerCase() === proposal.area.toLowerCase());
   store.transaction(() => {
     const { profile } = createProfile(options, {
       id: approval.id, templateId: template.id, templateVersion: template.version, style: proposal.style,
-      responsibilities: proposal.responsibilities, ...(proposal.traits && { traits: proposal.traits }), ...chosen,
+      responsibilities: proposal.responsibilities, ...(proposal.traits && { traits: proposal.traits }), ...(area && { areaId: area.id }), ...chosen,
     });
     const now = options.now();
     const chat = store.createConversation({ id: randomUUID(), title: profile.name, counterpartId: profile.id, createdAt: now });
@@ -127,7 +158,7 @@ export function counterpartTools(options: NewCounterpartOptions): Tool[] {
         const others = store.listCounterparts().filter(({ id }) => id !== DEFAULT_COUNTERPART_ID);
         if (!others.length) return "There are no other Duals yet.";
         return JSON.stringify(others.map((profile) => ({
-          name: profile.name, role: profile.role, handles: profile.responsibilities, mayUse: accessOf(profile),
+          name: profile.name, role: profile.role, area: store.getDual()?.areas.find(({ id }) => id === profile.areaId)?.name, handles: profile.responsibilities, mayUse: accessOf(profile),
           status: profile.status === "active" && profile.paused ? "paused" : profile.status,
         })));
       },
