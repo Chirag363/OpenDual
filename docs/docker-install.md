@@ -2,6 +2,8 @@
 
 This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with two commands, then set it up from the desktop app.
 
+**The image is not published yet.** Until it is, [build it yourself](#build-the-image-yourself) in place of step 1.
+
 You need:
 
 - A Linux server, x86-64 or ARM, with 1 GB of memory or more and 3 GB of free disk space.
@@ -34,7 +36,7 @@ Install Tailscale on the server itself (not in Docker) and on your phone, and si
 
 Nothing. OpenDual listens only on the server's own `127.0.0.1` and, once you turn on phone access, on its Tailscale address. The desktop app connects through SSH. You don't need to open ports 45432 or 45433 in a firewall, and you should not put a public proxy in front of them.
 
-The containers run without root rights and can write only to the folders below. The shell tool is off on a server.
+OpenDual's services run without root rights and can write only to the folders below. A short start-up step runs as root to hand them those folders. The shell tool is off on a server.
 
 ## Where your data is
 
@@ -58,17 +60,17 @@ sudo docker compose pull
 sudo docker compose up -d
 ```
 
-To stay on one version, put `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:` followed by the version in a file named `.env` beside `compose.yaml`.
+To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0`.
 
 ## Back up and restore
 
 ```sh
 sudo docker compose stop
-sudo tar -C / -czf opendual-backup.tar.gz var/lib/opendual srv/opendual
+sudo sh -c 'umask 077; tar -C / -czf opendual-backup.tar.gz var/lib/opendual srv/opendual'
 sudo docker compose up -d
 ```
 
-The backup contains your keys, so keep it private. To restore it, move the current folders aside and unpack it:
+The backup contains your keys. Only root can read the file; keep any copy of it private. To restore it, move the current folders aside and unpack it:
 
 ```sh
 sudo docker compose down
@@ -97,7 +99,7 @@ sudo docker compose exec host node apps/cli/src/cli.ts
 From a checkout of this repository:
 
 ```sh
-sudo docker build -f deploy/docker/Dockerfile -t opendual:local .
+sudo DOCKER_BUILDKIT=1 docker build -f deploy/docker/Dockerfile -t opendual:local .
 cd deploy/docker
 echo OPENDUAL_IMAGE=opendual:local > .env
 sudo docker compose up -d
