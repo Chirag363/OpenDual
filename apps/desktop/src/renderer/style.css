@@ -431,6 +431,13 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .app-card-on { border-color: color-mix(in srgb, var(--success) 35%, transparent); }
 .app-card-open { flex-wrap: wrap; grid-column: 1 / -1; }
 .app-actions { display: flex; gap: 4px; margin-left: auto; }
+.app-card-open .app-actions { flex-wrap: wrap; justify-content: flex-end; }
+.app-accounts { list-style: none; width: 100%; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 36px; font-size: 13px; }
+.app-accounts li > span { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.app-accounts small { color: var(--text-3); }
+.app-bots h4 { font-size: 13px; font-weight: 500; }
+.app-bots .grant { cursor: pointer; }
 .app-tools { display: grid; gap: 8px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line); }
 .app-tool-list { display: grid; gap: 6px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .app-tool-list li { display: flex; align-items: center; gap: 12px; }

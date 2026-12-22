@@ -3,7 +3,7 @@ import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Approv
 import { proposalFacts } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { AbilityPicker, type Grants } from "./abilities.tsx";
-import { appName } from "./apps.tsx";
+import { appName } from "./app-name.ts";
 import { describeCron } from "./routines.tsx";
 
 /** The Dual an approval proposes, or undefined when it asks for something else. */

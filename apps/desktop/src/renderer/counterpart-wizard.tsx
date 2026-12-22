@@ -3,7 +3,7 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { X } from "lucide-react";
 import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Dual, Settings } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
-import { appName } from "./apps.tsx";
+import { appName } from "./app-name.ts";
 import { avatarPresetForTemplate, colorKey } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import { FolderPicker } from "./folder.tsx";

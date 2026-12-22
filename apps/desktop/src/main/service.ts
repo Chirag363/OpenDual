@@ -1,7 +1,7 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
-  createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
+  createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelsRequestSchema, modelsSchema,
@@ -273,6 +273,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
       await openExternal(url);
     },
     disconnectApp: (id: unknown) => control("disconnectApp", id),
+    async moveAppAccess(input: unknown) {
+      return (await supervisor.client()).request("/v1/app-access", movedAppAccessSchema, moveAppAccessSchema.parse(input), "POST");
+    },
     appTools: (app: unknown) => control("appTools", app),
     async setAppToolClass(slug: unknown, toolClass: unknown) { await control("setAppToolClass", slug, toolClass); },
     saveAppsKey: (key: unknown) => control("saveAppsKey", key),

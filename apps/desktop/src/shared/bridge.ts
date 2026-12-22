@@ -1,6 +1,6 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
 import type { Approval, ApprovalDecision, Attachment, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
 import type { AppInfo, AppToolClass } from "@opendual/tools/apps";
@@ -103,6 +103,8 @@ export interface DesktopApi {
   searchApps(query: string): Promise<AppInfo[]>;
   connectApp(slug: string): Promise<void>;
   disconnectApp(id: string): Promise<AppsState>;
+  /** After signing in again, gives what used the old account the new one. */
+  moveAppAccess(input: MoveAppAccess): Promise<MovedAppAccess>;
   appTools(app: string): Promise<AppToolSetting[]>;
   setAppToolClass(slug: string, toolClass: AppToolClass | null): Promise<void>;
   mcpServers(): Promise<McpServerInfo[]>;
@@ -185,6 +187,7 @@ export const channels = {
   searchApps: "opendual:search-apps",
   connectApp: "opendual:connect-app",
   disconnectApp: "opendual:disconnect-app",
+  moveAppAccess: "opendual:move-app-access",
   appTools: "opendual:app-tools",
   setAppToolClass: "opendual:set-app-tool-class",
   mcpServers: "opendual:mcp-servers",
