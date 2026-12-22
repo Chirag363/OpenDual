@@ -1,5 +1,5 @@
-import { Archive, CalendarClock, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, SquarePen } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
+import { Archive, CalendarClock, ChevronRight, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, SquarePen, UserRoundCog } from "lucide-react";
+import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState, RemoteState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
 import { OpenDualMark } from "./brand-mark.tsx";
@@ -12,7 +12,7 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, edit, archive, settings, computers, switchComputer, addComputer }: {
+export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, dual, openDual, edit, archive, settings, computers, switchComputer, addComputer }: {
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
@@ -28,7 +28,11 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   switchTo: (id: string) => void;
   openChat: (counterpartId: string, conversationId: string | null) => void;
   newChat: () => void;
-  create: () => void;
+  /** Adds a bot, in this area when one is given. */
+  create: (areaId?: string) => void;
+  dual: DualState | null | undefined;
+  /** Opens the owner's Dual, or its setup when there is none yet. */
+  openDual: () => void;
   edit: (id: string) => void;
   archive: (id: string) => void;
   settings: () => void;
@@ -41,41 +45,57 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   const archived = profiles.filter((profile) => profile.status === "archived");
   const waiting = activity.filter((item) => item.state === "waiting");
   const current = profiles.find(({ id }) => id === who);
+  const active = profiles.filter((profile) => profile.status === "active");
+  const main = active.find(({ id }) => id === DEFAULT_COUNTERPART_ID);
+  const groups = byArea(active.filter(({ id }) => id !== DEFAULT_COUNTERPART_ID), dual?.dual);
+  const row = (profile: CounterpartProfile, title?: string) => {
+    const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
+    const showStatus = Boolean(profile.paused) || status.tone !== "idle";
+    const fresh = profile.id !== who && unread(profile.id, recent, seen(profile.id));
+    return (
+      <div className="counterpart-row" key={profile.id}>
+        <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
+          <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} />{status.tone !== "idle" && <span className={`presence presence-${status.tone}`} aria-hidden="true" />}</span>
+          <span className="counterpart-text">
+            <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
+              {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>
+            {!showStatus && title && <span className="counterpart-status">{title}</span>}
+            {showStatus && <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>}
+          </span>
+        </button>
+        <span className="row-actions">
+          <button type="button" className="icon-button small-icon" aria-label={`Edit ${profile.name}`} title="Edit" onClick={() => edit(profile.id)}><Pencil aria-hidden="true" /></button>
+          {profile.id !== DEFAULT_COUNTERPART_ID && <button type="button" className="icon-button small-icon" aria-label={`Archive ${profile.name}`} title="Archive"
+            onClick={() => archive(profile.id)}><Archive aria-hidden="true" /></button>}
+        </span>
+      </div>
+    );
+  };
   return (
-    <aside className="sidebar" aria-label="Counterparts and conversations">
+    <aside className="sidebar" aria-label="Your Dual, bots and chats">
       <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
 
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
         <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length ? `${waiting.length} waiting` : "All clear"}</span>
       </button>
 
-      <div className="sidebar-label sidebar-label-row">Counterparts
-        <button type="button" className="icon-button small-icon" aria-label="Create counterpart" title="Create counterpart" onClick={create}><Plus aria-hidden="true" /></button>
+      <div className="sidebar-label sidebar-label-row">Your Dual
+        {dual && <button type="button" className="icon-button small-icon" aria-label={dual.dual ? "Change your Dual" : "Set up your Dual"} title={dual.dual ? "Change your Dual" : "Set up your Dual"}
+          onClick={openDual}><UserRoundCog aria-hidden="true" /></button>}
       </div>
-      <nav className="counterpart-list" aria-label="Counterparts">
-        {profiles.filter((profile) => profile.status === "active").map((profile) => {
-          const status = profile.paused ? { text: "Paused", tone: "idle" as const } : statusOf(profile.id, activity);
-          const showStatus = Boolean(profile.paused) || status.tone !== "idle";
-          const fresh = profile.id !== who && unread(profile.id, recent, seen(profile.id));
-          return (
-            <div className="counterpart-row" key={profile.id}>
-              <button type="button" className="counterpart-link" aria-current={profile.id === who ? "true" : undefined} onClick={() => switchTo(profile.id)}>
-                <span className="avatar-wrap"><Avatar profile={profile} size={28} state={status.tone} />{status.tone !== "idle" && <span className={`presence presence-${status.tone}`} aria-hidden="true" />}</span>
-                <span className="counterpart-text">
-                  <span className="counterpart-name"><strong title={profile.name}>{profile.name}</strong>
-                    {fresh && <span className="unread-dot" title="Finished new work"><span className="sr-only">, finished new work</span></span>}</span>
-                  {showStatus && <span className={`counterpart-status status-${status.tone}`}>{status.text}</span>}
-                </span>
-              </button>
-              <span className="row-actions">
-                <button type="button" className="icon-button small-icon" aria-label={`Edit ${profile.name}`} title="Edit" onClick={() => edit(profile.id)}><Pencil aria-hidden="true" /></button>
-                {profile.id !== DEFAULT_COUNTERPART_ID && <button type="button" className="icon-button small-icon" aria-label={`Archive ${profile.name}`} title="Archive"
-                  onClick={() => archive(profile.id)}><Archive aria-hidden="true" /></button>}
-              </span>
-            </div>
-          );
-        })}
-      </nav>
+      {main && <div className="counterpart-list">{row(main, dual?.dual?.title)}</div>}
+      {groups.map(({ area, items }) => {
+        const busy = items.some(({ id }) => id !== who && statusOf(id, activity).tone === "waiting");
+        return <details className="area-group" key={area?.id ?? "other"} open>
+          <summary><ChevronRight aria-hidden="true" /><span>{area?.name ?? (dual?.dual ? "Other bots" : "Bots")}</span>
+            {busy && <span className="presence presence-waiting"><span className="sr-only">Waiting for you</span></span>}</summary>
+          <div className="counterpart-list">
+            {items.map((profile) => row(profile))}
+            {!items.length && <p className="sidebar-empty">No bots yet</p>}
+          </div>
+        </details>;
+      })}
+      <button type="button" className="new-chat" onClick={() => create(current?.areaId ?? undefined)}><Plus aria-hidden="true" />Add a bot</button>
       {archived.length > 0 && <details className="archived-group" open={archived.some(({ id }) => id === who) || undefined}>
         <summary>Archived <span>{archived.length}</span></summary>
         {archived.map((profile) => <button type="button" key={profile.id} className="counterpart-link" aria-current={profile.id === who ? "true" : undefined}

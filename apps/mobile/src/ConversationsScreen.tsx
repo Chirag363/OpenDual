@@ -1,6 +1,6 @@
 import type { CompanionClient } from "@opendual/companion-client";
 import { CompanionError } from "@opendual/companion-client";
-import { mergeConversations, statusOf } from "@opendual/conversation";
+import { dualGroups, mergeConversations, statusOf } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type Conversation } from "@opendual/protocol";
 import type { CompanionCounterparts, PhoneCounterpart } from "@opendual/protocol/companion";
 import { ChevronRight, MessageSquarePlus, Plus, Search, X } from "lucide-react-native";
@@ -21,6 +21,8 @@ export const solo: CompanionCounterparts = {
 export interface OpenChat {
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
+  /** A message to start with. */
+  draft?: string;
 }
 
 export function profileOf(people: CompanionCounterparts, id: string): PhoneCounterpart | undefined {
@@ -151,11 +153,13 @@ function buildGroups(items: Conversation[]): ChatGroup[] {
   return groups;
 }
 
-export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, onSwitch }: {
+export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, onSwitch, onSetup }: {
   client: CompanionClient;
   /** The name of the computer these chats are on. */
   computer: string;
   onSwitch: () => void;
+  /** Opens setup for a computer whose Dual has not been set up. */
+  onSetup: () => void;
   data: ConversationsData;
   onOpen: (chat: OpenChat) => void;
   onUnpair: () => Promise<void>;
@@ -169,6 +173,10 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
 
   const current = profileOf(people, who) ?? people.counterparts[0] ?? solo.counterparts[0]!;
   const status = statusOf(current.id, people.activity);
+  // Areas only help once there are some: until then everyone is in one row, as before.
+  const groups = people.dual ? dualGroups(people.counterparts, people.dual) : [];
+  const group = groups.find(({ items: members }) => members.some(({ id }) => id === current.id));
+  const row = group?.items ?? people.counterparts;
   const currentWaiting = waiting.filter((item) => item.counterpartId === current.id);
 
   async function create() {
@@ -192,7 +200,7 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
   const filtered = trimmed
     ? items.filter((item) => item.title.toLowerCase().includes(trimmed))
     : items;
-  const groups = buildGroups(filtered);
+  const days = buildGroups(filtered);
 
   const statusColor = status.tone === "waiting" ? tokens.warn : status.tone === "working" ? tokens.live : tokens.lineStrong;
   const statusBg = status.tone === "waiting" ? tokens.warnSurface : status.tone === "working" ? tokens.accentSurface : tokens.raised;
@@ -219,14 +227,40 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
 
   const listHeader = (
     <View style={styles.listHeader}>
-      {people.counterparts.length > 1 && (
+      {people.dual === null && (
+        <Pressable accessibilityRole="button" onPress={onSetup}
+          style={({ pressed }) => [styles.waitingCard, { backgroundColor: tokens.surface, borderColor: tokens.line, opacity: pressed ? 0.85 : 1 }]}>
+          <View style={styles.grow}>
+            <Text style={[styles.waitingTitle, { color: tokens.text }]}>Set up your Dual</Text>
+            <Text style={[styles.waitingSub, { color: tokens.text2 }]}>Say what you do, and get bots for each part of your work.</Text>
+          </View>
+          <ChevronRight size={18} color={tokens.text2} />
+        </Pressable>
+      )}
+      {groups.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={styles.areas}>
+          {groups.map(({ key, label, items: members }) => {
+            const selected = key === group?.key;
+            const needsYou = members.some(({ id }) => statusOf(id, people.activity).tone === "waiting");
+            return (
+              <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={needsYou ? `${label}, waiting for you` : label}
+                onPress={() => { if (!selected) setWho(members[0]!.id); }}
+                style={[styles.area, { backgroundColor: selected ? tokens.raised : "transparent", borderColor: selected ? tokens.lineStrong : tokens.line }]}>
+                <Text numberOfLines={1} style={{ color: selected ? tokens.text : tokens.text2, fontSize: 14, fontFamily: selected ? fonts.semiBold : fonts.sans }}>{label}</Text>
+                {needsYou && <View style={[styles.statusDot, { backgroundColor: tokens.warn }]} />}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+      {row.length > 1 && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           accessibilityRole="radiogroup"
           contentContainerStyle={styles.switcher}
         >
-          {people.counterparts.map((item) => {
+          {row.map((item) => {
             const { text, tone } = statusOf(item.id, people.activity);
             const selected = item.id === current.id;
             return (
@@ -279,7 +313,7 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
         <Avatar profile={current} size={48} state={status.tone} />
         <View style={styles.heroInfo}>
           <Text style={[styles.heroName, { color: tokens.text }]} numberOfLines={1}>{current.name}</Text>
-          <Text style={[styles.heroRole, { color: tokens.text2 }]} numberOfLines={1}>{current.role}</Text>
+          <Text style={[styles.heroRole, { color: tokens.text2 }]} numberOfLines={1}>{current.id === DEFAULT_COUNTERPART_ID ? people.dual?.title ?? current.role : current.role}</Text>
         </View>
         <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
           <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
@@ -372,7 +406,7 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
         <ErrorState message={problem.text} onRetry={() => void load()} />
       ) : (
         <FlatList<ChatGroup>
-          data={groups}
+          data={days}
           keyExtractor={(group) => group.id}
           ListHeaderComponent={listHeader}
           contentContainerStyle={styles.listContent}
@@ -451,6 +485,8 @@ const styles = StyleSheet.create({
   },
   listContent: { paddingBottom: 28 },
   listHeader: { paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  areas: { gap: 8 },
+  area: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 48, maxWidth: 200, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1 },
   switcher: { gap: 8, paddingBottom: 2 },
   switcherItem: {
     width: 76,

@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type CounterpartTemplate, type Inbox, type Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../src/shared/bridge.ts";
 import { CounterpartWizard, creationInput, type Draft } from "../src/renderer/counterpart-wizard.tsx";
-import { sampleReply } from "../src/renderer/persona.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "../src/renderer/manage.tsx";
 import { ModelPicker, modelChoices } from "../src/renderer/model-picker.tsx";
 import { InboxPanel } from "../src/renderer/inbox.tsx";
@@ -15,7 +14,7 @@ const template: CounterpartTemplate = {
 const settings = { provider: "anthropic", model: "claude-test" } as Settings;
 const draft: Draft = {
   template, name: " Dev ", style: "Be concrete.", responsibilities: "Review code\n\n Find missing tests ",
-  access: "write", web: false, apps: [], servers: [], color: "sky", avatar: { kind: "preset", id: "sprout" }, traits: { tone: 80, detail: 60, initiative: 30 },
+  access: "write", web: false, apps: [], servers: [], areaId: null, color: "sky", avatar: { kind: "preset", id: "sprout" }, playbook: "Read the change first.",
 };
 const id = "6f1c1c7e-8f0a-4f43-9d55-2f6e3f0f2a10";
 
@@ -23,7 +22,7 @@ it("sends the granted folder, trimmed responsibilities and the default model", (
   expect(creationInput(id, draft, "/work")).toEqual({
     id, templateId: "senior-developer", templateVersion: 1, name: "Dev", role: "Senior Developer", style: "Be concrete.",
     responsibilities: ["Review code", "Find missing tests"], model: { kind: "inherit" }, workspace: { root: "/work", access: "write" },
-    color: "sky", avatar: { kind: "preset", id: "sprout" }, traits: { tone: 80, detail: 60, initiative: 30 },
+    color: "sky", avatar: { kind: "preset", id: "sprout" }, playbook: "Read the change first.",
   });
   expect(creationInput(id, { ...draft, access: "none" }, "/work")?.workspace).toBeNull();
   expect(creationInput(id, draft, null)?.workspace).toBeNull();
@@ -41,23 +40,26 @@ it("sends only the apps, servers and web access that were turned on", () => {
   expect(creationInput(id, { ...draft, web: true, apps, servers }, "/work")).toMatchObject({ web: true, apps, servers });
 });
 
-it("needs a name", () => {
+it("leaves out empty instructions, which an older server refuses", () => {
+  expect(creationInput(id, { ...draft, style: " ", playbook: "" }, "/work")).not.toHaveProperty("style");
+  expect(creationInput(id, { ...draft, style: " ", playbook: "" }, "/work")).not.toHaveProperty("playbook");
+});
+
+it("sends instructions the owner cleared as empty, so the job's own do not come back", () => {
+  const cleared: Draft = { ...draft, template: { ...draft.template!, playbook: "Read the change first." }, style: "", playbook: " " };
+  expect(creationInput(id, cleared, "/work")).toMatchObject({ style: "", playbook: "" });
+});
+
+it("needs a name and at least one thing to handle, and puts the bot in the area that was chosen", () => {
+  expect(creationInput(id, { ...draft, responsibilities: " \n " }, "/work")).toBeUndefined();
+  expect(creationInput(id, { ...draft, areaId: id }, "/work")?.areaId).toBe(id);
   expect(creationInput(id, { ...draft, name: "  " }, "/work")).toBeUndefined();
 });
 
-it("opens on the role step", () => {
+it("opens on the job step", () => {
   const html = renderToStaticMarkup(<CounterpartWizard api={{} as DesktopApi} dismiss={() => {}} finish={() => {}} />);
-  expect(html).toContain("Choose a role");
+  expect(html).toContain("What should it do?");
   expect(html).toContain("1 / 4");
-});
-
-it("rewrites the sample reply as the personality dials move", () => {
-  const direct = sampleReply("senior-developer", { tone: 90, detail: 10, initiative: 90 });
-  const gentle = sampleReply("senior-developer", { tone: 10, detail: 90, initiative: 10 });
-  expect(direct).toContain("Two problems");
-  expect(direct).toContain("Approve and I'll write them");
-  expect(gentle).toContain("Nice work overall");
-  expect(gentle.split("\n").length).toBeGreaterThan(direct.split("\n").length);
 });
 
 const profile: CounterpartProfile = {

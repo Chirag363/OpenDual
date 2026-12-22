@@ -37,6 +37,10 @@ Ask your Dual to schedule a reminder or routine in a chat. Use the chat ID to re
 sudo journalctl -u opendual-host -u opendual-phone
 ```
 
+## Say what it does for you
+
+A new server has a model but no Dual yet. The first desktop app or phone you connect asks what you do, suggests areas and bots, and creates them on the server. From the desktop app, bots that work with files can read and save in the server's project folder. Bots created from the phone start with no access until you turn it on in the desktop app.
+
 ## Pair a phone
 
 `setup` asks how your phone will connect and writes the answer to `/etc/opendual/phone-mode`. The install default is `ssh`; the recommended path is Tailscale.

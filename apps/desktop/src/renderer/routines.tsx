@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Info, MoreHorizontal } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type OwnerRoutine, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
-import { errorText, zones } from "../shared/model-setup.ts";
+import { errorText } from "../shared/model-setup.ts";
+import { TimeZoneField } from "./time-zone.tsx";
 import { Avatar } from "./identity.tsx";
 import { Frame } from "./manage.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
@@ -348,9 +349,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
           {repeat === "custom" ? <label>Cron expression
             <input required value={raw} placeholder="m h dom mon dow, e.g. */30 9-17 * * 1-5" onChange={(change) => setRaw(change.target.value)} />
           </label> : <label>Time<input type="time" required value={clock} onChange={(event) => setClock(event.target.value)} /></label>}
-          <label className="routine-wide">Time zone<select value={tz} onChange={(event) => setTz(event.target.value)}>
-            {zones(tz).map((value) => <option key={value}>{value}</option>)}
-          </select></label></>}
+          <TimeZoneField className="routine-wide" value={tz} change={setTz} /></>}
       </div>
       {editing ? <p className="routine-note">The next run is recalculated from the new schedule when you save.</p>
         : event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>

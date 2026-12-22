@@ -2,9 +2,9 @@ import { on } from "node:events";
 import { stdout } from "node:process";
 import { localConfig, readToken } from "@opendual/host/config";
 import { HostError, hostClient } from "@opendual/host-client";
-import { statusOf } from "@opendual/conversation";
+import { dualGroups, statusOf } from "@opendual/conversation";
 import {
-  activitySchema, approvalSchema, conversationSchema, conversationsSchema, idSchema, messagesSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, streamEventSchema,
+  activitySchema, approvalSchema, conversationSchema, conversationsSchema, idSchema, messagesSchema, counterpartProfilesSchema, dualStateSchema, DEFAULT_COUNTERPART_ID, streamEventSchema,
   type CounterpartProfile, type Run,
   PROPOSE_COUNTERPART,
 } from "@opendual/protocol";
@@ -41,8 +41,13 @@ export function pickCounterpart(profiles: CounterpartProfile[], wanted: string):
 export async function listCounterparts(): Promise<void> {
   const client = connect();
   const [profiles, activity] = await Promise.all([activeCounterparts(client), client.request("/v1/activity", activitySchema)]);
-  for (const { id, name, role } of profiles) {
-    stdout.write(terminalText(`${name}${id === DEFAULT_COUNTERPART_ID ? " (default)" : ""} · ${role} · ${statusOf(id, activity).text}\n`));
+  const { dual } = await client.request("/v1/dual", dualStateSchema);
+  for (const { key, label, items } of dualGroups(profiles, dual)) {
+    if (dual && key !== "dual") stdout.write(terminalText(`\n${label}\n`));
+    for (const { id, name, role } of items) {
+      const main = id === DEFAULT_COUNTERPART_ID;
+      stdout.write(terminalText(`${name}${main ? " (default)" : ""} · ${main && dual ? dual.title : role} · ${statusOf(id, activity).text}\n`));
+    }
   }
 }
 

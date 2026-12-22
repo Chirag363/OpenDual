@@ -8,7 +8,7 @@ import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
-import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, zones, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { RemoteSection } from "./remote.tsx";
@@ -17,6 +17,7 @@ import { StatusSection } from "./status.tsx";
 import { EvalsSection } from "./evals.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
 import { SkeletonRows } from "./skeleton.tsx";
+import { TimeZoneField } from "./time-zone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
 export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance";
@@ -399,10 +400,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                 <label>Your name<input maxLength={80} value={settings.owner?.name ?? ""}
                   required={Boolean(settings.owner) && settings.owner?.timeZone !== (saved?.owner?.timeZone ?? localZone)}
                   onChange={(event) => setSettings({ ...settings, owner: { timeZone: settings.owner?.timeZone ?? localZone, name: event.target.value } })} /></label>
-                <label>Time zone<select value={settings.owner?.timeZone ?? localZone}
-                  onChange={(event) => setSettings({ ...settings, owner: { name: settings.owner?.name ?? "", timeZone: event.target.value } })}>
-                  {zones(settings.owner?.timeZone ?? localZone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
-                </select></label>
+                <TimeZoneField value={settings.owner?.timeZone ?? localZone} disabled={busy}
+                  change={(timeZone) => setSettings({ ...settings, owner: { name: settings.owner?.name ?? "", timeZone } })} />
               </div>
             </fieldset>}
             {tab === "you" && <fieldset disabled={busy || !notes}>

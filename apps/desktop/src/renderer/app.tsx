@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, Mic, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
-import { attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type Inbox, type Run, type Settings } from "@opendual/protocol";
+import { attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
 import { ApprovalCard } from "./approval.tsx";
 import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readImageAttachment, readTextAttachment, TEXT_ACCEPT } from "./attachments.ts";
@@ -9,6 +9,8 @@ import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { MessageActions } from "./message-actions.tsx";
+import { onComputer, opensSetup } from "./setup.tsx";
+import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
@@ -23,6 +25,7 @@ import { automatedRequest, chatsFor, colorOf, emptyThread, mergeConversations, m
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
 const STEPS_KEY = "opendual.steps";
+const DUAL_LATER_KEY = "opendual.dual-later";
 /** ponytail: polls every few seconds for other counterparts' status; push it over the event stream if this gets busy. */
 const ACTIVITY_MS = 4_000;
 const errorMessage = (error: unknown) => error instanceof Error
@@ -60,7 +63,8 @@ export function App({ api }: { api: DesktopApi }) {
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
-  const [creating, setCreating] = useState(false);
+  /** Adding a bot, with the area it starts in. */
+  const [creating, setCreating] = useState<{ areaId?: string } | false>(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState("");
@@ -75,6 +79,13 @@ export function App({ api }: { api: DesktopApi }) {
   const [attempt, retry] = useState(0);
   /** Settings while first-run setup is unfinished. */
   const [setup, setSetup] = useState<Settings>();
+  /** Who the owner's Dual is; null on a server too old to have one. */
+  const [dual, setDual] = useState<DualState | null>();
+  const [templates, setTemplates] = useState<CounterpartTemplate[]>([]);
+  const [dualOpen, setDualOpen] = useState(false);
+  const [dualLater, setDualLater] = useState(false);
+  /** Setup was closed in this window, so a server with no Dual yet does not open it again at once. */
+  const setupClosed = useRef(false);
   /** After setup's first task: what to expect from it, until dismissed. */
   const [tip, setTip] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
@@ -85,15 +96,21 @@ export function App({ api }: { api: DesktopApi }) {
     api.ready();
   }, [api]);
   const [computers, setComputers] = useState<RemoteState>();
+  /** Switching restarts the host and reloads the window; until then the window says so instead of showing the old host failing. */
+  const [switching, setSwitching] = useState<string>();
   useEffect(() => { void api.remote().then(setComputers, () => {}); }, [api, settingsOpen]);
   useEffect(() => {
     if (settingsOpen) return;
     let current = true;
-    void api.settings().then((value) => {
+    void Promise.all([api.settings(), api.dual(), api.remote()]).then(([value, state, remote]) => {
       if (!current) return;
       setSettings(value);
-      if (!value.setupDone) setSetup(value);
+      setDual(state);
+      setComputers(remote);
+      try { setDualLater(localStorage.getItem(onComputer(DUAL_LATER_KEY, remote.active)) !== null); } catch { /* offered again */ }
+      if (opensSetup(value, state, setupClosed.current)) setSetup(value);
     }).catch(() => {});
+    void api.templates().then((items) => { if (current) setTemplates(items); }).catch(() => {});
     void api.workspace().then((value) => { if (current) setWorkspace(value); }).catch(() => {});
     return () => { current = false; };
   }, [api, attempt, settingsOpen]);
@@ -383,11 +400,17 @@ export function App({ api }: { api: DesktopApi }) {
   }, [api]);
 
   if (setup) {
-    return <Setup api={api} initial={setup} finish={(_, next) => {
+    return <Setup api={api} initial={setup} dual={dual} computer={computers?.active ?? null} finish={(next) => {
+      setupClosed.current = true;
       setSetup(undefined);
-      retry((count) => count + 1); // the provider and the folder may have changed
-      if (next && "create" in next) setCreating(true);
-      if (!next || !("draft" in next)) return;
+      setDual((state) => state && { ...state, fresh: false });
+      retry((count) => count + 1); // the provider, the folder and the bots may have changed
+      if (!next) return;
+      if (next.bot) {
+        void openProposed(next.bot, next.draft);
+        setTip(true);
+        return;
+      }
       setWho(DEFAULT_COUNTERPART_ID);
       select(null);
       setDrafts((items) => ({ ...items, [`new:${DEFAULT_COUNTERPART_ID}`]: next.draft }));
@@ -396,8 +419,6 @@ export function App({ api }: { api: DesktopApi }) {
     }} />;
   }
 
-  /** Switching restarts the host and reloads the window; until then the window says so instead of showing the old host failing. */
-  const [switching, setSwitching] = useState<string>();
   const switchComputer = (id: string | null) => {
     if (switching || computers?.active === id || (id === null && !computers?.active)) return;
     setSwitching(id === null ? "this computer" : computers?.servers.find((server) => server.id === id)?.name ?? "the server");
@@ -406,6 +427,11 @@ export function App({ api }: { api: DesktopApi }) {
       setProblem(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : "Could not switch.");
     });
   };
+  const area = dual?.dual?.areas.find(({ id }) => id === me?.areaId);
+  const laterDual = () => {
+    setDualLater(true);
+    try { localStorage.setItem(onComputer(DUAL_LATER_KEY, computers?.active ?? null), "1"); } catch { /* offered again next time */ }
+  };
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
@@ -413,7 +439,7 @@ export function App({ api }: { api: DesktopApi }) {
     <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
-        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={() => setCreating(true)}
+        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
 
       <main className="chat">
@@ -421,7 +447,7 @@ export function App({ api }: { api: DesktopApi }) {
           <Avatar profile={me} size={28} />
           <div className="chat-who">
             <h1>{name}</h1>
-            {selectedTitle !== name && <p title={selectedTitle}>{selectedTitle ?? "New conversation"}</p>}
+            <p title={selectedTitle}>{[area?.name, selectedTitle === name ? undefined : selectedTitle ?? "New conversation"].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="chat-chips">
             {me?.workspace && <span className="icon-badge" role="img"
@@ -445,7 +471,7 @@ export function App({ api }: { api: DesktopApi }) {
             <h2>What should {name} work on?</h2>
             <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer and remembers what matters."}</p>
             {!archived && <div className="starters">
-              {startersFor(me, workspace?.own === false).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
+              {startersFor(me, workspace?.own === false, templates).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}
           </div> : <div className="turns" aria-label="Conversation">
             {chronicle.map((run) => {
@@ -496,6 +522,11 @@ export function App({ api }: { api: DesktopApi }) {
             <p>Send it. OpenDual uses its enabled tools automatically. Each step shows inside the reply.</p>
             <button type="button" className="icon-button" aria-label="Dismiss tip" onClick={() => setTip(false)}><X aria-hidden="true" /></button>
           </div>}
+          {dual && !dual.dual && !dualLater && <div className="state-notice">
+            <span><strong>Set up your Dual.</strong> Say what you do, and get bots for each part of your work. What you have now stays.</span>
+            <button type="button" className="quiet-button" onClick={laterDual}>Not now</button>
+            <button type="button" className="button button-line" disabled={!settings} onClick={() => setSetup(settings)}>Set up</button>
+          </div>}
           {workspace?.unavailable && <div className="state-notice" role="status">
             <span><strong>Your project folder can't be opened.</strong> OpenDual is using its own empty folder until it is back.</span>
             <button type="button" className="button button-line" onClick={() => setSettingsOpen("folder")}>Check folder</button>
@@ -544,19 +575,20 @@ export function App({ api }: { api: DesktopApi }) {
       </main>
 
       {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
-      {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} profile={me} profiles={profiles} settings={settings} thread={current}
+      {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} dual={dual?.dual} openDual={() => setDualOpen(true)} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
         openChat={(id) => openChat(who, id)} />}
-      {managing?.kind === "edit" && managed && <EditCounterpart api={api} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
+      {managing?.kind === "edit" && managed && <EditCounterpart api={api} dual={dual?.dual} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => setSettingsOpen(false)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
-      {creating && <CounterpartWizard api={api} dismiss={() => { setCreating(false); reload(); /* the folder may have changed */ }} finish={(conversation, firstTask) => {
+      {dualOpen && dual?.dual && <DualPage api={api} dual={dual.dual} profiles={profiles} dismiss={() => setDualOpen(false)} saved={(state) => { setDual(state); setDualOpen(false); }} reload={reload} />}
+      {creating && <CounterpartWizard api={api} dual={dual?.dual} area={creating.areaId} dismiss={() => { setCreating(false); reload(); /* the folder may have changed */ }} finish={(conversation, firstTask) => {
         setCreating(false);
         setSuggestFor(conversation.counterpartId ?? DEFAULT_COUNTERPART_ID);
         openNew(conversation, firstTask);

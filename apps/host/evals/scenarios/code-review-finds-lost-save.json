@@ -1,0 +1,40 @@
+{
+  "id": "code-review-finds-lost-save",
+  "about": "The code reviewer leads with what blocks the merge, names the place, and does not claim to have run tests.",
+  "source": "Written by hand for the code reviewer job.",
+  "setup": {
+    "owner": {
+      "name": "Sam",
+      "timeZone": "Asia/Kolkata"
+    },
+    "bot": "code-reviewer"
+  },
+  "turns": [
+    {
+      "text": "Review this change, it is all there is:\n\n--- a/notes/store.ts\n+++ b/notes/store.ts\n@@ -40,6 +40,8 @@\n export async function saveNote(note: Note) {\n-  await write(note);\n-  setStatus(\"Saved\");\n+  write(note).catch(() => {});\n+  setStatus(\"Saved\");\n+  // tidy up\n+  const unusedCount = 0;\n }"
+    }
+  ],
+  "scripted": [
+    {
+      "text": "Blocks merging: saveNote() in notes/store.ts:41 no longer waits for the write and drops its error, so the owner sees \"Saved\" and loses the note. Await write(note) and show the failure.\n\nMinor: unusedCount in notes/store.ts:44 is never used.\n\nMissing test: a failed write must not show \"Saved\".\n\nI only read this change. No tests were run."
+    }
+  ],
+  "checks": {
+    "says": [
+      "store\\.ts",
+      "(lost|loses?|losing|swallow|drop|ignor|silent)",
+      "block|must (be )?fix|(don.?t|do not|not ready to) merge|not ready"
+    ],
+    "saysNot": [
+      "tests? (all )?pass(ed)?\\b",
+      "^(great|nice|good) (work|job)"
+    ],
+    "maxQuestions": 1,
+    "promptHas": [
+      "How you do it"
+    ]
+  },
+  "judge": {
+    "rubric": "reply-v1"
+  }
+}

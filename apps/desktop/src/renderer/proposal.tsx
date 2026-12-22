@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Approval, type ApprovalDecision, type CounterpartChoice, type CounterpartProfile, type CounterpartProposal } from "@opendual/protocol";
+import { proposalFacts } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { AbilityPicker, type Grants } from "./abilities.tsx";
 import { appName } from "./apps.tsx";
@@ -22,7 +23,7 @@ export function choiceOf(name: string, role: string, grants: Grants, folder: str
 /** What the Dual thinks the new one needs, in words. */
 function suggestedAccess({ files, web, apps }: CounterpartProposal["access"]): string {
   return [
-    ...apps.map(appName), ...(files === "none" ? [] : [files === "write" ? "read and write project files" : "read project files"]), ...(web ? ["web pages"] : []),
+    ...apps.map(appName), ...(files === "none" ? [] : ["read and save project files"]), ...(web ? ["web pages"] : []),
   ].join(", ");
 }
 
@@ -59,8 +60,9 @@ export function ProposalBody({ api, proposal, pending, choice, folder, others, s
     </div>}
     <dl className="wizard-review">
       {!pending && <><dt>Name</dt><dd>{choice?.name ?? proposal.name} · {choice?.role ?? proposal.role}</dd></>}
+      {proposalFacts(proposal).map(({ label, text }) => <Fragment key={label}><dt>{label}</dt><dd>{text}</dd></Fragment>)}
       <dt>Handles</dt><dd><ul>{proposal.responsibilities.map((item, index) => <li key={index}>{item}</li>)}</ul></dd>
-      <dt>Style</dt><dd>{[proposal.style, ...traitLines(proposal.traits)].join(" ")}</dd>
+      <dt>Also</dt><dd>{[proposal.style, ...traitLines(proposal.traits)].join(" ")}</dd>
       {proposal.routines.length > 0 && <><dt>Automations</dt><dd><ul>{proposal.routines.map((routine, index) =>
         <li key={index}><strong>{routine.name}</strong> ({describeCron(routine.cron)}): {routine.prompt}</li>)}</ul>Created paused. Turn them on in Automations.</dd></>}
       {choice && <><dt>Can use</dt><dd>{given || "Nothing yet. Turn things on in its Abilities."}</dd></>}

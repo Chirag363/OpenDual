@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Activity, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { avatarOf, colorKey } from "@opendual/conversation";
@@ -22,9 +22,10 @@ export function Frame({ title, dismiss, footer, wide, children }: { title: strin
   </dialog>;
 }
 
-/** Change a counterpart's name, role and personality. A request in progress stops, since it started under the old profile. */
-export function EditCounterpart({ api, profile, working, dismiss, saved, reload }: {
+/** Change a bot's name, area, job and instructions. A request in progress stops, since it started under the old profile. */
+export function EditCounterpart({ api, dual, profile, working, dismiss, saved, reload }: {
   api: DesktopApi;
+  dual?: Dual | null;
   profile: CounterpartProfile;
   working: boolean;
   dismiss: () => void;
@@ -34,21 +35,25 @@ export function EditCounterpart({ api, profile, working, dismiss, saved, reload 
 }) {
   const [persona, setPersona] = useState<Persona>(() => ({
     name: profile.name, style: profile.style, responsibilities: profile.responsibilities.join("\n"),
-    color: colorKey(profile), avatar: avatarOf(profile), traits: profile.traits ?? { tone: 50, detail: 50, initiative: 30 },
+    color: colorKey(profile), avatar: avatarOf(profile), playbook: profile.playbook ?? "", areaId: profile.areaId ?? null,
   }));
   const [role, setRole] = useState(profile.role);
   const isDefault = profile.id === DEFAULT_COUNTERPART_ID;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const valid = !!persona.name.trim() && !!persona.style.trim() && !!role.trim();
+  const valid = !!persona.name.trim() && !!role.trim();
 
   async function save() {
     setBusy(true);
     setProblem("");
     try {
       saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color, avatar: persona.avatar } : {
-        revision: profile.revision, name: persona.name.trim(), role: role.trim(), style: persona.style.trim(),
-        responsibilities: lines(persona.responsibilities), color: persona.color, avatar: persona.avatar, traits: persona.traits,
+        revision: profile.revision, name: persona.name.trim(), role: role.trim(),
+        responsibilities: lines(persona.responsibilities), color: persona.color, avatar: persona.avatar,
+        // Left alone unless changed: a server from before playbooks refuses one or an empty style, and the area it was in may be gone.
+        ...(persona.playbook.trim() !== (profile.playbook ?? "") && { playbook: persona.playbook.trim() }),
+        ...(persona.style.trim() !== profile.style && { style: persona.style.trim() }),
+        ...(persona.areaId !== (profile.areaId ?? null) && { areaId: persona.areaId }),
       }));
     } catch (error) {
       setProblem(errorText(error, "Could not save the changes."));
@@ -62,9 +67,9 @@ export function EditCounterpart({ api, profile, working, dismiss, saved, reload 
     <button type="button" className="quiet-button" onClick={dismiss}>Cancel</button>
     <button type="button" className="button button-primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? "Saving" : "Save changes"}</button>
   </>}>
-    <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} role={role.trim()} templateId={profile.templateId}
+    <PersonaFields persona={persona} set={(change) => setPersona((current) => ({ ...current, ...change }))} areas={dual?.areas} templateId={profile.templateId}
       nameOnly={isDefault}>
-      <label className="wizard-wide">Role<input value={role} maxLength={80} onChange={(event) => setRole(event.target.value)} /></label>
+      <label className="wizard-wide">Job<input value={role} maxLength={80} onChange={(event) => setRole(event.target.value)} /></label>
     </PersonaFields>
   </Frame>;
 }

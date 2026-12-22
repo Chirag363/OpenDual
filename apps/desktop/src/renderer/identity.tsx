@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { BellRing, FolderOpen, MessageCircleQuestion, NotebookPen, type LucideIcon } from "lucide-react";
 import { avatarOf, colorOf } from "@opendual/conversation";
-import type { CounterpartAvatar, CounterpartProfile } from "@opendual/protocol";
+import type { CounterpartAvatar, CounterpartProfile, CounterpartTemplate } from "@opendual/protocol";
 import { AvatarArt, avatarPresetMeta } from "./avatar-art.tsx";
 
 export type AvatarProfile = Pick<Partial<CounterpartProfile>, "avatar" | "color" | "id" | "name" | "templateId">;
@@ -41,7 +41,9 @@ export function tasksFor(hasFolder: boolean): { icon: LucideIcon; label: string;
 }
 
 /** Starter prompts each role can actually do with the tools it gets. */
-export function startersFor(profile: CounterpartProfile | undefined, hasFolder: boolean): string[] {
+export function startersFor(profile: CounterpartProfile | undefined, hasFolder: boolean, templates: readonly CounterpartTemplate[] = []): string[] {
+  const job = templates.find(({ id, playbook }) => id === profile?.templateId && playbook);
+  if (job) return [job.firstTask, "What can you do for me, and what do you need from me?"];
   if (profile?.templateId === "senior-developer") {
     return profile.workspace
       ? ["Review what I changed since the last commit", "List the project files and explain the layout"]

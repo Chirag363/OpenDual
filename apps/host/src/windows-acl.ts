@@ -12,11 +12,10 @@ const windowsAclScript = `
   }
   foreach ($path in (ConvertFrom-Json $env:OPENDUAL_ACL_TARGETS)) {
     $directory = [System.IO.Directory]::Exists($path)
-    $acl = Get-DataAccess $path $directory
+    # A new list, not an edit of the old one: Windows refuses to edit one whose rules are out of order.
+    $acl = if ($directory) { [System.Security.AccessControl.DirectorySecurity]::new() }
+      else { [System.Security.AccessControl.FileSecurity]::new() }
     $acl.SetAccessRuleProtection($true, $false)
-    foreach ($rule in $acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])) {
-      $acl.RemoveAccessRuleSpecific($rule)
-    }
     $inherit = if ($directory) { 'ContainerInherit, ObjectInherit' } else { 'None' }
     foreach ($identity in @($owner, $system)) {
       $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(

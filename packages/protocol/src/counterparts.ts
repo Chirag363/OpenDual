@@ -27,11 +27,14 @@ const label = z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp
 const description = z.string().trim().min(1).max(500);
 const identity = {
   role: label,
-  style: description,
+  /** Extra instructions for this bot. How the owner's Dual works and speaks belongs to its identity (dual.ts). */
+  style: z.string().trim().max(500),
   responsibilities: z.array(description).max(30),
 };
 const templateId = z.string().max(64).regex(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/);
 const version = z.int().positive();
+/** How a bot does its job: steps, output, evidence and limits. Copied from its template, then the owner's to edit. */
+const playbook = z.string().trim().max(6_000);
 
 // Recommendations are display data. Creating a profile never authorizes a tool.
 export const counterpartTemplateSchema = z.strictObject({
@@ -43,6 +46,7 @@ export const counterpartTemplateSchema = z.strictObject({
   suggestedApps: z.array(label).max(30),
   suggestedRoutines: z.array(description).max(10),
   firstTask: description,
+  playbook: playbook.optional(),
 });
 export type CounterpartTemplate = z.infer<typeof counterpartTemplateSchema>;
 
@@ -131,6 +135,9 @@ export const counterpartProfileSchema = z.strictObject({
   revision: version,
   name: label,
   ...identity,
+  playbook: playbook.optional(),
+  /** The area of the owner's work it belongs to. One that no longer exists reads as none. */
+  areaId: z.uuid().nullable().optional(),
   model: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("inherit") }),
     configuredModelSchema,
@@ -160,6 +167,7 @@ export const counterpartProfilesSchema = z.array(counterpartProfileSchema);
 
 const editable = counterpartProfileSchema.pick({
   name: true, role: true, style: true, responsibilities: true, model: true, color: true, avatar: true, traits: true,
+  playbook: true, areaId: true,
 }).partial();
 
 const grants = {
@@ -218,12 +226,13 @@ const shown = (text: z.ZodString) => text.regex(/^(?:[^\p{Cc}\p{Cf}]|[\t\r\n]|\u
 
 /** A Dual suggested in chat. Everything in it is a suggestion: what it may use is only what the owner's choice says. */
 export const counterpartProposalSchema = z.strictObject({
-  templateId: templateId.describe("The closest starting role: personal, senior-developer, researcher, or custom when none fits"),
-  name: label.describe("A short name, such as Invoice Tracker"),
+  templateId: templateId.describe("The closest job: code-reviewer, bug-investigator, test-writer, status-reporter, ticket-organizer, meeting-follow-up, research-analyst, inbox-sorter, weekly-planner, account-researcher, outreach-writer, feedback-organizer, or custom when none fits"),
+  name: label.describe("What it does in two or three words, such as Invoice Tracker. Not a person's name"),
+  area: label.optional().describe("The owner's area of work it belongs in, exactly as named in your instructions"),
   role: label.describe("Its job in a few words"),
-  style: shown(description).describe("How it should communicate"),
+  style: shown(description).describe("Anything special about how this job is done. Its tone is the owner's Dual's, so leave tone out"),
   responsibilities: z.array(shown(description)).min(1).max(10).describe("What it handles, one duty each"),
-  traits: traitsSchema.optional().describe("0 to 100 each. tone: gentle to direct. detail: brief to thorough. initiative: asks first to proposes and acts"),
+  traits: traitsSchema.optional().describe("Leave out. The tone comes from the owner's Dual"),
   access: z.strictObject({
     files: z.enum(["none", "read", "write"]).describe("The project folder"),
     web: z.boolean().describe("Public web pages"),

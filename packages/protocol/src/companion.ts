@@ -2,6 +2,7 @@
 // every one travels sealed (see @opendual/secure-channel). The request union is the companion's whole allowlist:
 // settings, keys and tool configuration have no operation at all.
 import { z } from "zod";
+import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
 import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
 import {
@@ -23,6 +24,10 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({
     ...sealed, op: z.literal("createConversation"), title: z.string().trim().min(1).max(200).optional(), counterpartId: idSchema.optional(),
   }),
+  // What a phone can choose from when nobody has set up the Dual, and the one call that saves it. The bots have no
+  // field for access: files, apps, keys and the web are only ever turned on at the computer.
+  z.strictObject({ ...sealed, op: z.literal("setupChoices") }),
+  z.strictObject({ ...sealed, op: z.literal("setUpDual"), ...phoneSetupSchema.shape }),
   z.strictObject({ ...sealed, op: z.literal("conversation"), conversationId: idSchema }),
   withChatMessage({ ...sealed, op: z.literal("send"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
@@ -40,10 +45,21 @@ export const companionCounterpartsSchema = z.object({
     id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
     color: counterpartProfileSchema.shape.color.catch(undefined),
     avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
+    areaId: idSchema.nullish(),
   })),
   activity: activitySchema,
+  /** The owner's Dual and its areas: null until it is set up, absent on a computer from before there was one. */
+  dual: z.object({ title: dualSchema.shape.title, areas: z.array(z.object(areaSchema.shape)) }).nullish(),
+  /** Nobody has used this computer yet, so the phone offers setup first. */
+  fresh: z.boolean().optional(),
 });
 export type CompanionCounterparts = z.infer<typeof companionCounterpartsSchema>;
+/** What setup offers: lines of work, and what each job does. */
+export const setupChoicesSchema = z.object({
+  professions: professionsSchema,
+  jobs: z.array(z.object({ id: z.string(), role: z.string(), description: z.string(), firstTask: z.string() })),
+});
+export type SetupChoices = z.infer<typeof setupChoicesSchema>;
 export type PhoneCounterpart = CompanionCounterparts["counterparts"][number];
 
 /** What each operation returns on success. */
@@ -52,6 +68,8 @@ export const companionResults = {
   counterparts: companionCounterpartsSchema,
   conversations: conversationsSchema,
   createConversation: conversationSchema,
+  setupChoices: setupChoicesSchema,
+  setUpDual: z.object({}),
   conversation: conversationStateSchema,
   send: runSchema,
   stop: runSchema,

@@ -62,6 +62,17 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
       id: crypto.randomUUID(), templateId: developer.id, templateVersion: developer.version, name: "Smoke Dev",
     });
     const chat = await service.create("Smoke Dev", profile.id);
+    assert.deepEqual(await service.dual(), { dual: null, fresh: false });
+    const [line] = await service.professions();
+    assert.ok(line);
+    const area = { id: crypto.randomUUID(), name: line.areas[0]!.name };
+    const bot = { id: crypto.randomUUID(), templateId: line.areas[0]!.jobs[0]!, areaId: area.id };
+    const { dual } = await service.setUpDual({
+      dual: { profession: line.id, title: line.title, standards: line.standards, never: "", voice: { tone: 50, detail: 50, initiative: 50 }, areas: [area] }, bots: [bot],
+    });
+    assert.ok(dual);
+    assert.equal((await service.saveDual({ ...dual, title: "Smoke lead" })).dual?.title, "Smoke lead");
+    assert.ok((await service.prompt(bot.id)).some(({ text }) => text.includes("Smoke lead")));
     assert.equal(chat.counterpartId, profile.id);
     assert.ok((await service.abilities()).web);
     assert.equal((await service.updateCounterpart(profile.id, { revision: profile.revision, web: true })).web, true);

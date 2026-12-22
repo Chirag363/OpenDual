@@ -155,6 +155,31 @@ select {
 select:hover, :is(.settings, .setup) input:not([type="checkbox"], [type="radio"]):hover { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
 select:focus-visible, :is(.settings, .setup) input:focus-visible { outline: 0; border-color: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 22%, transparent); }
 select option { background: var(--surface); color: var(--text); }
+/* The open list is drawn by the page, so it matches the app instead of the operating system. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { align-items: center; padding-inline-end: 12px; background-image: none; white-space: nowrap; }
+  select::picker-icon { content: ""; flex: none; width: 6px; height: 6px; margin-inline-start: auto; border: solid var(--text-3); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+  ::picker(select) { max-height: 280px; margin-block: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-float); }
+  select option { min-height: 32px; padding: 0 10px; border-radius: 6px; background: transparent; font-size: 13px; }
+  select option:is(:hover, :focus-visible) { outline: 0; background: var(--raised); }
+  select option:checked { font-weight: 600; }
+  select option::checkmark { order: 1; margin-inline-start: auto; color: var(--accent-ink); }
+}
+
+/* Time zone: type a city or country, pick from the matches. */
+.zone-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.zone-box { position: relative; }
+.zone-box input { width: 100%; text-overflow: ellipsis; }
+.zone-box ul { position: absolute; z-index: 5; inset: calc(100% + 4px) 0 auto auto; width: max(100%, 300px); max-height: 264px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-float); }
+.zone-box li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.zone-box li:is(:hover, [data-active]):not(.zone-none) { background: var(--raised); }
+.zone-box li > span { display: grid; min-width: 0; }
+.zone-box strong { color: var(--text); font-size: 13px; font-weight: 500; }
+.zone-box li[aria-selected="true"] strong { color: var(--accent-ink); font-weight: 600; }
+.zone-box small, .zone-box time { color: var(--text-3); font-size: 12px; font-weight: 400; }
+.zone-box time { flex: none; font-variant-numeric: tabular-nums; }
+.zone-box .zone-none { color: var(--text-2); cursor: default; font-weight: 400; }
 input::placeholder, textarea::placeholder { color: var(--text-3); }
 input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--live); width: 16px; height: 16px; }
 
@@ -941,3 +966,61 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .skeleton-title { width: 56%; }
 .skeleton-meta { width: 82%; height: 10px; opacity: .7; }
 .skeleton-compact .skeleton-title { width: 70%; }
+
+/* The owner's Dual: its areas, voice and bots. */
+.voice-fields { display: grid; gap: 16px; margin-bottom: 20px; }
+.voice-fields fieldset, .team-area { min-width: 0; margin: 0; padding: 0; border: 0; }
+.voice-fields legend, .team-area legend { margin-bottom: 8px; padding: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+.choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-row label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text-2); font-size: 13px; cursor: pointer; }
+.choice-row label:hover { background: var(--raised); }
+.choice-row label:has(input:checked) { background: var(--raised); color: var(--text); }
+.choice-row label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: 2px; }
+.choice-row input { width: 14px; height: 14px; margin: 0; accent-color: var(--live); outline: none; }
+.voice-sample { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--raised); color: var(--text); font-size: 14px; line-height: 1.55; }
+.voice-sample p { margin: 0; }
+.voice-sample footer { margin-top: 6px; color: var(--text-3); font-size: 12px; }
+.area-fields { display: grid; gap: 8px; }
+.area-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
+.area-field input { width: 100%; }
+.area-field small { grid-row: 2; color: var(--text-3); font-size: 12px; line-height: 1.4; }
+.area-field .icon-button { grid-column: 2; grid-row: 1; }
+.area-add { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.area-add svg { width: 14px; height: 14px; }
+.setup-title-field { margin-top: 16px; }
+.area-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.area-picks label { display: flex; gap: 10px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.area-picks label:hover { background: color-mix(in srgb, var(--raised) 50%, var(--surface)); }
+.area-picks label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.area-picks label:has(input:disabled) { opacity: .5; cursor: default; }
+.area-picks label:has(input:focus-visible) { outline: 2px solid var(--live); outline-offset: 2px; }
+.area-picks input { flex: none; margin: 2px 0 0; outline: none; }
+.area-picks label > span { display: grid; align-content: start; gap: 2px; min-width: 0; color: var(--text-2); font-size: 12px; line-height: 1.45; }
+.area-picks strong { color: var(--text); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.area-own { display: flex; gap: 8px; margin-top: 12px; }
+.area-own input { flex: 1; }
+.area-own .button { min-height: 36px; }
+.area-own svg { width: 14px; height: 14px; }
+.setup .setup-grant { margin: 16px 0 0; padding: 14px 16px; border-radius: 10px; background: var(--raised); color: var(--text-2); font-size: 13px; line-height: 1.55; }
+.setup-grant strong { color: var(--text); font-weight: 600; }
+.setup .setup-grant-choice { display: flex; gap: 12px; margin-top: 8px; cursor: pointer; }
+.setup-grant-choice input { flex: none; margin: 2px 0 0; }
+.setup-retry { align-self: flex-start; width: auto; margin-bottom: auto; }
+.team-area + .team-area { margin-top: 24px; }
+.team-area > select { margin-top: 8px; }
+.team-bot { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.team-bot input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--live); }
+.team-bot > span { display: grid; gap: 2px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.team-bot strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.area-group { margin-top: 12px; }
+.area-group summary { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border-radius: 6px; color: var(--text-3); font-size: 12px; font-weight: 500; cursor: pointer; list-style: none; }
+.area-group summary::-webkit-details-marker { display: none; }
+.area-group summary:hover { color: var(--text); }
+.area-group summary > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.area-group summary svg { flex: none; width: 14px; height: 14px; transition: transform 120ms ease; }
+.area-group[open] summary svg { transform: rotate(90deg); }
+.area-group summary .presence { position: static; }
+.area-group[open] summary .presence { display: none; }
+.panel-playbook summary { color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer; }
+.panel-playbook p { margin: 8px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .area-group summary svg { transition: none; } }

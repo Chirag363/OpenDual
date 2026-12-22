@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
-  approvalSchema, approvalsSchema, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartProposalSchema, DEFAULT_COUNTERPART_ID,
+  approvalSchema, approvalsSchema, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartProposalSchema, DEFAULT_COUNTERPART_ID, dualStateSchema,
   routineOverviewSchema, routineSchema, runSchema, workspaceStatusSchema, type Approval,
 } from "@opendual/protocol";
 import { afterEach, expect, it } from "vitest";
@@ -232,4 +232,24 @@ it("sends the model a schema without Unicode patterns", async () => {
   const spec = provider.requests[0]!.tools.find(({ name }) => name === "propose_counterpart")!;
   expect(JSON.stringify(spec.input_schema)).not.toContain('"pattern"');
   expect(Object.keys(spec.input_schema.properties as object)).toContain("responsibilities");
+});
+
+it("sends back a proposal for an area the owner does not have, instead of dropping it", async () => {
+  const provider = scriptedProvider([propose({ area: "Coding" }), say("Not yet."), propose({ area: "Codng" }), say("No such area."), propose({ area: "coding" }), say("Done.")]);
+  const app = await start(provider);
+  const chat = await app.chat();
+  await app.finished((await app.send(chat.id)).id);
+  expect(toolResult(provider)).toContain("no areas yet");
+
+  const coding = randomUUID();
+  await app.json("/v1/dual/setup", dualStateSchema, {
+    dual: { profession: "senior-engineer", title: "Senior engineer", standards: "", never: "", voice: { tone: 50, detail: 50, initiative: 50 }, areas: [{ id: coding, name: "Coding" }] }, bots: [],
+  });
+  await app.finished((await app.send(chat.id)).id);
+  expect(toolResult(provider)).toContain("area must be one of Coding");
+
+  const run = await app.send(chat.id);
+  await app.answer((await app.pending(chat.id)).id, "approve");
+  await app.finished(run.id);
+  expect((await app.duals()).map(({ areaId }) => areaId)).toEqual([coding]);
 });

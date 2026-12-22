@@ -37,6 +37,8 @@ export const scenarioSchema = z.strictObject({
     owner: z.strictObject({ name: z.string().min(1), timeZone: z.string().min(1) }).optional(),
     /** The owner's notes, as owner.md. */
     profile: z.string().optional(),
+    /** The job of the bot the owner talks to, as a template id. Without it, they talk to the default Dual. */
+    bot: z.string().optional(),
     /** Automations that already exist, in a chat of their own. */
     routines: z.array(z.strictObject({ name: z.string().min(1), cron: z.string(), timeZone: z.string(), prompt: z.string().min(1) })).default([]),
   }).default({ routines: [] }),
@@ -70,7 +72,7 @@ export type Scenario = z.infer<typeof scenarioSchema>;
 /** What one run of a scenario left behind, read back from the host. */
 export interface Evidence {
   turns: Array<{ text: string; reply: string; tools: string[]; /** Reply checks that failed. */ checked: string[]; outcome: string | null; error: string | null }>;
-  /** The default Dual's prompt for a chat turn, as the preview shows it. */
+  /** The prompt for a chat turn of the Dual or bot spoken to, as the preview shows it. */
   prompt: string;
   approvals: number;
   tokens: { input: number; output: number };

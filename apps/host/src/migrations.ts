@@ -71,4 +71,6 @@ export const migrations = [
   chatSearchMigration,
   memoryAcrossChatsMigration,
   chatSearchAttachmentsMigration,
+  // The owner's Dual: its profession, voice and areas of work. No row until the owner sets it up.
+  "CREATE TABLE dual (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL) STRICT;",
 ] as const;

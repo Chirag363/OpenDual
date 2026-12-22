@@ -3,10 +3,11 @@ import {
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
-  abilitiesSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
+  abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelsRequestSchema, modelsSchema,
   runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
+import { HostError } from "@opendual/host-client";
 import type { Presence } from "@opendual/protocol/presence";
 import { controlResponseSchema, controlResults, type ControlMethod, type ControlResult } from "@opendual/protocol/controls";
 import { ownerControls, type PhoneControl } from "@opendual/host/owner-controls";
@@ -152,6 +153,23 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     },
     async templates() {
       return (await supervisor.client()).request("/v1/counterpart-templates", counterpartTemplatesSchema);
+    },
+    async dual() {
+      try {
+        return await (await supervisor.client()).request("/v1/dual", dualStateSchema);
+      } catch (error) {
+        if (error instanceof HostError && error.status === 404) return null; // a server from before Duals had an identity
+        throw error;
+      }
+    },
+    async professions() {
+      return (await supervisor.client()).request("/v1/professions", professionsSchema);
+    },
+    async setUpDual(input: unknown) {
+      return (await supervisor.client()).request("/v1/dual/setup", dualStateSchema, setupDualSchema.parse(input));
+    },
+    async saveDual(dual: unknown) {
+      return (await supervisor.client()).request("/v1/dual", dualStateSchema, dualSchema.parse(dual), "PUT");
     },
     async createCounterpart(input: unknown) {
       return (await supervisor.client()).request("/v1/counterparts", counterpartProfileSchema, createCounterpartSchema.parse(input), "POST");

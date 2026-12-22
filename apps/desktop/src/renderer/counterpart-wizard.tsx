@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
 import { X } from "lucide-react";
-import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Settings, Traits } from "@opendual/protocol";
+import type { Conversation, CounterpartProfile, CounterpartTemplate, CreateCounterpart, Dual, Settings } from "@opendual/protocol";
 import { AbilityPicker, appSlug, type Grants } from "./abilities.tsx";
 import { appName } from "./apps.tsx";
-import { avatarPresetForTemplate, type Color } from "@opendual/conversation";
+import { avatarPresetForTemplate, colorKey } from "@opendual/conversation";
 import { lines, PersonaFields, type Persona } from "./persona.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { modelOf } from "./profile-panel.tsx";
@@ -18,30 +18,32 @@ export interface Draft extends Persona, Grants {
   template?: CounterpartTemplate;
 }
 
-const starting: Record<string, { color: Color; traits: Traits }> = {
-  personal: { color: "coral", traits: { tone: 35, detail: 30, initiative: 25 } },
-  "senior-developer": { color: "sky", traits: { tone: 75, detail: 60, initiative: 35 } },
-  researcher: { color: "lilac", traits: { tone: 55, detail: 70, initiative: 40 } },
-};
-
 /** What the host gets. */
 export function creationInput(id: string, draft: Draft, folder: string | null): CreateCounterpart | undefined {
   const { template } = draft;
-  if (!template || !draft.name.trim() || !draft.style.trim()) return undefined;
+  if (!template || !draft.name.trim() || !lines(draft.responsibilities).length) return undefined;
+  // Left out, the host uses the template's own. So what the owner cleared is sent empty, but only to a host that knows
+  // playbooks: an older one refuses it.
+  const typed = (text: string) => text.trim() || template.playbook ? text.trim() : undefined;
+  const style = typed(draft.style);
+  const playbook = typed(draft.playbook);
   return {
     id, templateId: template.id, templateVersion: template.version,
-    name: draft.name.trim(), role: template.role, style: draft.style.trim(),
+    name: draft.name.trim(), role: template.id === "custom" ? draft.name.trim() : template.role, ...(style !== undefined && { style }),
     responsibilities: lines(draft.responsibilities),
     model: { kind: "inherit" },
-    color: draft.color, avatar: draft.avatar, traits: draft.traits,
+    color: draft.color, avatar: draft.avatar, ...(playbook !== undefined && { playbook }), ...(draft.areaId && { areaId: draft.areaId }),
     workspace: folder && draft.access !== "none" ? { root: folder, access: draft.access } : null,
     ...(draft.web && { web: true }), ...(draft.apps.length > 0 && { apps: draft.apps }), ...(draft.servers.length > 0 && { servers: draft.servers }),
   };
 }
 
-/** Choose a role, name it, grant a project folder, review, then open its first chat with a suggested task. */
-export function CounterpartWizard({ api, dismiss, finish }: {
+/** Choose a job, name it, grant what it needs, review, then open its first chat with a suggested task. */
+export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
   api: DesktopApi;
+  dual?: Dual | null;
+  /** The area it starts in. */
+  area?: string;
   dismiss: () => void;
   finish: (conversation: Conversation, firstTask: string) => void;
 }) {
@@ -55,8 +57,8 @@ export function CounterpartWizard({ api, dismiss, finish }: {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [step, setStep] = useState<Step>("role");
   const [draft, setDraft] = useState<Draft>({
-    name: "", style: "", responsibilities: "", access: "none", web: false, apps: [], servers: [],
-    color: "amber", avatar: { kind: "preset", id: avatarPresetForTemplate(undefined) }, traits: { tone: 50, detail: 50, initiative: 30 },
+    name: "", style: "", responsibilities: "", playbook: "", areaId: dual?.areas.find(({ id }) => id === area)?.id ?? null, access: "none", web: false, apps: [], servers: [],
+    color: "amber", avatar: { kind: "preset", id: avatarPresetForTemplate(undefined) },
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -78,13 +80,13 @@ export function CounterpartWizard({ api, dismiss, finish }: {
     setDraft((current) => ({
       ...current, template,
       name: template.id === "custom" ? "" : template.role,
-      style: template.style,
+      style: template.id === "custom" ? "" : template.style, playbook: template.playbook ?? "",
       responsibilities: template.responsibilities.join("\n"),
-      // Suggestions only set the switches on the next step: nothing is granted until the owner creates it.
-      access: template.suggestedTools.includes("write_file") ? "write" : "none",
-      web: template.suggestedTools.includes("web_fetch"), apps: [], servers: [],
+      // A bot that works with files starts able to read and save them, as in setup. The next step shows it and can turn it
+      // off. Everything else starts off.
+      access: template.id === "custom" || template.suggestedTools.includes("write_file") ? "write" : "none", web: false, apps: [], servers: [],
       avatar: { kind: "preset", id: avatarPresetForTemplate(template.id) },
-      ...(starting[template.id] ?? { color: "amber", traits: { tone: 50, detail: 50, initiative: 30 } }),
+      color: colorKey({ templateId: template.id }),
     }));
     setStep("identity");
   }
@@ -99,38 +101,37 @@ export function CounterpartWizard({ api, dismiss, finish }: {
       const conversation = await api.create(profile.name, profile.id);
       finish(conversation, draft.template.firstTask);
     } catch (error) {
-      setProblem(errorText(error, "Could not create the counterpart."));
+      setProblem(errorText(error, "Could not add the bot."));
     } finally {
       setBusy(false);
     }
   }
 
   const index = steps.indexOf(step);
-  const name = draft.name.trim() || "This counterpart";
-  const next = step === "identity" ? !!draft.name.trim() && !!draft.style.trim() : true;
+  const name = draft.name.trim() || "This bot";
+  const next = step === "identity" ? !!draft.name.trim() && lines(draft.responsibilities).length > 0 : true;
   return (
     <dialog ref={dialog} className="settings counterpart-wizard" aria-labelledby="wizard-title" onCancel={dismiss}>
       <header className="settings-heading">
-        <h2 id="wizard-title">Create counterpart</h2>
+        <h2 id="wizard-title">Add a bot</h2>
         <span className="setup-progress" aria-label={`Step ${index + 1} of 4`}>{index + 1} / 4</span>
         <button type="button" className="icon-button" aria-label="Close" onClick={dismiss}><X aria-hidden="true" /></button>
       </header>
       <div className="settings-body">
         {step === "role" && <fieldset>
-          <legend>Choose a role</legend>
-          <p className="settings-note">Each counterpart has its own chats and memory. It can only use what you grant it.</p>
+          <legend>What should it do?</legend>
+          <p className="settings-note">Each bot does one job, with its own chats and memory. It follows your Dual and uses only what you allow.</p>
           {!templates && !problem && <SkeletonRows rows={3} label="Loading templates" />}
           <div className="setup-tasks">
-            {templates?.map((template) => <button type="button" key={template.id} aria-pressed={draft.template?.id === template.id} onClick={() => choose(template)}>
-              <strong>{template.role}</strong>
-              <span>{template.description}</span>
-              {template.responsibilities.length > 0 && <span>Can: {template.responsibilities.join(", ").toLowerCase()}</span>}
+            {templates?.filter(({ id, playbook }) => playbook || id === "custom" || !templates.some((item) => item.playbook)).map((template) => <button type="button" key={template.id} aria-pressed={draft.template?.id === template.id} onClick={() => choose(template)}>
+              <strong>{template.id === "custom" ? "Something else" : template.role}</strong>
+              <span>{template.id === "custom" ? "Describe the job yourself." : template.description}</span>
             </button>)}
           </div>
         </fieldset>}
 
         {step === "identity" && <PersonaFields persona={draft} set={(change) => setDraft({ ...draft, ...change })}
-          role={draft.template?.role} templateId={draft.template?.id} />}
+          areas={dual?.areas} templateId={draft.template?.id} />}
 
         {step === "access" && <fieldset>
           <legend>What {name} can use</legend>
@@ -143,13 +144,14 @@ export function CounterpartWizard({ api, dismiss, finish }: {
         {step === "review" && <fieldset>
           <legend>Review</legend>
           <dl className="wizard-review">
-            <dt>Name</dt><dd>{name} · {draft.template?.role}</dd>
+            <dt>Name</dt><dd>{name}</dd>
+            {dual && <><dt>Area</dt><dd>{dual.areas.find(({ id }) => id === draft.areaId)?.name ?? "None"}</dd></>}
             <dt>Handles</dt><dd>{draft.responsibilities.split("\n").filter((line) => line.trim()).join(", ") || "Nothing listed yet"}</dd>
             <dt>Files</dt><dd>{input?.workspace ? `${input.workspace.access === "write" ? "Read and write" : "Read only"} in ${input.workspace.root}` : "No access"}</dd>
             <dt>Web pages</dt><dd>{draft.web ? "Can open them" : "No access"}</dd>
             <dt>Apps</dt><dd>{draft.apps.map((item) => `${appName(item.app)}${item.label ? ` (${item.label})` : ""}: available actions`).join(", ") || "None"}</dd>
             {draft.servers.length > 0 && <><dt>MCP servers</dt><dd>{draft.servers.map((item) => item.name).join(", ")}</dd></>}
-            <dt>Asks first</dt><dd>Everything it writes, sends or changes, and every fact it saves to memory</dd>
+            <dt>Without asking</dt><dd>It uses everything listed here on its own, including saving, sending and changing things</dd>
             <dt>Memory</dt><dd>Private. Share facts from Settings, Memory.</dd>
             <dt>Model</dt><dd>Your default model, {settings ? modelOf(undefined, settings) : "loading"}</dd>
           </dl>
