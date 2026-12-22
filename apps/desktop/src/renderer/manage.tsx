@@ -48,10 +48,11 @@ export function EditCounterpart({ api, dual, profile, working, dismiss, saved, r
     setProblem("");
     try {
       saved(await api.updateCounterpart(profile.id, isDefault ? { revision: profile.revision, name: persona.name.trim(), color: persona.color, avatar: persona.avatar } : {
-        revision: profile.revision, name: persona.name.trim(), role: role.trim(), style: persona.style.trim(),
+        revision: profile.revision, name: persona.name.trim(), role: role.trim(),
         responsibilities: lines(persona.responsibilities), color: persona.color, avatar: persona.avatar,
-        // Left alone unless changed: a server from before playbooks refuses one, and the area it was in may be gone.
+        // Left alone unless changed: a server from before playbooks refuses one or an empty style, and the area it was in may be gone.
         ...(persona.playbook.trim() !== (profile.playbook ?? "") && { playbook: persona.playbook.trim() }),
+        ...(persona.style.trim() !== profile.style && { style: persona.style.trim() }),
         ...(persona.areaId !== (profile.areaId ?? null) && { areaId: persona.areaId }),
       }));
     } catch (error) {

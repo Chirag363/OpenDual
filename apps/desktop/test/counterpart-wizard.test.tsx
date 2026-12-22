@@ -40,6 +40,11 @@ it("sends only the apps, servers and web access that were turned on", () => {
   expect(creationInput(id, { ...draft, web: true, apps, servers }, "/work")).toMatchObject({ web: true, apps, servers });
 });
 
+it("leaves out empty instructions, which an older server refuses", () => {
+  expect(creationInput(id, { ...draft, style: " ", playbook: "" }, "/work")).not.toHaveProperty("style");
+  expect(creationInput(id, { ...draft, style: " ", playbook: "" }, "/work")).not.toHaveProperty("playbook");
+});
+
 it("needs a name and at least one thing to handle, and puts the bot in the area that was chosen", () => {
   expect(creationInput(id, { ...draft, responsibilities: " \n " }, "/work")).toBeUndefined();
   expect(creationInput(id, { ...draft, areaId: id }, "/work")?.areaId).toBe(id);

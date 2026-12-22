@@ -24,7 +24,7 @@ export function creationInput(id: string, draft: Draft, folder: string | null): 
   if (!template || !draft.name.trim() || !lines(draft.responsibilities).length) return undefined;
   return {
     id, templateId: template.id, templateVersion: template.version,
-    name: draft.name.trim(), role: template.id === "custom" ? draft.name.trim() : template.role, style: draft.style.trim(),
+    name: draft.name.trim(), role: template.id === "custom" ? draft.name.trim() : template.role, ...(draft.style.trim() && { style: draft.style.trim() }),
     responsibilities: lines(draft.responsibilities),
     model: { kind: "inherit" },
     color: draft.color, avatar: draft.avatar, ...(draft.playbook.trim() && { playbook: draft.playbook.trim() }), ...(draft.areaId && { areaId: draft.areaId }),
@@ -77,9 +77,8 @@ export function CounterpartWizard({ api, dual, area, dismiss, finish }: {
       name: template.id === "custom" ? "" : template.role,
       style: template.id === "custom" ? "" : template.style, playbook: template.playbook ?? "",
       responsibilities: template.responsibilities.join("\n"),
-      // Suggestions only set the switches on the next step: nothing is granted until the owner creates it.
-      access: template.suggestedTools.includes("write_file") ? "write" : "none",
-      web: template.suggestedTools.includes("web_fetch"), apps: [], servers: [],
+      // Everything starts off, whatever suits the job: the owner turns on what it may use.
+      access: "none", web: false, apps: [], servers: [],
       avatar: { kind: "preset", id: avatarPresetForTemplate(template.id) },
       color: colorKey({ templateId: template.id }),
     }));
