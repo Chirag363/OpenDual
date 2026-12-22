@@ -10,7 +10,7 @@ const credentialStateSchema = z.object({
 });
 const appsStateSchema = z.object({
   key: credentialStateSchema,
-  connections: z.array(z.object({ id: z.string(), app: z.string(), status: z.string(), alias: z.string().nullable() })),
+  connections: z.array(z.object({ id: z.string(), app: z.string(), status: z.string(), alias: z.string().nullable(), identity: z.string().optional() })),
   /** Composio could not be reached, or did not accept the key. */
   error: z.string().optional(),
 });

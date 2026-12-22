@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Info, MoreHorizontal } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type OwnerRoutine, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
+import { accountName } from "./app-name.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { TimeZoneField, zoneLabel } from "./time-zone.tsx";
 import { Avatar } from "./identity.tsx";
@@ -332,7 +333,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
             }}>
               <option value="">{connections ? "Choose an account" : "Loading accounts…"}</option>
               {accounts.map((entry) => <option key={entry.id} value={entry.id}>
-                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} · {entry.alias} [{entry.id}]
+                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"}{accounts.some((other) => other !== entry && other.app === entry.app) && ` · ${accountName(entry)}`}
               </option>)}
             </select>
             {connections && !accounts.length && "Connect Gmail or Google Calendar in Settings and allow the account in Abilities."}

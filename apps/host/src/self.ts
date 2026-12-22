@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { decide } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, grantName, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import type { AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
 import { nativeSettings, type Grantable } from "./counterpart-run.ts";
@@ -64,7 +64,7 @@ export function selfKnowledge(options: SelfOptions) {
     if (profile.id !== DEFAULT_COUNTERPART_ID) {
       const granted = (profile.apps ?? []).map(({ app, account, label, access }) => {
         const live = connections?.find((item) => item.id === account && item.app === app)?.status === "ACTIVE";
-        return `${accountName({ app, alias: label ?? null })}, ${access === "write" ? "read and act" : "read only"}${connections && !live ? `, ${broken}` : ""}`;
+        return `${accountName({ app, alias: grantName({ label }) ?? null })}, ${access === "write" ? "read and act" : "read only"}${connections && !live ? `, ${broken}` : ""}`;
       });
       return granted.length ? `Apps you may use: ${granted.join("; ")}.` : "Apps: you were not given any. The owner can allow one in your Abilities tab.";
     }

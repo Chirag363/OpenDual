@@ -114,6 +114,8 @@ export const appGrantSchema = z.strictObject({
   access: z.enum(["read", "write"]),
 });
 export type AppGrant = z.infer<typeof appGrantSchema>;
+/** A grant's name for its account. Composio's made-up ids (gmail_red-castle) were saved as names once, and say nothing. */
+export const grantName = ({ label }: Pick<AppGrant, "label">) => label && !/^[a-z0-9_]+_[a-z]+-[a-z]+$/.test(label) ? label : undefined;
 /** One MCP server. The id binds the grant to the configured server as well as its name. */
 export const serverGrantSchema = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9-]{1,32}$/),

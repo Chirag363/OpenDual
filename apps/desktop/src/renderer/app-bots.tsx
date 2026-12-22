@@ -27,7 +27,7 @@ export function AppBots({ api, account, name: which }: { api: DesktopApi; accoun
       .catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load your bots.")); });
     void api.templates().then((value) => { if (current) setSuits(new Map(value.map((item) => [item.id, item.suggestedApps]))); }).catch(() => {});
     return () => { current = false; };
-  }, [api, account.id]);
+  }, [api, account.id, account.alias]); // naming the account changes the bots that use it
 
   async function allow(bot: CounterpartProfile, on: boolean) {
     setSaving(bot.id);

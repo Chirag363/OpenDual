@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { DEFAULT_COUNTERPART_ID, type CounterpartProfile } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../src/shared/bridge.ts";
 import { botsFor } from "../src/renderer/app-bots.tsx";
+import { appAccountName } from "../src/renderer/app-name.ts";
 import { signInOutcome } from "../src/renderer/app-sign-in.ts";
 import { AppCard, ConnectedApp } from "../src/renderer/apps.tsx";
 
@@ -25,18 +26,24 @@ it("waits for the new sign-in, not for an account that was already there", () =>
 
 it("keeps a connected app to its name, and speaks up only when something is wrong", () => {
   const row = (connections: AppConnection[], fresh?: string) => renderToStaticMarkup(<ConnectedApp api={{} as DesktopApi} app={{ slug: "gmail", name: "Gmail", about: "Read and send email" }}
-    connections={connections} busy={false} fresh={fresh} connect={() => {}} again={() => {}} move={() => {}} remove={() => {}} />);
+    connections={connections} busy={false} fresh={fresh} connect={() => {}} rename={() => {}} again={() => {}} move={() => {}} remove={() => {}} />);
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const named = (id: string, alias: string, status?: string) => ({ ...account(id, status), alias });
   expect(text(row([account("one")]))).toBe("Gmail");
   expect(text(row([account("one"), account("two")]))).toBe("Gmail 2 accounts");
   expect(text(row([account("old", "EXPIRED")]))).toBe("Gmail Sign in again");
   expect(text(row([account("old", "EXPIRED"), account("next")]))).toBe("Gmail Sign-in expired");
-  const open = text(row([named("old", "gmail_red-castle", "EXPIRED"), named("next", "gmail_blue-lake")], "next")); // opens by itself once connected
-  expect(open).toContain("red-castle Expired Sign in again Switch to blue-lake");
-  expect(open).not.toContain("gmail_");
+  const open = text(row([named("old", "Home", "EXPIRED"), { ...named("next", "Work"), identity: "asha@example.com" }], "next")); // opens by itself once connected
+  expect(open).toContain("Home Expired Sign in again Switch to Work");
+  expect(open).toContain("Work asha@example.com");
   expect(open).toContain("without asking");
   expect(text(row([account("ca_1111"), account("ca_2222")], "ca_2222"))).toContain("Account 1111 Account 2222"); // no names, still told apart
+});
+
+it("names an account only when the app has another one", () => {
+  const work = { ...account("ca_1111"), alias: "Work" }, home = { ...account("ca_2222"), identity: "asha@example.com" };
+  expect(appAccountName(work, [work, account("ca_3", "ACTIVE", "slack"), account("ca_4", "INITIATED")])).toBe("Gmail");
+  expect([work, home].map((item) => appAccountName(item, [work, home]))).toEqual(["Gmail · Work", "Gmail · asha@example.com"]);
 });
 
 it("connects an app from its card", () => {

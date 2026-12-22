@@ -25,14 +25,15 @@ const count = (value: number, one: string) => `${value} ${one}${value === 1 ? ""
 
 /** Signs in to an app in the browser and watches for it to finish. Signing in again gives what used the old account the new one. */
 export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => void) {
-  const [waiting, setWaiting] = useState<{ app: string; before: AppConnection[]; replaces?: string }>();
+  const [waiting, setWaiting] = useState<{ app: string; before: AppConnection[]; replaces?: string; name?: string }>();
   const [starting, setStarting] = useState("");
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState<{ account: AppConnection; again: boolean; text: string }>();
   const report = useRef(changed);
   report.current = changed;
 
-  async function start(app: string, replaces?: string) {
+  /** `name` is what the owner calls the new account. An account signed in to again keeps the name it had. */
+  async function start(app: string, replaces?: string, name?: string) {
     setStarting(app);
     setProblem("");
     setDone(undefined);
@@ -40,11 +41,20 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
       const { connections, error } = await api.apps();
       if (error) throw new Error(error);
       await api.connectApp(app);
-      setWaiting({ app, before: connections, ...(replaces && { replaces }) });
+      setWaiting({ app, before: connections, ...(replaces && { replaces }), ...(name && { name }) });
     } catch (error) {
       setProblem(errorText(error, `Could not connect ${appName(app)}.`));
     } finally {
       setStarting("");
+    }
+  }
+
+  /** Composio names an account only once it exists, so a sign-in that was given up never keeps a name taken. */
+  async function giveName(account: AppConnection, name: string) {
+    try {
+      report.current(await api.nameAppAccount({ account: account.id, name }));
+    } catch (error) {
+      setProblem(`${appName(account.app)} is connected, but not named ${name}. ${errorText(error, "Name it under Apps.")}`);
     }
   }
 
@@ -64,7 +74,7 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
 
   useEffect(() => {
     if (!waiting) return;
-    const { app, before, replaces } = waiting;
+    const { app, before, replaces, name } = waiting;
     const started = Date.now();
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -78,9 +88,18 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
         return;
       }
       setWaiting(undefined);
-      if (!outcome || outcome === "failed") setProblem(`Signing in to ${appName(app)} did not finish. Try again.`);
-      else if (replaces) void move(outcome, replaces);
-      else setDone({ account: outcome, again: false, text: `${appName(app)} is connected.` });
+      if (!outcome || outcome === "failed") {
+        setProblem(`Signing in to ${appName(app)} did not finish. Try again.`);
+        return;
+      }
+      if (replaces) {
+        await move(outcome, replaces);
+        const kept = before.find((item) => item.id === replaces)?.alias;
+        if (kept && outcome.id !== replaces && !outcome.alias) await giveName(outcome, kept);
+        return;
+      }
+      if (name) await giveName(outcome, name);
+      setDone({ account: outcome, again: false, text: `${appName(app)} is connected.` });
     };
     timer = setTimeout(() => void check(), POLL_MS);
     return () => { live = false; clearTimeout(timer); };

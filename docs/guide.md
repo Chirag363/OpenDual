@@ -16,6 +16,8 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
+To use more than one account of an app, such as a work and a personal Gmail, click the connected app, choose **Add account** and give it a name. Each bot can use one or both.
+
 If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.
 
 ## Automations and reminders

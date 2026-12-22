@@ -1075,6 +1075,38 @@ it("gives bots and automations the new sign-in when an app is connected again, a
   expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: [], automations: 0 });
 });
 
+it("names an app account for the bots that use it, and never gives two accounts of an app one name", async () => {
+  vi.stubEnv("COMPOSIO_API_KEY", "test");
+  const realFetch = globalThis.fetch;
+  const saved: unknown[] = [];
+  let answer = 200;
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "backend.composio.dev") return realFetch(input, init);
+    if (init?.method === "PATCH") {
+      saved.push([url.pathname.split("/").at(-1), JSON.parse(String(init.body))]);
+      return new Response("{}", { status: answer });
+    }
+    return Response.json({ items: [{ id: "one", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "two", status: "ACTIVE", alias: "Work", toolkit: { slug: "gmail" } }] });
+  });
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const bot = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id: randomUUID(), templateId: "custom", templateVersion: 1, name: "Reader",
+    apps: [{ app: "gmail", account: "one", access: "write", label: "gmail_red-castle" }, { app: "gmail", account: "two", access: "read", label: "Work" }] });
+  const name = async (account: string, to: string) => (await app.raw("/v1/app-names", "POST", { account, name: to })).status;
+  const labels = async () => (await app.json(`/v1/counterparts/${bot.id}`, counterpartProfileSchema)).apps?.map((item) => item.label);
+  expect(await name("one", "work")).toBe(409); // taken
+  expect(await name("gone", "Home")).toBe(409);
+  expect(await name("one", " ")).toBe(400);
+  expect(saved).toEqual([]);
+  answer = 500;
+  expect(await name("one", "Home")).toBe(502);
+  expect(await labels()).toEqual(["gmail_red-castle", "Work"]); // not saved there, so not changed here
+  answer = 200;
+  expect(await name("one", "Home")).toBe(200);
+  expect(saved.at(-1)).toEqual(["one", { alias: "Home" }]);
+  expect(await labels()).toEqual(["Home", "Work"]);
+});
+
 it("keeps desktop drafts tool-free on the default Dual", async () => {
   const clock = scheduleClock("2026-12-03T09:00:00Z");
   const provider = scriptedProvider([say("Draft ready.")]);

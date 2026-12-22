@@ -1,4 +1,4 @@
-import type { MoveAppAccess, MovedAppAccess } from "@opendual/protocol";
+import { grantName, type MoveAppAccess, type MovedAppAccess, type NameAppAccount } from "@opendual/protocol";
 import type { AppConnection } from "@opendual/tools/apps";
 import { RequestError } from "./request-error.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -21,7 +21,7 @@ export function moveAppAccess(store: SqliteStore, connections: readonly AppConne
       if (!grant) continue;
       const others = profile.apps!.filter((item) => item !== grant);
       const { label: _old, ...kept } = grant;
-      const label = next.alias?.trim().slice(0, 80);
+      const label = next.alias?.trim().slice(0, 80) || grantName(grant);
       // Access already given to the new account is the owner's latest word on it.
       const apps = others.some((item) => item.account === to) ? others : [...others, { ...kept, account: to, ...(label && { label }) }];
       store.updateCounterpart({ ...profile, apps, revision: profile.revision + 1 });
@@ -31,5 +31,26 @@ export function moveAppAccess(store: SqliteStore, connections: readonly AppConne
     const moved = drafts.all().filter((item) => item.account === from && item.app === next.app);
     for (const state of moved) drafts.save({ ...state, account: to, revision: state.revision + 1, skipped: undefined });
     return { bots, automations: moved.length };
+  });
+}
+
+/** The account to name, after checking that the owner has it and that no other account of the same app has the name. */
+export function accountToName(connections: readonly AppConnection[], { account, name }: NameAppAccount): AppConnection {
+  const item = connections.find((other) => other.id === account);
+  if (!item) throw new RequestError(409, "That account is no longer connected.");
+  if (connections.some((other) => other !== item && other.app === item.app && other.alias?.toLowerCase() === name.toLowerCase())) {
+    throw new RequestError(409, `Another account of this app is already called ${name}.`);
+  }
+  return item;
+}
+
+/** Gives every bot that may use the account its new name. */
+export function relabelGrants(store: SqliteStore, { account, name }: NameAppAccount): void {
+  store.transaction(() => {
+    for (const profile of store.listCounterparts()) {
+      if (!profile.apps?.some((item) => item.account === account && item.label !== name)) continue;
+      const apps = profile.apps.map((item) => item.account === account ? { ...item, label: name } : item);
+      store.updateCounterpart({ ...profile, apps, revision: profile.revision + 1 });
+    }
   });
 }

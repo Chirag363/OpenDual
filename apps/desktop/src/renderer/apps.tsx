@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import { ChevronDown, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Logo } from "./logo.tsx";
 import { AppBots } from "./app-bots.tsx";
 import { appGroups, catalogApps, findApps, popularApps, type CatalogApp } from "./app-catalog.ts";
-import { appName } from "./app-name.ts";
+import { accountName, appName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import type { AppConnection, AppsState, AppToolClass, AppToolSetting, DesktopApi } from "../shared/bridge.ts";
 import { errorText as message } from "../shared/model-setup.ts";
@@ -61,13 +61,13 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
     return () => { current = false; clearTimeout(timer); };
   }, [api, ready, wanted]);
 
-  function connect(app: CatalogApp) {
+  function connect(app: CatalogApp, name?: string) {
     if (!ready) {
       setAskedFor(app.name);
       keyInput.current?.focus();
       return;
     }
-    void signIn.start(app.slug);
+    void signIn.start(app.slug, undefined, name);
   }
 
   const saveKey = () => void act("key", async () => {
@@ -89,7 +89,8 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
   const row = (app: CatalogApp) => <ConnectedApp key={app.slug} api={api} app={app} connections={live.filter((item) => item.app === app.slug)}
     busy={busy === app.slug || signIn.starting === app.slug || !ready} waiting={signIn.waiting === app.slug}
     fresh={signIn.done && !signIn.done.again && signIn.done.account.app === app.slug ? signIn.done.account.id : undefined}
-    connect={() => connect(app)} again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, () => signIn.move(to, from), `Could not move your bots to ${app.name}.`)}
+    connect={(name) => connect(app, name)} rename={(account, name) => void act(app.slug, async () => setState(await api.nameAppAccount({ account: account.id, name })), "Could not save the name.")}
+    again={(from) => void signIn.start(app.slug, from)} move={(to, from) => void act(app.slug, () => signIn.move(to, from), `Could not move your bots to ${app.name}.`)}
     remove={(account) => void act(app.slug, async () => setState(await api.disconnectApp(account.id)), `Could not remove ${app.name}.`)} />;
 
   return (
@@ -172,22 +173,44 @@ export function AppCard({ app, busy, waiting, blocked = false, connect }: {
   </li>;
 }
 
-/** Composio names an account like gmail_red-castle. The app's name is already next to it. */
-const accountName = ({ id, alias, app }: AppConnection) => alias?.replace(new RegExp(`^${app}_`, "i"), "") || `Account ${id.slice(-4)}`;
+/** Asks what to call an account. Two accounts of one app cannot share a name. */
+function AccountNameForm({ label, action, value = "", taken, save, cancel }: {
+  label: string; action: string; value?: string; taken: readonly string[]; save: (name: string) => void; cancel: () => void;
+}) {
+  const [name, setName] = useState(value);
+  const wanted = name.trim();
+  const clash = taken.some((other) => other.toLowerCase() === wanted.toLowerCase());
+  const submit = () => { if (wanted && !clash) save(wanted); };
+  return <div className="account-name">
+    <label>{label}
+      <input autoFocus maxLength={80} placeholder="Work or Personal" value={name} aria-invalid={clash} onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") { event.preventDefault(); submit(); }
+          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); }
+        }} /></label>
+    <button type="button" className="button button-line" disabled={!wanted || clash} onClick={submit}>{action}</button>
+    <button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
+    {clash && <p className="inline-error" role="alert">Another account already has this name.</p>}
+  </div>;
+}
 
 /** A connected app: its name, and a word only when something needs the owner. The rest opens on a click. */
-export function ConnectedApp({ api, app, connections, busy, waiting = false, fresh, connect, again, move, remove }: {
+export function ConnectedApp({ api, app, connections, busy, waiting = false, fresh, connect, rename, again, move, remove }: {
   api: DesktopApi; app: CatalogApp; connections: AppConnection[]; busy: boolean;
   /** A sign-in is open in the browser, so another cannot start. */
   waiting?: boolean;
   /** The account just connected: its bots are asked for at once. */
   fresh?: string;
-  connect: () => void; again: (account: string) => void; move: (to: AppConnection, from: string) => void; remove: (account: AppConnection) => void;
+  /** Signs in to one more account, with the owner's name for it. */
+  connect: (name: string) => void; rename: (account: AppConnection, name: string) => void; again: (account: string) => void; move: (to: AppConnection, from: string) => void; remove: (account: AppConnection) => void;
 }) {
   const active = connections.filter((item) => item.status === "ACTIVE");
   const expired = connections.filter(needsSignIn);
   const [open, setOpen] = useState(Boolean(fresh));
   const [tools, setTools] = useState(false);
+  /** The account being named, or "new" for one still to connect. */
+  const [naming, setNaming] = useState("");
+  const taken = (except?: string) => connections.flatMap((item) => item.id !== except && item.alias ? [item.alias] : []);
   useEffect(() => { if (fresh) setOpen(true); }, [fresh]);
   const signInAgain = (item: AppConnection) => <button type="button" className="button button-line app-connect"
     aria-label={`Sign in again to ${app.name}${connections.length > 1 ? `, ${accountName(item)}` : ""}`} disabled={busy || waiting} onClick={() => again(item.id)}>Sign in again</button>;
@@ -203,15 +226,20 @@ export function ConnectedApp({ api, app, connections, busy, waiting = false, fre
     {open && <div className="connected-panel">
       {connections.length > 1 && <ul className="app-accounts">{[...expired, ...active].map((item) => {
         const old = needsSignIn(item);
-        return <li key={item.id}><span>{accountName(item)}{old && <small>Expired</small>}</span>
+        if (naming === item.id) return <li key={item.id}><AccountNameForm label="Account name" action="Save" value={item.alias ?? ""} taken={taken(item.id)}
+          save={(name) => { setNaming(""); rename(item, name); }} cancel={() => setNaming("")} /></li>;
+        return <li key={item.id}><span>{accountName(item)}{item.alias && item.identity && <small>{item.identity}</small>}{old && <small>Expired</small>}</span>
           {old && signInAgain(item)}
           {old && active.map((next) => <button type="button" key={next.id} className="button button-line app-connect" disabled={busy}
             title="Bots and automations that used the expired account use this one instead" onClick={() => move(next, item.id)}>Switch to {accountName(next)}</button>)}
+          <button type="button" className="icon-button" aria-label={`Rename ${app.name}, ${accountName(item)}`} title="Rename" disabled={busy} onClick={() => setNaming(item.id)}><Pencil aria-hidden="true" /></button>
           <button type="button" className="icon-button" aria-label={`Remove ${app.name}, ${accountName(item)}`} title="Remove" disabled={busy} onClick={() => remove(item)}><Trash2 aria-hidden="true" /></button></li>;
       })}</ul>}
       {active.map((item) => <AppBots key={item.id} api={api} account={item} {...(active.length > 1 && { name: accountName(item) })} />)}
+      {naming === "new" && <AccountNameForm label="Name for the new account" action="Continue to sign in" taken={taken()}
+        save={(name) => { setNaming(""); connect(name); }} cancel={() => setNaming("")} />}
       <div className="connected-actions">
-        {active.length > 0 && <button type="button" className="quiet-button" disabled={busy || waiting} onClick={connect}>Add account</button>}
+        {active.length > 0 && <button type="button" className="quiet-button" disabled={busy || waiting || naming === "new"} onClick={() => setNaming("new")}>Add account</button>}
         {active.length > 0 && <button type="button" className="quiet-button" aria-expanded={tools} onClick={() => setTools(!tools)}>Actions</button>}
         {connections.length === 1 && <button type="button" className="quiet-button connected-remove" aria-label={`Remove ${app.name}`} disabled={busy} onClick={() => remove(connections[0]!)}>Remove</button>}
       </div>

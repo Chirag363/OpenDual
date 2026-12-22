@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { DEFAULT_COUNTERPART_ID, type PromptPreview, type Settings } from "@opendual/protocol";
 import type { AppsState, DesktopApi, HostStatus, PhoneState } from "../shared/bridge.ts";
-import { appName } from "./app-name.ts";
+import { appAccountName, appName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { checkConnection, errorText, presetOf, type Check } from "../shared/model-setup.ts";
@@ -80,7 +80,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
           phone?.enabled ? phone.running : undefined)}
         {!apps?.connections.length && row("apps", "Apps", appsProblem || (!apps ? "Checking" : apps.error ? "Could not be checked" : apps.key.source === "missing" ? "Not set up yet. Turn them on under Apps" : "None connected"),
           appsProblem || apps?.error ? false : undefined)}
-        {apps?.connections.map((connection) => row(connection.id, `${appName(connection.app)}${connection.alias ? ` · ${connection.alias}` : ""}`,
+        {apps?.connections.map((connection) => row(connection.id, appAccountName(connection, apps.connections),
           connection.status === "ACTIVE" ? "Connected" : needsSignIn(connection) ? "Sign-in expired" : "Sign-in not finished", connection.status === "ACTIVE",
           needsSignIn(connection) && <button type="button" className="button button-line" disabled={Boolean(busy || signIn.waiting || signIn.starting)}
             onClick={() => void signIn.start(connection.app, connection.id)}>Reconnect</button>))}

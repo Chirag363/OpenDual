@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
 import { Blocks, FolderOpen, Globe, Plug, type LucideIcon } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Abilities, type AppGrant, type CounterpartProfile, type ServerGrant } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, grantName, type Abilities, type AppGrant, type CounterpartProfile, type ServerGrant } from "@opendual/protocol";
 import type { AppConnection, AppsState, DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { appName } from "./app-name.ts";
+import { accountName, appName } from "./app-name.ts";
 import { useAppSignIn } from "./app-sign-in.ts";
 import { logoOf } from "./logo.tsx";
 
@@ -46,7 +46,10 @@ export interface AppRow {
   name: string;
   /** The account to grant, or undefined when the app still has to be connected. */
   account?: string;
+  /** The owner's name for the account, kept with the grant. */
   label?: string;
+  /** Tells the account from another one of the same app. Shown only when there is one. */
+  which?: string;
   connected: boolean;
   access: "none" | "read" | "write";
 }
@@ -56,11 +59,12 @@ export function appRows(connections: AppConnection[], grants: AppGrant[], sugges
   const live = connections.filter((item) => item.status === "ACTIVE");
   const rows = live.map((item): AppRow => ({
     key: item.id, app: item.app, account: item.id, connected: true, access: grants.find((grant) => grant.account === item.id)?.access ?? "none",
-    name: appName(item.app), ...(item.alias && { label: item.alias }),
+    name: appName(item.app), which: accountName(item), ...(item.alias && { label: item.alias }),
   }));
   const gone = grants.filter((grant) => !live.some((item) => item.id === grant.account)).map((grant): AppRow => ({
     key: grant.account, app: grant.app, account: grant.account, connected: false, access: grant.access,
-    name: appName(grant.app), ...(grant.label && { label: grant.label }),
+    name: appName(grant.app), which: accountName({ ...connections.find((item) => item.id === grant.account), id: grant.account, alias: grantName(grant) ?? null }),
+    ...(grantName(grant) && { label: grantName(grant) }),
   }));
   const offered = suggested.filter((app) => ![...rows, ...gone].some((row) => row.app === app))
     .map((app): AppRow => ({ key: app, app, name: appName(app), connected: false, access: "none" }));
@@ -154,7 +158,8 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
       ? <button type="button" className="link-button" onClick={openApps}>Connect an app</button> : "Connect one in Settings."}</p>}
     {rows.map((row) => {
       const also = sharing(row.account);
-      return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} name={row.label ? `${row.name} · ${row.label}` : row.name}
+      const which = rows.some((other) => other !== row && other.app === row.app) ? row.which : undefined;
+      return <Ability key={row.key} icon={Blocks} logo={logoOf(row.app)} name={which ? `${row.name} · ${which}` : row.name}
         detail={join(
           signIn.waiting === row.app && !row.connected ? "Finish signing in in your browser" : !row.account ? "Not connected"
             : !row.connected ? (apps?.error ? "Could not check the connection" : "Stopped working. Sign in with the same account.") : undefined,
@@ -162,7 +167,7 @@ export function AbilityPicker({ api, name, folder, grants, change, disabled, sug
         )}>
         {moved && row.account && !row.connected && !apps?.error && <button type="button" className="quiet-button" disabled={disabled || Boolean(signIn.waiting || signIn.starting)}
           onClick={() => void signIn.start(row.app, row.account)}>Sign in again</button>}
-        {row.account ? <Switch label={`Let ${name} use ${row.name}${row.label ? ` ${row.label}` : ""}`} on={row.access !== "none"} disabled={disabled || (!row.connected && row.access === "none")}
+        {row.account ? <Switch label={`Let ${name} use ${row.name}${which ? ` ${which}` : ""}`} on={row.access !== "none"} disabled={disabled || (!row.connected && row.access === "none")}
           change={(on) => change({ apps: withApp(grants.apps, row, on ? "write" : "none") })} />
           : <button type="button" className="button button-line" disabled={disabled || Boolean(signIn.waiting || signIn.starting)} onClick={() => void signIn.start(row.app)}>Connect</button>}
       </Ability>;

@@ -485,6 +485,11 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .app-accounts li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 36px; font-size: 13px; }
 .app-accounts li > span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 .app-accounts small { margin-inline-start: 8px; color: var(--text-3); font-size: 12px; }
+.account-name { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; width: 100%; }
+.account-name label { display: grid; gap: 4px; flex: 1; min-width: 180px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.account-name input { width: 100%; }
+.account-name .button, .account-name .quiet-button { min-height: 36px; }
+.account-name .inline-error { flex-basis: 100%; margin: 0; }
 .app-bots h4 { font-size: 13px; font-weight: 500; }
 .app-bots .grant { cursor: pointer; }
 .app-tools { display: grid; gap: 8px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line); }
