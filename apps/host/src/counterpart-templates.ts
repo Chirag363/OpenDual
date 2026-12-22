@@ -1,6 +1,8 @@
 import { counterpartTemplateSchema } from "@opendual/protocol";
+import { jobTemplates } from "./jobs.ts";
 
-export const counterpartTemplates = [
+// The roles from before jobs had playbooks. Bots made from them, and older apps, still name them.
+const earlier = [
   {
     id: "personal", version: 1, role: "Personal assistant", style: "Be brief.",
     description: "Organize daily tasks and follow up on commitments.",
@@ -34,3 +36,5 @@ export const counterpartTemplates = [
     firstTask: "Help me define what I want you to handle.",
   },
 ].map((template) => counterpartTemplateSchema.parse(template));
+
+export const counterpartTemplates = [...earlier, ...jobTemplates];
