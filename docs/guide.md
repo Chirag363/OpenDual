@@ -114,7 +114,7 @@ The first time, OpenDual shows the server's own key for you to accept. If nobody
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Work that a new email starts is different, because anyone can send you one. Your Dual reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. While it waits for your answer, up to a day for each question, newer email waits too. Once you write in that chat yourself, it works like any other chat, without asking. To have new email start work, look in **Settings → Apps**, under **Watch apps**.
+Work that a new email starts is different, because anyone can send you one. Your Dual reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. To have a bot work without these questions, start a new chat. While it waits for your answer, up to a day for each question, newer email waits too. To have new email start work, look in **Settings → Apps**, under **Watch apps**.
 
 Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
