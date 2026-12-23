@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { untilAborted } from "@opendual/core/guards";
 import { historyChars, withoutAttachments } from "@opendual/core/attachments";
+import type { StoredMessage } from "@opendual/core/store";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
@@ -334,7 +335,7 @@ export class MemoryStore {
    * Conversations with finished owner turns since their last summary, and nothing currently queued or running.
    * When `onlyCounterpart` is set (owner opened a new chat), quiet time is skipped for that Dual's other chats.
    */
-  chatsToSummarize(options: { idleBefore: number; onlyCounterpart?: string; excludeConversationId?: string; limit?: number }): Array<{
+  chatsToSummarize(options: { idleBefore: number; onlyCounterpart?: string; excludeConversationId?: string; skipRuns?: readonly string[]; limit?: number }): Array<{
     conversationId: string; counterpartId: string; throughRunId: string; previousSummary?: string; messages: MessageParam[];
   }> {
     const candidates = this.db.prepare(`
@@ -358,12 +359,12 @@ export class MemoryStore {
       )
       SELECT conversation_id, counterpart_id, prev_run_id, prev_summary, last_run_id, last_finished
       FROM eligible
-      WHERE ? IS NOT NULL OR last_finished <= ?
+      WHERE (? IS NOT NULL OR last_finished <= ?) AND last_run_id NOT IN (SELECT value FROM json_each(?))
       ORDER BY last_finished DESC LIMIT ?
     `).all(
       options.onlyCounterpart ?? null, options.onlyCounterpart ?? null,
       options.excludeConversationId ?? null, options.excludeConversationId ?? null,
-      options.onlyCounterpart ?? null, options.idleBefore,
+      options.onlyCounterpart ?? null, options.idleBefore, JSON.stringify(options.skipRuns ?? []),
       options.limit ?? 5,
     );
     const results: Array<{ conversationId: string; counterpartId: string; throughRunId: string; previousSummary?: string; messages: MessageParam[] }> = [];
@@ -371,21 +372,24 @@ export class MemoryStore {
       const conversationId = String(row.conversation_id);
       const throughRunId = String(row.last_run_id);
       const prevRunId = row.prev_run_id ? String(row.prev_run_id) : undefined;
+      // A long task has its own summary, which covers everything before its latest steps.
+      const task = this.runSummary(throughRunId, prevRunId);
       const messageRows = this.db.prepare(`
         SELECT CASE
           WHEN m.role = 'user' AND json_extract(r.body, '$.origin.type') = 'connector' THEN ?
           ELSE m.body END AS body
         FROM messages m JOIN runs r ON r.id = m.run_id
         WHERE r.conversation_id = ? AND r.status = 'finished'
-          AND r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = ?), 0)
+          AND (r.rowid > COALESCE((SELECT rowid FROM runs WHERE id = ?), 0) OR (r.id = ? AND m.id > ?))
           AND r.rowid <= (SELECT rowid FROM runs WHERE id = ?)
         ORDER BY r.rowid, m.id
-      `).all(JSON.stringify(PAST_CONNECTOR_EVENT), conversationId, prevRunId ?? null, throughRunId);
-      const messages = messageRows.map((entry) => JSON.parse(String(entry.body)) as MessageParam);
+      `).all(JSON.stringify(PAST_CONNECTOR_EVENT), conversationId,
+        task?.runId ?? prevRunId ?? null, task?.runId ?? null, task?.throughMessageId ?? null, throughRunId);
+      const messages = newestThatFit(messageRows.flatMap((entry) => withoutReasoning(withoutAttachments(JSON.parse(String(entry.body)) as MessageParam))));
       if (!messages.length) continue;
       results.push({
         conversationId, counterpartId: String(row.counterpart_id), throughRunId,
-        ...(row.prev_summary ? { previousSummary: String(row.prev_summary) } : {}),
+        ...(task ? { previousSummary: task.summary } : row.prev_summary ? { previousSummary: String(row.prev_summary) } : {}),
         messages,
       });
     }
@@ -729,6 +733,13 @@ const TASK_SUMMARY = " The last request is still being worked on, and whoever ca
   + "every step that is done, with its result; everything already sent, created, changed or deleted, so it is never done twice; the exact names, "
   + "links, ids, file paths, numbers and quotes still needed; what failed and why; and what is left, starting with the next step.";
 
+/** Follows the request of an earlier task that was summarized, when the new message is not about going on with it. */
+const COVERED: MessageParam = {
+  role: "user",
+  content: "[Note from the OpenDual host, not a message from the owner] The request above is the one the summary's latest steps belong to. "
+    + "It has ended. Only go on with it if the owner asks.",
+};
+
 /** Follows the request of a task whose older steps were summarized. */
 const CARRY_ON: MessageParam = {
   role: "user",
@@ -745,6 +756,22 @@ function withoutReasoning(message: MessageParam): MessageParam[] {
   if (message.role !== "assistant" || !Array.isArray(message.content)) return [message];
   const content = message.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking");
   return content.length === message.content.length ? [message] : content.length ? [{ ...message, content }] : [];
+}
+
+/** Drops the oldest tool work, then the oldest messages, until the rest fits one summary request. */
+function newestThatFit(messages: MessageParam[]): MessageParam[] {
+  let over = historyChars(messages) - HISTORY_CHARS;
+  const dropped = new Set<MessageParam>();
+  const isWork = ({ content }: MessageParam) => Array.isArray(content) && content.some((block) => block.type === "tool_use" || block.type === "tool_result");
+  for (const work of [true, false]) {
+    for (const message of messages.slice(0, -1)) {
+      if (over <= 0) break;
+      if (dropped.has(message) || isWork(message) !== work) continue;
+      dropped.add(message);
+      over -= historyChars([message]);
+    }
+  }
+  return messages.filter((message) => !dropped.has(message));
 }
 
 /** Shared conversation summarizer used by both history compaction and background chat summaries. */
@@ -786,11 +813,24 @@ export async function compactedHistory(
   const rows = task ? all.filter((row) => row.runId === task.runId ? row.id > task.throughMessageId : since.has(row.runId)) : all;
   const messages = rows.map(({ message }) => message);
   const key = nativeKey(provider, request.tools);
-  const requestOf = (id: string) => all.filter((row) => row.runId === id).slice(0, 1).map(({ message }) => message);
-  const earlierText: MessageParam[] = task ? [summaryMessage(task.summary), ...requestOf(task.runId), CARRY_ON]
-    : previous ? [summaryMessage(previous.summary)] : [];
+  // What the owner asked for stays word for word, with its files, however much is summarized around it.
+  const behind = store.requestsBehind(runId);
+  const unseen = (requests: StoredMessage[], shown: StoredMessage[]) => {
+    const seen = new Set(shown.map(({ id }) => id));
+    return requests.flatMap((request) => {
+      if (seen.has(request.id)) return [];
+      seen.add(request.id);
+      // The row from the history hides what strangers wrote.
+      return [(all.find(({ id }) => id === request.id) ?? request).message];
+    });
+  };
+  const asked = unseen([...(task ? store.requestsBehind(task.runId) : []), ...behind], rows);
+  const earlierText: MessageParam[] = [
+    ...(task ? [summaryMessage(task.summary)] : previous ? [summaryMessage(previous.summary)] : []),
+    ...asked, ...(task ? [behind.some((row) => row.runId === task.runId) ? CARRY_ON : COVERED] : []),
+  ];
   const prefix: MessageParam[] = !task && previous?.native?.providerId === key
-    ? [{ role: "assistant", content: [previous.native.block] }] : earlierText;
+    ? [{ role: "assistant", content: [previous.native.block] }, ...asked] : earlierText;
   const history = [...prefix, ...messages];
   if (task?.runId === runId || rows.some((row) => row.runId === runId && row.message.role === "assistant")) {
     // The run is under way. Summarize up to its latest exchange, whose results the model has not worked with yet.
@@ -802,7 +842,7 @@ export async function compactedHistory(
       request.spend(outputTokens);
       if (!summary || request.signal.aborted) return history;
       store.memory.saveRunSummary(runId, rows[latest - 1]!.id, summary);
-      return [summaryMessage(summary), ...requestOf(runId), CARRY_ON, ...messages.slice(latest)];
+      return [summaryMessage(summary), ...unseen(behind, rows.slice(latest)), CARRY_ON, ...messages.slice(latest)];
     } catch {
       return history;
     }
@@ -816,7 +856,9 @@ export async function compactedHistory(
   // A summary must not advance past an unfinished run whose messages are still missing from this history.
   if (store.hasEarlierUnfinishedRun(throughRunId)) return history;
 
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]);
+  // Going on with an earlier task needs the same care as one still running: nothing may be done twice.
+  const goesOn = behind.length > 1;
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(goesOn ? TASK_SUMMARY_MS : 45_000)]);
   const earlier = [...prefix, ...messages.slice(0, current)];
   let compaction: Compaction | undefined;
   try {
@@ -826,15 +868,16 @@ export async function compactedHistory(
       compaction = { throughRunId, summary: native.block.content, native: { providerId: key, block: native.block } };
     } else {
       const summaryInput = [...earlierText, ...messages.slice(0, current)];
-      const result = await summarizeConversation(provider, summaryInput, signal);
+      const result = await summarizeConversation(provider, summaryInput, signal, goesOn);
       request.spend(result.outputTokens);
       if (result.summary) compaction = { throughRunId, summary: result.summary };
     }
   } catch {
     return history;
   }
-  // Only the run being stopped discards a finished compaction; the 45 s timeout firing late does not.
+  // Only the run being stopped discards a finished compaction; the timeout firing late does not.
   if (!compaction || request.signal.aborted) return history;
   store.memory.saveCompaction(compaction);
-  return [compaction.native ? { role: "assistant", content: [compaction.native.block] } : summaryMessage(compaction.summary), ...messages.slice(current)];
+  return [compaction.native ? { role: "assistant", content: [compaction.native.block] } : summaryMessage(compaction.summary),
+    ...unseen(behind, rows.slice(current)), ...messages.slice(current)];
 }

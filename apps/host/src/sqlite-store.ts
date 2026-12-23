@@ -1,11 +1,12 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import { firstPlainText } from "@opendual/core/attachments";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
 import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
-import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, type CounterpartProfile, type Dual } from "@opendual/protocol";
+import { CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
 import { WatchStore } from "./watching.ts";
@@ -310,6 +311,28 @@ export class SqliteStore implements Store {
       SELECT 1 FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.rowid < current.rowid AND r.status != 'finished' LIMIT 1
     `).get(runId) !== undefined;
+  }
+
+  /** The message that began a run, after the requests it goes on with when the owner only told it to continue. */
+  requestsBehind(runId: string): StoredMessage[] {
+    const first = this.db.prepare("SELECT id, run_id, created_at, body FROM messages WHERE run_id = ? ORDER BY id LIMIT 1");
+    const before = this.db.prepare(`
+      SELECT r.id, COALESCE(json_extract(r.body, '$.origin.type'), 'message') AS origin
+      FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.rowid < current.rowid AND r.lane = 'normal' ORDER BY r.rowid DESC LIMIT 1
+    `);
+    const found: StoredMessage[] = [];
+    for (let id: string | undefined = runId; id;) {
+      const row = first.get(id);
+      if (!row) break;
+      const request = storedMessage(row);
+      found.unshift(request);
+      if (firstPlainText(request.message.content) !== CONTINUE_TEXT) break;
+      const earlier: Row | undefined = before.get(id);
+      // Never what someone else wrote.
+      id = earlier && (earlier.origin === "message" || earlier.origin === "schedule") ? String(earlier.id) : undefined;
+    }
+    return found;
   }
 
   /** Runs in the same conversation queued after this one. */
