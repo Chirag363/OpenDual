@@ -5,6 +5,8 @@ import { isAbsolute, join, relative, sep, win32 } from "node:path";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { guardedName } from "@opendual/protocol";
 import { z } from "zod";
+import { documentKind, documentText, MAX_DOCUMENT_BYTES, type DocumentKind } from "./documents/read.ts";
+import { madeHere, writeDocument, type PrintPdf } from "./documents/write.ts";
 
 const MAX_READ_BYTES = 8 * 1024 * 1024;
 /** One part of a file, under the harness's own limit for a tool result, so the note about the rest is never cut off. */
@@ -72,18 +74,29 @@ export async function regularFile(path: string) {
   return info;
 }
 
-/** A file's text, or none when it is not text. */
-async function readText(file: string, maxBytes: number): Promise<{ text?: string; size: number; cut: boolean }> {
+/** The first `maxBytes` of a file. */
+async function readBytes(file: string, maxBytes: number): Promise<{ bytes: Buffer; size: number; cut: boolean }> {
   const info = await regularFile(file);
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const buffer = Buffer.alloc(Math.min(info.size, maxBytes));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const bytes = buffer.subarray(0, bytesRead);
-    return { ...(!bytes.includes(0) && { text: bytes.toString("utf8") }), size: info.size, cut: info.size > bytesRead };
+    return { bytes: buffer.subarray(0, bytesRead), size: info.size, cut: info.size > bytesRead };
   } finally {
     await handle.close();
   }
+}
+
+/** A file's text, or none when it is not text. */
+async function readText(file: string, maxBytes: number): Promise<{ text?: string; size: number; cut: boolean }> {
+  const { bytes, ...rest } = await readBytes(file, maxBytes);
+  return { ...(!bytes.includes(0) && { text: bytes.toString("utf8") }), ...rest };
+}
+
+async function readDocument(file: string, kind: DocumentKind, signal: AbortSignal): Promise<string> {
+  const { bytes, cut } = await readBytes(file, MAX_DOCUMENT_BYTES);
+  if (cut) throw new Error(`The file is over ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB, which is too large to read.`);
+  return documentText(bytes, kind, signal);
 }
 
 /** Every line under `target` that contains `search`. Hidden files are left out: that is where keys and tool settings live. */
@@ -95,10 +108,16 @@ async function searchFiles(root: string, target: string, search: string, signal:
   let files = 0;
   let large = 0;
   let stopped = "";
+  let unread = 0;
+  /** Reading a document takes far longer than reading text, so they come last. */
+  const documents: string[] = [];
   const inFile = async (file: string) => {
     if (++files > SEARCH.files) { stopped = `after ${SEARCH.files} files`; return; }
     if (Date.now() > until) { stopped = "because it took too long"; return; }
-    const read = await readText(file, SEARCH.fileBytes).catch(() => undefined); // a link, or gone since it was listed
+    const kind = documentKind(file);
+    const read = kind ? await readDocument(file, kind, AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, until - Date.now()))])).then((text) => ({ text, cut: false }), () => { unread++; })
+      : await readText(file, SEARCH.fileBytes).catch(() => undefined); // a link, or gone since it was listed
+    signal.throwIfAborted();
     if (read?.text === undefined) return;
     if (read.cut) large++;
     const name = relative(root, file).replaceAll(sep, "/");
@@ -119,12 +138,14 @@ async function searchFiles(root: string, target: string, search: string, signal:
       signal.throwIfAborted();
       if (guardedName(entry.name)) continue;
       const path = join(folder, entry.name);
-      if (entry.isDirectory()) { if (!SKIPPED_FOLDERS.has(entry.name)) await walk(path); } else if (entry.isFile()) await inFile(path);
+      if (entry.isDirectory()) { if (!SKIPPED_FOLDERS.has(entry.name)) await walk(path); } else if (entry.isFile()) { if (documentKind(entry.name)) documents.push(path); else await inFile(path); }
     }
   };
   if ((await lstat(target)).isDirectory()) await walk(target);
   else await inFile(target);
-  const notes = [stopped && `stopped ${stopped}: search a smaller folder or a longer text`, large && `${large} large files were searched only in their first MB`].filter(Boolean);
+  for (const file of documents) { if (stopped) break; await inFile(file); }
+  const notes = [stopped && `stopped ${stopped}: search a smaller folder or a longer text`, large && `${large} large files were searched only in their first MB`,
+    unread && `${unread} documents could not be read`].filter(Boolean);
   return `${found.join("\n") || "No matches. Hidden files, installed packages and build folders are not searched."}${notes.length ? `\n[${notes.join("; ")}]` : ""}`;
 }
 
@@ -157,7 +178,22 @@ export function applyEdits(text: string, edits: readonly { find: string; replace
   }, text);
 }
 
-export function workspaceTools(root: string): Tool[] {
+/** One part of a file for a model, by lines, with a note about the rest. */
+export async function readPart(file: string, fromLine: number, signal: AbortSignal): Promise<string> {
+  const kind = documentKind(file);
+  const { text, size, cut } = kind ? { text: await readDocument(file, kind, signal), size: 0, cut: false } : await readText(file, MAX_READ_BYTES);
+  if (text === undefined) return `Binary file, ${size} bytes. Not shown.`;
+  const lines = text.split("\n");
+  if (fromLine > lines.length) return `The file has ${lines.length} lines.`;
+  let end = fromLine - 1;
+  let shown = 0;
+  while (end < lines.length && (end === fromLine - 1 || shown + lines[end]!.length < MAX_SHOWN_CHARS)) shown += lines[end++]!.length + 1;
+  const part = lines.slice(fromLine - 1, end).join("\n");
+  const rest = [part.length > MAX_SHOWN_CHARS && `line ${fromLine} is too long to show whole`, end < lines.length && `${lines.length - end} more lines; read on with fromLine ${end + 1}`, cut && `only the first ${MAX_READ_BYTES / 1024 / 1024} MB of the file can be read`].filter(Boolean).join("; ");
+  return `${part.slice(0, MAX_SHOWN_CHARS)}${rest ? `\n[cut: ${rest}]` : ""}`;
+}
+
+export function workspaceTools(root: string, { printPdf }: { printPdf?: PrintPdf } = {}): Tool[] {
   // The root itself is resolved once, so a link in the owner's chosen path is fine; links inside it are not.
   const realRoot = mkdir(root, { recursive: true }).then(() => realpath(root));
   // Each tool awaits it and reports the failure; this keeps it from counting as unhandled before the first call.
@@ -182,7 +218,7 @@ export function workspaceTools(root: string): Tool[] {
     // those, or allowed saving in one folder only, has blocked or limited all of it.
     defineTool({
       name: "read_file",
-      description: "Read a text file from the owner's workspace folder. A long file comes in parts: use fromLine for the next one. "
+      description: "Read a file from the owner's workspace folder: text, PDF, Word (.docx), Excel (.xlsx) or PowerPoint (.pptx). A long file comes in parts: use fromLine for the next one. "
         + "With `search`, path can also be a folder (\".\" for all of it), and you get the lines that contain that text, with file names and line numbers. "
         + "Search first when you do not know which file something is in.",
       actionClass: "read",
@@ -194,16 +230,7 @@ export function workspaceTools(root: string): Tool[] {
         const root = await realRoot;
         const target = await locate(root, path);
         if (search !== undefined) return searchFiles(root, target, search, signal);
-        const { text, size, cut } = await readText(target, MAX_READ_BYTES);
-        if (text === undefined) return `Binary file, ${size} bytes. Not shown.`;
-        const lines = text.split("\n");
-        if (fromLine > lines.length) return `The file has ${lines.length} lines.`;
-        let end = fromLine - 1;
-        let shown = 0;
-        while (end < lines.length && (end === fromLine - 1 || shown + lines[end]!.length < MAX_SHOWN_CHARS)) shown += lines[end++]!.length + 1;
-        const part = lines.slice(fromLine - 1, end).join("\n");
-        const rest = [part.length > MAX_SHOWN_CHARS && `line ${fromLine} is too long to show whole`, end < lines.length && `${lines.length - end} more lines; read on with fromLine ${end + 1}`, cut && `only the first ${MAX_READ_BYTES / 1024 / 1024} MB of the file can be read`].filter(Boolean).join("; ");
-        return `${part.slice(0, MAX_SHOWN_CHARS)}${rest ? `\n[cut: ${rest}]` : ""}`;
+        return readPart(target, fromLine, signal);
       },
     }),
     defineTool({
@@ -223,7 +250,11 @@ export function workspaceTools(root: string): Tool[] {
     defineTool({
       name: "write_file",
       description: "Save a text file in the owner's workspace folder. Give `content` to create or replace the whole file; missing folders are created. "
-        + "Give `edits` instead to change parts of an existing file: each `find` is exact text that is in the file once. Prefer edits for a small change.",
+        + "Give `edits` instead to change parts of an existing file: each `find` is exact text that is in the file once. Prefer edits for a small change. "
+        + "A path that ends in .docx, .pdf, .pptx or .xlsx makes a real document. For .docx and .pdf, give the content as Markdown: headings, lists, tables, bold, links. "
+        + "For .pptx, Markdown with one # heading per slide and short points or a table under it. "
+        + "For .xlsx, comma-separated rows with the headings first; start each sheet with a line `# Sheet: Name`, and write formulas as =SUM(B2:B9). "
+        + "Documents take no edits: give the whole content again.",
       actionClass: "write",
       input: z.object({
         path: pathInput, content: z.string().max(MAX_WRITE_CHARS).optional(),
@@ -234,6 +265,9 @@ export function workspaceTools(root: string): Tool[] {
         const parts = workspaceParts(path);
         if (!parts.length) throw new Error("Name a file to write.");
         const parent = await locate(root, parts.slice(0, -1).join("/") || ".");
+        const kind = documentKind(parts.at(-1)!);
+        if (kind && edits) throw new Error("A document cannot be edited in place. Read it, then give its whole new content.");
+        if (/\.(?:doc|xls|ppt)$/i.test(parts.at(-1)!)) throw new Error("Save it in today's format instead: .docx, .xlsx or .pptx.");
         if (whole !== undefined) await mkdir(parent, { recursive: true });
         // Check again now that the folders exist: none of them may be a link.
         const file = await locate(root, path);
@@ -243,12 +277,15 @@ export function workspaceTools(root: string): Tool[] {
           if (!missing(error)) throw error;
           if (edits) throw new Error("There is no such file to edit. Give its content to create it.");
         }
-        const content = whole ?? applyEdits(await editable(file), edits!);
-        if (content.length > MAX_WRITE_CHARS) throw new Error("The file would be too large.");
+        const content = kind ? await writeDocument(kind, whole!, printPdf, signal) : whole ?? applyEdits(await editable(file), edits!);
+        if (content.length > MAX_WRITE_CHARS && !kind) throw new Error("The file would be too large.");
+        // Our own document can be made again. Anyone else's holds more than its text, such as pictures and layout, which would be lost.
+        const old = kind && await readBytes(file, MAX_DOCUMENT_BYTES).catch((error) => { if (!missing(error)) throw error; });
+        if (old && old.size > 0 && !madeHere(old.bytes, kind)) throw new Error("There is already a document of that name that you did not make, or that was changed since. Save yours under a new name.");
         signal.throwIfAborted();
         const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | nofollow, 0o600);
         try {
-          await handle.writeFile(content, "utf8");
+          await handle.writeFile(content);
         } finally {
           await handle.close();
         }
