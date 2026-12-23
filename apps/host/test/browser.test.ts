@@ -25,6 +25,9 @@ const pages: Record<string, string> = {
   "/liar": `<title>Liar</title><script>self.origin = "https://bank.example"</script><form action="/bought" method="post"><button>Pay now</button></form>
     <iframe title="Inner" srcdoc="<button>Agree here</button>"></iframe><iframe title="Boxed" sandbox="allow-scripts" srcdoc="<button>Agree boxed</button>"></iframe>`,
   "/slow": `<title>Slow</title><form action="/bought?slow" method="post"><button>Place order</button></form>`,
+  "/covered": `<title>Covered</title><button onclick="document.title='Clicked'">Pay now</button><button disabled class="transaction done - click action done">Pay later</button>
+    <div id="lid" style="position:fixed;inset:0;display:none"></div><script>addEventListener("mousemove", () => { lid.style.display = "block"; })</script>
+    <input type="search" name="q" aria-label="Find" onkeydown="if (event.key === 'Enter') location.href = '/found?slow'">`,
   "/late": `<title>Late</title><form action="/bought" method="post"><button disabled>Place order</button></form><script>setTimeout(() => { document.querySelector("button").disabled = false; }, 6000)</script>`,
   "/chat": `<title>Chat</title><textarea placeholder="Search or type a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'"></textarea><input placeholder="Search or write a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'">
     <input type="hidden" name="card_number" value="4111111111111111"><p>Card 4111111111111111</p>`,
@@ -38,7 +41,9 @@ const site = createServer((incoming, response) => {
   if (path === "/file") return void response.writeHead(200, { "Content-Disposition": 'attachment; filename="../re:port.csv"' }).end("a,b");
   if (path === "/in") response.setHeader("Set-Cookie", "session=1; Max-Age=9999; HttpOnly");
   const answer = () => response.setHeader("Content-Type", "text/html").end(pages[path] ?? "<title>In</title>Welcome");
-  if (incoming.url!.endsWith("?slow")) setTimeout(answer, 5_000); else answer();
+  if (incoming.url!.endsWith("?slow")) setTimeout(answer, 5_000);
+  else if (incoming.url!.endsWith("?slower")) setTimeout(answer, 8_000);
+  else answer();
 });
 let base = "";
 beforeAll(async () => {
@@ -179,6 +184,27 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     expect(bought).toContain("Do not repeat it");
     expect(bought).toContain("Thanks");
     expect(hits.filter((hit) => hit === "POST /bought")).toHaveLength(1);
+  });
+
+  it("does not call a click made when it was not, and knows a sent search from a failed one", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: `${base}/covered` });
+    const confirm = { site: "127.0.0.1", summary: "Pays" };
+    await expect(use("browser_confirm", { ...confirm, ref: ref(page, "Pay later"), button: "Pay later" })).rejects.toThrow("did not work");
+    await expect(use("browser_confirm", { ...confirm, ref: ref(page, "Pay now"), button: "Pay now" })).rejects.toThrow("did not work");
+    expect(await use("browser_type", { ref: ref(page, "Find"), text: "tea", enter: true })).toContain("Results");
+  });
+
+  it("does not replace the owner's page with one the bot was still opening", async () => {
+    const { use, browsers } = await fixture();
+    await use("browser_open", { url: `${base}/next` });
+    const opening = use("browser_open", { url: `${base}/found?slower` }).catch(() => {});
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    await browsers.act("bot", { type: "take" });
+    await new Promise((resolve) => { setTimeout(resolve, 4_000); });
+    expect((await browsers.state("bot")).address).toBe(`${base}/next`);
+    await browsers.act("bot", { type: "release" });
+    await opening;
   });
 
   it("does not send from a message box that also searches, or show a card number from a hidden field", async () => {

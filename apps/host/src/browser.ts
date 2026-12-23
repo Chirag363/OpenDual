@@ -365,7 +365,13 @@ export class Browsers {
         let finish = () => {};
         const done = new Promise<void>((resolve) => { finish = resolve; });
         browser.owner = { since: Date.now(), done, finish, visited: new Set([hostOf(browser.page.url())].filter((host) => host !== undefined)) };
-        await Promise.race([browser.step, new Promise((resolve) => { setTimeout(resolve, 5_000); })]);
+        const late = await Promise.race([browser.step, new Promise((resolve) => { setTimeout(resolve, 5_000, "late"); })]) === "late";
+        // Still opening a page, which would replace whatever the owner does next.
+        if (late) {
+          const session = await browser.context.newCDPSession(browser.page).catch(() => undefined);
+          await Promise.race([session?.send("Page.stopLoading").catch(() => {}), new Promise((resolve) => { setTimeout(resolve, 1_000); })]);
+          void session?.detach().catch(() => {});
+        }
         browser.seenBy = undefined;
       }
       return this.state(bot);

@@ -125,6 +125,10 @@ async function pageText(page: Page): Promise<string> {
   return [...values.filter((value) => value.length >= 4), ...unseen].flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]).reduce((all, value) => all.replaceAll(value, "(hidden)"), hidden ? withoutValues(text) : text);
 }
 
+/** Whether Playwright's last try got as far as acting. Only its own log lines count: others quote the page, or an earlier try that was blocked. */
+export const mayHaveRun = (log: string): boolean =>
+  /^[^\w<"]*(?:2m)?\s*- (?:performing \w+ action|\w+ action done|elementHandle\.press\()/m.test(log.slice(Math.max(0, log.lastIndexOf("- retrying"))));
+
 /** Every tool of the browser, by name: the host's other tools do not start this way. */
 export const isBrowserTool = ({ name }: Pick<Tool, "name">): boolean => /^browser_(?!_)/.test(name);
 
@@ -205,8 +209,8 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
       await work({ timeout: 4_000 });
     } catch (error) {
       // It was done, or may have been, and only what follows is slow. Calling that a failure would have the bot do it twice.
-      if (error instanceof Error && /performing \w+ action|action done/.test(error.message)) {
-        browser.notes.push(`${what} was made, but the page is slow to answer. Do not repeat it; use browser_look.`);
+      if (error instanceof Error && mayHaveRun(error.message)) {
+        browser.notes.push(`${what} may have been made, but the page is slow to answer. Do not repeat it before checking with browser_look.`);
         await page.waitForEvent("framenavigated", { timeout: 6_000 }).catch(() => {});
         return;
       }
