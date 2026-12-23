@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { DEFAULT_COUNTERPART_ID, type PromptPreview, type Settings } from "@opendual/protocol";
 import type { AppsState, DesktopApi, HostStatus, PhoneState } from "../shared/bridge.ts";
-import { appName } from "./app-name.ts";
+import { appAccountName, appName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { checkConnection, errorText, presetOf, type Check } from "../shared/model-setup.ts";
-
 
 /** How the host, the model, connected apps and the phone are doing, with a way to retry each. */
 export function StatusSection({ api, server }: { api: DesktopApi; server?: string }) {
@@ -13,6 +12,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
   const [settings, setSettings] = useState<Settings>();
   const [check, setCheck] = useState<Check & { testing?: boolean }>();
   const [apps, setApps] = useState<AppsState>();
+  const [appsProblem, setAppsProblem] = useState("");
   const [phone, setPhone] = useState<PhoneState>();
   const [report, setReport] = useState<string>();
   const [prompt, setPrompt] = useState<PromptPreview>();
@@ -31,7 +31,8 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
       if (!status.running) { setSettings(undefined); return; }
       void api.settings().then(keep(setSettings), () => {});
     });
-    void api.apps().then(keep(setApps), () => {});
+    setAppsProblem("");
+    void api.apps().then(keep(setApps), (error: unknown) => { if (current) setAppsProblem(errorText(error, "Could not check your apps.")); });
     void api.phone().then(keep(setPhone), () => {});
     return () => { current = false; };
   }, [api, refresh]);
@@ -56,56 +57,53 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
   }
 
   const chatGpt = useChatGpt(api, settings?.provider === "codex");
+  const row = (key: string, name: string, state: string, good: boolean | undefined, action?: ReactNode) => <li key={key}>
+    <span className={`dot ${good ? "dot-green" : good === undefined ? "dot-quiet" : ""}`} aria-hidden="true" />
+    <span className="app-text"><strong>{name}</strong><small title={state}>{state}</small></span>{action}
+  </li>;
+  const paired = phone?.devices.filter(({ status }) => status === "paired").length ?? 0;
+  const signedOut = apps?.connections.some(needsSignIn);
   return <>
     <fieldset>
-      <legend>{server ? "OpenDual on your server" : "Local host"}</legend>
-      <p className="key-state"><span className={`dot ${host?.running ? "dot-green" : ""}`} /> {!host ? "Checking…"
-        : host.running ? `Running on ${server ?? "this computer"}` : `Not running: ${host.error ?? "unknown error"}`}</p>
-      <p className="settings-note">{server ? `This app is OpenDual ${host?.version ?? ""}. Conversations, memory and settings shown here are kept on ${server}.`
-        : `OpenDual ${host?.version ?? ""}. Your conversations, memory and settings are in the data folder. Updates keep it; uninstalling does not delete it.`}</p>
-      <div className="status-actions">
-        <button type="button" className="button button-line" disabled={Boolean(busy)}
-          onClick={() => void act("restart", async () => { setHost(await api.restartHost()); again((count) => count + 1); })}>
-          {busy === "restart" ? "Restarting" : "Restart host"}</button>
-        {!server && <button type="button" className="quiet-button" onClick={() => void act("folder", () => api.openDataFolder())}>Open data folder</button>}
-      </div>
-      <p className="settings-note">Restarting stops runs that are in progress.</p>
-    </fieldset>
-    <fieldset>
-      <legend>Model</legend>
-      {!settings ? <p className="key-state">{host?.running === false ? "Start the host to check the model." : "Checking…"}</p> : <>
-        <p className="key-state">{presetOf(settings).name} · {settings.model === "default" && settings.provider === "codex" ? "Automatic model" : settings.model}</p>
-        {settings.provider === "codex" ? <ChatGptConnection api={api} chatGpt={chatGpt} server={server} /> : <div className="test-row">
-          <button type="button" className="button button-line" disabled={check?.testing} onClick={() => void test(settings)}>Test connection</button>
-          {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
-        </div>}
-      </>}
-    </fieldset>
-    <fieldset>
-      <legend>Connected apps</legend>
-      {!apps ? <p className="key-state">Checking…</p> : apps.key.source === "missing" && !apps.error ? <p className="key-state">No apps connected. Add a Composio key under Apps.</p> : <>
-        {apps.error && <p className="inline-error">{apps.error}</p>}
-        {!apps.connections.length && !apps.error && <p className="key-state">No apps connected yet.</p>}
-        <ul className="status-list">{apps.connections.map((connection) => <li key={connection.id}>
-          <span><span className={`dot ${connection.status === "ACTIVE" ? "dot-green" : ""}`} /> {appName(connection.app)}{connection.alias ? ` · ${connection.alias}` : ""}</span>
-          {connection.status === "ACTIVE" ? <span className="settings-note">Connected</span>
-            : needsSignIn(connection) ? <button type="button" className="quiet-button" disabled={Boolean(busy || signIn.waiting || signIn.starting)}
-              onClick={() => void signIn.start(connection.app, connection.id)}>Reconnect</button> : <span className="settings-note">Sign-in not finished</span>}
-        </li>)}</ul>
-        {signIn.problem && <p className="inline-error" role="alert">{signIn.problem}</p>}
-        {(signIn.waiting || signIn.done) && <p className="key-state" role="status">{signIn.waiting ? `Finish signing in to ${appName(signIn.waiting)} in your browser.` : signIn.done!.text}</p>}
-        {apps.connections.some(needsSignIn) && <p className="settings-note">Reconnect opens the app's sign-in page. Use the same account: the bots and automations that used it carry on.</p>}
-      </>}
-    </fieldset>
-    <fieldset>
-      <legend>Phone</legend>
-      <p className="key-state">{!phone ? "Checking…" : !phone.enabled ? "Phone access is off."
-        : `${phone.running ? "Listening for your phone" : "Not listening"} · ${phone.devices.filter(({ status }) => status === "paired").length} paired`}</p>
+      <legend>Status</legend>
+      <ul className="status-list">
+        {row("host", "OpenDual", !host ? "Checking" : host.running ? `Running on ${server ?? "this computer"}, version ${host.version}` : "Not running", host?.running,
+          <button type="button" className="button button-line" disabled={Boolean(busy)}
+            onClick={() => void act("restart", async () => { setHost(await api.restartHost()); again((count) => count + 1); })}>
+            {busy === "restart" ? "Restarting" : "Restart"}</button>)}
+        {row("model", "Model", !settings ? host?.running === false ? "Restart OpenDual to check it" : "Checking"
+          : `${presetOf(settings).name}, ${settings.model === "default" && settings.provider === "codex" ? "automatic model" : settings.model}`,
+          settings?.provider === "codex" ? chatGpt.status && Boolean(chatGpt.status.signedIn) : check && !check.testing ? check.ok : undefined,
+          settings && settings.provider !== "codex" && <button type="button" className="button button-line" disabled={check?.testing} onClick={() => void test(settings)}>Test connection</button>)}
+        {row("phone", "Phone", !phone ? "Checking" : !phone.enabled ? "Off"
+          : `${paired} paired, ${phone.running ? `on at ${phone.urls.map((url) => url.replace("http://", "")).join(", ") || "no network address yet"}` : "not listening"}`,
+          phone?.enabled ? phone.running : undefined)}
+        {!apps?.connections.length && row("apps", "Apps", appsProblem || (!apps ? "Checking" : apps.error ? "Could not be checked" : apps.key.source === "missing" ? "Not set up yet. Turn them on under Apps" : "None connected"),
+          appsProblem || apps?.error ? false : undefined)}
+        {apps?.connections.map((connection) => row(connection.id, appAccountName(connection, apps.connections),
+          connection.status === "ACTIVE" ? "Connected" : needsSignIn(connection) ? "Sign-in expired" : "Sign-in not finished", connection.status === "ACTIVE",
+          needsSignIn(connection) && <button type="button" className="button button-line" disabled={Boolean(busy || signIn.waiting || signIn.starting || signIn.changing(connection.app))}
+            onClick={() => void signIn.start(connection.app, connection.id)}>Reconnect</button>))}
+      </ul>
+      {host && !host.running && <p className="inline-error" role="alert">OpenDual is not running: {host.error ?? "unknown error"}</p>}
+      {check && <p role="status" className={check.ok || check.testing ? "key-state" : "inline-error"}>{check.text}{check.next && <><br />{check.next}</>}</p>}
+      {settings?.provider === "codex" && <ChatGptConnection api={api} chatGpt={chatGpt} server={server} />}
       {phone?.error && <p className="inline-error">{phone.error}</p>}
+      {apps?.error && <p className="inline-error">{apps.error}</p>}
+      {signIn.problem && <p className="inline-error" role="alert">{signIn.problem}</p>}
+      {(signIn.waiting || signIn.done) && <p className="key-state" role="status">{signIn.waiting ? `Finish signing in to ${appName(signIn.waiting)} in your browser.` : signIn.done!.text}</p>}
+      {problem && <p className="inline-error" role="alert">{problem}</p>}
+      <p className="settings-note">Restarting stops work in progress.{signedOut && " Reconnect with the same account, and the bots and automations that used it carry on."}</p>
+    </fieldset>
+    <fieldset>
+      <legend>Your data</legend>
+      <p className="settings-note">{server ? `Chats, memory and settings shown here are kept on ${server}.`
+        : "Chats, memory and settings are in one folder on this computer. Updating or uninstalling OpenDual keeps it."}</p>
+      {!server && <div className="status-actions"><button type="button" className="button button-line" onClick={() => void act("folder", () => api.openDataFolder())}>Open data folder</button></div>}
     </fieldset>
     <fieldset>
       <legend>What your Dual reads</legend>
-      <p className="settings-note">The instructions your Dual gets before every chat, exactly as the model receives them. Useful when an answer seems off.</p>
+      <p className="settings-note">The exact instructions your Dual gets before every chat, for when an answer seems off</p>
       <div className="status-actions">
         <button type="button" className="button button-line" disabled={Boolean(busy) || host?.running === false}
           onClick={() => void act("prompt", async () => setPrompt(await api.prompt(DEFAULT_COUNTERPART_ID)))}>
@@ -118,14 +116,13 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
     </fieldset>
     <fieldset>
       <legend>Report a problem</legend>
-      <p className="settings-note">Copies versions and settings states for a bug report. It leaves out keys, messages, notes, memory and account names.</p>
+      <p className="settings-note">Copies versions and settings for a bug report. Keys, messages, notes, memory and account names are left out.</p>
       <div className="status-actions">
         <button type="button" className="button button-line" disabled={Boolean(busy)}
           onClick={() => void act("report", async () => setReport(await api.copyDiagnostics()))}>Copy diagnostics</button>
         <button type="button" className="quiet-button" onClick={() => again((count) => count + 1)}>Check again</button>
       </div>
       {report && <><p className="key-state" role="status">Copied. Paste it into your bug report.</p><pre className="status-report">{report}</pre></>}
-      {problem && <p className="inline-error" role="alert">{problem}</p>}
     </fieldset>
   </>;
 }

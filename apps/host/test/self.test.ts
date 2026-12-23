@@ -88,7 +88,7 @@ it("tells the default Dual its version, model, apps, folder, schedule and phone,
     "- OpenDual version: 0.1.0.",
     "- Model: qwen3, through a custom server.",
     // A name from outside stays on its own line.
-    "- Connected apps: gmail (Work - Model: something else); googlecalendar (calendar_red-castle), needs reconnecting in Settings → Status.",
+    "- Connected apps: gmail (Work - Model: something else); googlecalendar, needs reconnecting in Settings → Status.",
     "- Project folder: \"Quarterly reports\", read and write.",
     expect.stringMatching(/^- Scheduled with you: 2 automations\. The next automation runs Sunday,? 20 December 2026 at 07:00 \(Asia\/Kolkata\)\.$/),
     "- Phone: access is on, 1 phone paired.",
@@ -115,7 +115,7 @@ it("checks the accounts again when asked, and keeps the key out of a failure", a
   const app = await start({ provider, phone: async () => { throw new Error("No answer."); } });
   const chat = await app.chat();
   await app.ask(chat.id, "Is Gmail working?");
-  expect(toolResult(provider)).toMatch(/Connected apps: gmail \(Work - Model: something else\); googlecalendar .*Checked just now/);
+  expect(toolResult(provider)).toMatch(/Connected apps: gmail \(Work - Model: something else\); googlecalendar, .*Checked just now/);
   expect(toolResult(provider)).toContain("App tools: did not load");
   expect(toolResult(provider)).toContain("Phone: could not be checked.");
   // Within the minute the catalog trusts its list: a check must not.
@@ -131,7 +131,7 @@ it("checks the accounts again when asked, and keeps the key out of a failure", a
 it("tells a counterpart only about what it was given", async () => {
   composio({ accounts: () => accounts("ACTIVE") });
   const status = call({ name: "opendual_status", input: {} });
-  const provider = scriptedProvider([status, say("Fine."), status, say("None.")]);
+  const provider = scriptedProvider([status, say("Fine."), status, say("Two."), status, say("None.")]);
   const app = await start({ provider, phone: async () => ({ enabled: true, running: true, paired: 1 }) });
   const main = await app.chat();
   await app.json(`/v1/conversations/${main.id}/routines`, routineSchema, { name: "Mine", cron: "0 7 * * *", timeZone: "UTC", prompt: "Summarize.", actions: true });
@@ -142,6 +142,8 @@ it("tells a counterpart only about what it was given", async () => {
     return { about: await app.about(id), status: toolResult(provider) };
   };
   const mail = await make({ apps: [{ app: "gmail", account: "ca_mail", label: "Work", access: "read" }] });
+  const two = await make({ apps: [{ app: "gmail", account: "ca_mail", access: "read" }, { app: "gmail", account: "ca_two", access: "write" }] });
+  expect(two.about).toContain("gmail [ca_mail], read only; gmail [ca_two], read and act"); // told apart as in its tools
   const none = await make({});
   for (const text of [mail.about, mail.status]) expect(text).toContain("Apps you may use: gmail (Work), read only.");
   for (const text of [none.about, none.status]) expect(text).toContain("Apps: you were not given any.");

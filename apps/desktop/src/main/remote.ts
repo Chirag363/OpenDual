@@ -135,8 +135,8 @@ export class RemoteHost {
     const token = stdout.trim();
     if (!error && /^[A-Za-z0-9_-]{43}$/.test(token)) return token;
     if (/No such file/.test(stderr)) throw new Error("SSH works, but OpenDual is not set up on that server yet. Install it there first (docs/docker-install.md or docs/vps-install.md), then connect again.");
-    if (/sudo:/.test(stderr)) throw new Error(`SSH works, but sudo there asks for a password. On the server run: sudo cat ${VPS_TOKEN_PATH}, then paste the result under Host token.`);
-    throw new Error(sshProblem(error, stderr) ?? `Could not read the host token. On the server run: sudo cat ${VPS_TOKEN_PATH}, then paste it here.`);
+    if (/sudo:/.test(stderr)) throw new Error(`SSH works, but sudo there asks for a password. On the server run: sudo cat ${VPS_TOKEN_PATH}, then paste the result under Port and token.`);
+    throw new Error(sshProblem(error, stderr) ?? `Could not read the host token. On the server run: sudo cat ${VPS_TOKEN_PATH}, then paste it under Port and token.`);
   }
 
   /** The key of a server SSH has never seen, for the owner to accept; undefined when SSH knows it already. Signs in to nothing. */

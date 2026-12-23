@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readEvalRuns } from "./eval-results.ts";
-import { moveAppAccess } from "./app-access.ts";
+import { accountToName, moveAppAccess, relabelGrants } from "./app-access.ts";
 import { abilitiesOf, counterpartIdentity, dualText, FILE_TOOLS, mayWrite, nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -21,10 +21,10 @@ import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
-import { runAppTool } from "@opendual/tools/apps";
+import { nameConnection, runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
-  createGrantSchema, moveAppAccessSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
+  createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
   settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
@@ -784,6 +784,18 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
       for (const { id: bot } of using) stopRuns(bot, false);
       if (moved.automations) void watches.check();
       return respond(response, 200, moved);
+    }
+    if (collection === "app-names" && id === undefined && method === "POST") {
+      const input = await readJson(request, nameAppAccountSchema);
+      const apps = options.grantable?.apps;
+      if (!apps) throw new RequestError(409, "Connect the account in Settings first.");
+      const connections = await apps.connections(true).catch(() => { throw new RequestError(502, "Could not check your apps. Try again."); });
+      const item = accountToName(connections, input);
+      if (item.alias !== input.name) await nameConnection(apps.key, item.id, input.name).catch(() => { throw new RequestError(502, "Composio did not save the name. Try again, or use another name."); });
+      // As after any other edit: what started under the old profile can no longer use its tools.
+      for (const bot of relabelGrants(store, input)) stopRuns(bot, false);
+      void apps.connections(true).catch(() => {}); // the Dual is told the new name from its next message
+      return respond(response, 200, null);
     }
     if (collection === "app-routines" && !action) {
       const drafts = store.watches.drafts;

@@ -1042,6 +1042,24 @@ it("gives bots and automations the new sign-in when an app is connected again, a
   const make = (name: string, apps: object[]) => app.json("/v1/counterparts", counterpartProfileSchema, "POST", {
     id: randomUUID(), templateId: "custom", templateVersion: 1, name, apps,
   });
+  // One login connected twice: both work, and either can stand in for the other.
+  const twice = await make("Twice", [{ app: "gmail", account: "copy", access: "read" }]);
+  const login = (id: string, displayName: string) => ({ id, status: "ACTIVE", toolkit: { slug: "gmail" }, state: { val: { displayName } } });
+  const only = items;
+  items = [login("copy", "asha@example.com"), login("kept", "asha@example.com"), login("else", "work@example.com")];
+  expect((await app.raw("/v1/app-access", "POST", { from: "copy", to: "else" })).status).toBe(409); // someone else's mail
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "copy", to: "kept" })).toEqual({ bots: ["Twice"], automations: 0, paused: 0 });
+  expect((await app.json(`/v1/counterparts/${twice.id}`, counterpartProfileSchema)).apps).toEqual([{ app: "gmail", account: "kept", access: "read" }]);
+  // A bot with both keeps the stronger access, and a chat keeps one automation running.
+  const both = await make("Both", [{ app: "gmail", account: "kept", access: "read" }, { app: "gmail", account: "copy", access: "write" }]);
+  const doubled = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: both.id });
+  for (const account of ["kept", "copy"]) await app.json("/v1/app-routines", appRoutinesSchema, "POST", { conversationId: doubled.id, app: "gmail", account, prompt: `Watch ${account}` });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "copy", to: "kept" })).toEqual({ bots: ["Both"], automations: 1, paused: 1 });
+  expect((await app.json(`/v1/counterparts/${both.id}`, counterpartProfileSchema)).apps).toEqual([{ app: "gmail", account: "kept", access: "write" }]);
+  const watching = (await app.json("/v1/app-routines", appRoutinesSchema)).map(({ account, prompt, enabled }) => ({ account, prompt, enabled }));
+  expect(watching).toHaveLength(2);
+  expect(watching).toEqual(expect.arrayContaining([{ account: "kept", prompt: "Watch kept", enabled: true }, { account: "kept", prompt: "Watch copy", enabled: false }]));
+  items = only;
   const reader = await make("Reader", [{ app: "gmail", account: "old", access: "read", label: "Old name" }, { app: "slack", account: "chat", access: "write" }]);
   const other = await make("Other", [{ app: "slack", account: "chat", access: "write" }]);
   const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId: reader.id });
@@ -1062,17 +1080,49 @@ it("gives bots and automations the new sign-in when an app is connected again, a
   await app.send(busy.id, "Read my mail");
   const status = async () => (await app.json(`/v1/conversations/${busy.id}/runs`, runsSchema))[0]?.status;
   await vi.waitFor(async () => expect(await status()).toBe("running"));
-  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: ["Reader"], automations: 1 });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: ["Reader"], automations: 1, paused: 0 });
   expect((await app.json(`/v1/counterparts/${reader.id}`, counterpartProfileSchema)).apps).toEqual([
     { app: "slack", account: "chat", access: "write" }, { app: "gmail", account: "new", access: "read", label: "Work" }, // read stays read
   ]);
   expect((await app.json(`/v1/counterparts/${other.id}`, counterpartProfileSchema)).revision).toBe(other.revision);
   await vi.waitFor(async () => expect(await status()).toBe("finished")); // its access changed, so it stops like after an edit
   await vi.waitFor(async () => {
-    expect((await app.json("/v1/app-routines", appRoutinesSchema))[0]).toMatchObject({ account: "new", enabled: true });
+    expect(await app.json("/v1/app-routines", appRoutinesSchema)).toContainEqual(expect.objectContaining({ account: "new", enabled: true }));
     expect(used).toEqual(["new"]);
   });
-  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: [], automations: 0 });
+  expect(await app.json("/v1/app-access", movedAppAccessSchema, "POST", { from: "old", to: "new" })).toEqual({ bots: [], automations: 0, paused: 0 });
+});
+
+it("names an app account for the bots that use it, and never gives two accounts of an app one name", async () => {
+  vi.stubEnv("COMPOSIO_API_KEY", "test");
+  const realFetch = globalThis.fetch;
+  const saved: unknown[] = [];
+  let answer = 200;
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "backend.composio.dev") return realFetch(input, init);
+    if (init?.method === "PATCH") {
+      saved.push([url.pathname.split("/").at(-1), JSON.parse(String(init.body))]);
+      return new Response("{}", { status: answer });
+    }
+    return Response.json({ items: [{ id: "one", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "two", status: "ACTIVE", alias: "Work", toolkit: { slug: "gmail" } }] });
+  });
+  const app = await fixture({ provider: scriptedProvider([]) });
+  const bot = await app.json("/v1/counterparts", counterpartProfileSchema, "POST", { id: randomUUID(), templateId: "custom", templateVersion: 1, name: "Reader",
+    apps: [{ app: "gmail", account: "one", access: "write", label: "gmail_red-castle" }, { app: "gmail", account: "two", access: "read", label: "Work" }] });
+  const name = async (account: string, to: string) => (await app.raw("/v1/app-names", "POST", { account, name: to })).status;
+  const labels = async () => (await app.json(`/v1/counterparts/${bot.id}`, counterpartProfileSchema)).apps?.map((item) => item.label);
+  expect(await name("one", "work")).toBe(409); // taken
+  expect(await name("gone", "Home")).toBe(409);
+  expect(await name("one", " ")).toBe(400);
+  expect(saved).toEqual([]);
+  answer = 500;
+  expect(await name("one", "Home")).toBe(502);
+  expect(await labels()).toEqual(["gmail_red-castle", "Work"]); // not saved there, so not changed here
+  answer = 200;
+  expect(await name("one", "Home")).toBe(200);
+  expect(saved.at(-1)).toEqual(["one", { alias: "Home" }]);
+  expect(await labels()).toEqual(["Home", "Work"]);
 });
 
 it("keeps desktop drafts tool-free on the default Dual", async () => {

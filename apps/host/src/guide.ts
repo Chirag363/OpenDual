@@ -13,6 +13,8 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
+To use more than one account of an app, such as a work and a personal Gmail, click the connected app, choose **Add account** and give it a name. Each bot can use one or both.
+
 If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.` },
   { id: "automations", title: "Automations and reminders", text: `Ask in a chat, for example "every weekday at 8, summarize my new email", or open **Automations** in the sidebar and choose **New automation**. There you can also edit, pause, run or delete one, and see reminders.
 
@@ -51,7 +53,7 @@ Only the question is sent for a search, not your chat.` },
 The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see and change is the server's: its chats, bots, memory, keys, apps, MCP servers, project folder and phones. This computer keeps its own, and keeps running. A phone reaches a server over Tailscale, so install Tailscale on both first.
 
 One phone can hold several computers and servers. Tap the name under **OpenDual** at the top of the chats to switch, or to add another; **Settings** in the phone app lists them too.` },
-  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port if it is not 22, then choose how to sign in:
+  { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
@@ -60,12 +62,12 @@ One phone can hold several computers and servers. Tap the name under **OpenDual*
 The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.` },
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.` },
   { id: "spending", title: "Spending and limits", text: `**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 
 **Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.` },
-  { id: "problems", title: "When something is wrong", text: `Open **Settings → Status**. It shows the local host, the model, connected apps and phone access, with **Test connection**, **Reconnect** and **Restart host**. Restarting stops work in progress.
+  { id: "problems", title: "When something is wrong", text: `Open **Settings → Status**. It shows whether OpenDual, the model, connected apps and phone access are working, with **Restart**, **Test connection** and **Reconnect**. Restarting stops work in progress.
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.` },
   { id: "limits", title: "What OpenDual can't do yet", text: `- Take voice messages in chat.

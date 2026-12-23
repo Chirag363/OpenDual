@@ -74,8 +74,7 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
   return (
     <fieldset disabled={busy}>
       <legend>Servers</legend>
-      <p className="settings-note">Use OpenDual running on your own server as well as on this computer. Switch between them with the icons at the bottom of the sidebar.
-        This app opens an SSH tunnel to a server, so nothing is exposed to the internet.</p>
+      <p className="settings-note">Use an OpenDual that already runs on your own server. It keeps its own chats, memory, keys and apps, and is reached over SSH, so OpenDual itself is not exposed to the internet.</p>
       {state && state.servers.length > 0 && <ul className="device-list">
         {state.servers.map((server) => <li key={server.id} className={state.active === server.id ? "connected" : undefined}>
           <span><span className="server-name">{server.name}</span><small className="mono-meta">{server.target}{server.port ? `:${server.port}` : ""}{state.active === server.id ? " · in use" : ""}</small></span>
@@ -89,7 +88,6 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
         <div className="settings-grid">
           <label>Name<input required maxLength={60} placeholder="My VPS" value={form.name} onChange={(event) => edit({ name: event.target.value })} /></label>
           <label>SSH address<input required maxLength={121} placeholder="my-vps or me@203.0.113.7" value={form.target} onChange={(event) => edit({ target: event.target.value })} /></label>
-          <label>Port (optional)<input type="number" min={1} max={65535} placeholder="22" value={form.port} onChange={(event) => edit({ port: event.target.value })} /></label>
         </div>
         <div className="segmented" role="radiogroup" aria-label="Sign in with">
           {signIns.map(({ id, label }) => <label key={id}><input type="radio" name="ssh-sign-in" checked={signIn === id} onChange={() => void choose(id)} />{label}</label>)}
@@ -106,21 +104,26 @@ export function RemoteSection({ api }: { api: DesktopApi }) {
           <div className="mcp-actions"><button type="button" className="button button-line"
             onClick={() => void api.copyMessage(addKeyCommand(own.publicKey)).then(() => setCopied(true), () => setProblem("Could not copy the command."))}>{copied ? "Copied" : "Copy command"}</button></div>
         </>}
-        <label className="mcp-token">Host token (optional)
-          <input type="password" autoComplete="off" maxLength={43} placeholder="Left empty, it is read from the server with sudo" value={form.token}
-            onChange={(event) => edit({ token: event.target.value })} />
-        </label>
+        {/* A field the form refuses must be in view, or Connect would seem to do nothing. */}
+        <details className="form-more" onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
+          <summary>Port and token</summary>
+          <div className="settings-grid">
+            <label>Port (optional)<input type="number" min={1} max={65535} placeholder="22" value={form.port} onChange={(event) => edit({ port: event.target.value })} /></label>
+            <label>Host token (optional)<input type="password" autoComplete="off" maxLength={43} placeholder="Read from the server" value={form.token}
+              onChange={(event) => edit({ token: event.target.value })} /></label>
+          </div>
+          <p className="settings-note">Left empty, the token is read from the server with sudo.</p>
+        </details>
         {unknownKey && <div role="alert">
           <p className="settings-note">This computer has not connected to {form.target} before. If you can, check that the server's key is:</p>
           <p className="mono-meta" style={{ overflowWrap: "anywhere" }}>{unknownKey}</p>
         </div>}
         <div className="mcp-actions">
           {unknownKey && <button type="button" className="quiet-button" onClick={() => setUnknownKey("")}>Cancel</button>}
-          <button type="submit" className="button button-green">{busy ? "Connecting" : unknownKey ? "Trust and connect" : "Connect"}</button>
+          <button type="submit" className="button button-primary">{busy ? "Connecting" : unknownKey ? "Trust and connect" : "Connect"}</button>
         </div>
       </form>
-      <p className="settings-note">A server is separate from this computer: it has its own chats, memory, keys, apps, MCP servers, project folder and phones. While you use it, Settings shows and changes the server's.
-        OpenDual must already be installed on the server.</p>
+      {!!state?.servers.length && <p className="settings-note">Switch at the bottom of the sidebar. While you use a server, Settings shows and changes the server's.</p>}
       {problem && <p className="inline-error" role="alert">{problem}</p>}
     </fieldset>
   );

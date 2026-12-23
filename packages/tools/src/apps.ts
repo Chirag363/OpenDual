@@ -1,7 +1,7 @@
 // Connected apps through Composio: the owner's own Composio key, browser sign-in for each app, and one tool-router
 // MCP server that gives the Dual a few meta-tools (find a tool, run it) instead of every app's schemas.
 import { defineTool, type Tool } from "@opendual/core/tools";
-import type { ActionClass, AppGrant } from "@opendual/protocol";
+import { grantName, type ActionClass, type AppGrant } from "@opendual/protocol";
 import { z } from "zod";
 import type { HttpServer } from "./mcp.ts";
 
@@ -24,8 +24,8 @@ export const appToolClassSchema = z.enum(["read", "write", "external"]);
 export type AppToolClass = z.infer<typeof appToolClassSchema>;
 
 export interface AppInfo { slug: string; name: string; description: string }
-/** `alias` is the owner's name for the account, or Composio's readable id (gmail_red-castle). */
-export interface AppConnection { id: string; app: string; status: string; alias: string | null }
+/** `alias` is the owner's name for the account. `identity` is who the app says it is, such as an address: only for the owner's screen. */
+export interface AppConnection { id: string; app: string; status: string; alias: string | null; identity?: string }
 
 const errorSchema = z.object({ error: z.object({ message: z.string() }).partial() }).partial();
 
@@ -69,13 +69,22 @@ export async function searchApps(key: string, query: string): Promise<AppInfo[]>
 }
 
 const connectionsSchema = z.object({
-  items: z.array(z.object({ id: z.string(), status: z.string(), alias: z.string().nullish(), word_id: z.string().nullish(), toolkit: z.object({ slug: z.string() }) })),
+  items: z.array(z.object({ id: z.string(), status: z.string(), alias: z.string().nullish(), toolkit: z.object({ slug: z.string() }),
+    state: z.object({ val: z.object({ displayName: z.string() }) }).optional().catch(undefined) })),
 });
 
 export async function listConnections(key: string): Promise<AppConnection[]> {
   const params = new URLSearchParams({ user_ids: APP_OWNER, limit: "100" });
   const { items } = await call(key, `/connected_accounts?${params}`, connectionsSchema);
-  return items.map((item) => ({ id: item.id, app: item.toolkit.slug, status: item.status, alias: item.alias || item.word_id || null }));
+  return items.map((item) => {
+    const identity = item.state?.val.displayName.trim().slice(0, 100);
+    return { id: item.id, app: item.toolkit.slug, status: item.status, alias: item.alias || null, ...(identity && { identity }) };
+  });
+}
+
+/** Names one connected account. Composio refuses a name another account of the same app has. */
+export async function nameConnection(key: string, id: string, name: string): Promise<void> {
+  await call(key, `/connected_accounts/${encodeURIComponent(slugSchema.parse(id))}`, z.unknown(), { method: "PATCH", body: { alias: name } });
 }
 
 const slugSchema = z.string().regex(/^[a-z0-9_-]{1,64}$/i);
@@ -192,9 +201,12 @@ const MAX_ACTIONS = 8;
 /** An action's input schema past this size is left out: a search result would cost more than it helps. */
 const MAX_PARAMETERS_CHARS = 8_000;
 
-/** Show friendly names where unique. Brackets keep ID fallbacks distinct from every friendly name. */
+/** The app's name alone for its only account, else friendly names where unique. Brackets keep ID fallbacks distinct from every friendly name. */
 export function accountNames(grants: readonly AppGrant[]): Map<string, AppGrant> {
-  const named = (grant: AppGrant) => `${grant.app} (${grant.label ?? grant.account})`;
+  const named = (grant: AppGrant) => {
+    const name = grantName(grant);
+    return name ? `${grant.app} (${name})` : grants.some((other) => other !== grant && other.app === grant.app) ? `${grant.app} [${grant.account}]` : grant.app;
+  };
   return new Map(grants.map((grant) => [
     grants.filter((other) => named(other) === named(grant)).length > 1 ? `${grant.app} [${grant.account}]` : named(grant), grant,
   ]));
@@ -289,7 +301,8 @@ export async function disconnectApp(key: string, id: string): Promise<void> {
 /** The tool-router MCP server for the owner's connected apps. The key goes only to Composio's own https origin. */
 export async function appsServer(key: string): Promise<HttpServer> {
   const session = await call(key, "/tool_router/session", z.object({ mcp: z.object({ url: z.url() }) }), {
-    body: { user_id: APP_OWNER, manage_connections: { enable: false } },
+    // Without this the Dual reaches only the newest account of each app. It must say which one, so mail never leaves from the wrong one.
+    body: { user_id: APP_OWNER, manage_connections: { enable: false }, multi_account: { enable: true, max_accounts_per_toolkit: 10, require_explicit_selection: true } },
   });
   const url = new URL(session.mcp.url);
   if (url.origin !== new URL(API).origin || url.username || url.password) {

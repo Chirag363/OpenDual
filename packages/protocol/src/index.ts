@@ -127,7 +127,10 @@ export const appRoutinesSchema = z.array(appRoutineSchema);
 /** After the owner signs in to an app again: what used the account that stopped working uses the new one. */
 export const moveAppAccessSchema = z.strictObject({ from: appGrantSchema.shape.account, to: appGrantSchema.shape.account });
 export type MoveAppAccess = z.infer<typeof moveAppAccessSchema>;
-export const movedAppAccessSchema = z.object({ bots: z.array(z.string()), automations: z.number() });
+/** The owner's name for one connected account, so bots and approvals can say which one is used. */
+export const nameAppAccountSchema = z.strictObject({ account: appGrantSchema.shape.account, name: appGrantSchema.shape.label.unwrap() });
+export type NameAppAccount = z.infer<typeof nameAppAccountSchema>;
+export const movedAppAccessSchema = z.object({ bots: z.array(z.string()), automations: z.number(), /** Moved ones now off, since the chat already has one for the account. */ paused: z.number().default(0) });
 export type MovedAppAccess = z.infer<typeof movedAppAccessSchema>;
 export type AppRoutine = z.infer<typeof appRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;

@@ -38,7 +38,7 @@ Everything is in `%APPDATA%\OpenDual`:
 | `*-key.bin` | API keys, encrypted with Windows' data protection for your account |
 | `phone-access.json`, `companion-data\` | Phone pairing |
 
-To see if something is wrong, open **Settings → Status**. It shows whether the local host is running, and it checks the model, connected apps and phone access. You can also restart the host or open the data folder from there.
+To see if something is wrong, open **Settings → Status**. It shows whether OpenDual is running, and it checks the model, connected apps and phone access. You can also restart the host or open the data folder from there.
 
 ## Update
 

@@ -1,6 +1,6 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
 import type { Approval, ApprovalDecision, Attachment, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
-import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
+import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
 import type { AppInfo, AppToolClass } from "@opendual/tools/apps";
@@ -105,6 +105,8 @@ export interface DesktopApi {
   disconnectApp(id: string): Promise<AppsState>;
   /** After signing in again, gives what used the old account the new one. */
   moveAppAccess(input: MoveAppAccess): Promise<MovedAppAccess>;
+  /** Names one account, for when an app has several. */
+  nameAppAccount(input: NameAppAccount): Promise<AppsState>;
   appTools(app: string): Promise<AppToolSetting[]>;
   setAppToolClass(slug: string, toolClass: AppToolClass | null): Promise<void>;
   mcpServers(): Promise<McpServerInfo[]>;
@@ -188,6 +190,7 @@ export const channels = {
   connectApp: "opendual:connect-app",
   disconnectApp: "opendual:disconnect-app",
   moveAppAccess: "opendual:move-app-access",
+  nameAppAccount: "opendual:name-app-account",
   appTools: "opendual:app-tools",
   setAppToolClass: "opendual:set-app-tool-class",
   mcpServers: "opendual:mcp-servers",

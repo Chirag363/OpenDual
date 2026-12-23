@@ -10,6 +10,8 @@ const other = { ...row, day: "2026-12-16", provider: "codex", model: "gpt", inpu
 
 it("estimates cost only for models it has a price for", () => {
   expect(costOf(row)).toBeCloseTo(6);
+  expect(costOf({ ...row, model: "claude-opus-5-6" })).toBeCloseTo(6);
+  expect(costOf({ ...row, model: "claude-sonnet-5-6" })).toBeCloseTo(3);
   expect(costOf({ ...row, model: "claude-haiku-4-5-20251001" })).toBeCloseTo(1.5);
   expect(costOf({ ...row, provider: "openai-compatible" })).toBeUndefined();
   expect(costOf({ ...row, model: "constructor" })).toBeUndefined();

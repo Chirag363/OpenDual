@@ -114,6 +114,19 @@ export const appGrantSchema = z.strictObject({
   access: z.enum(["read", "write"]),
 });
 export type AppGrant = z.infer<typeof appGrantSchema>;
+type Login = { id: string; app: string; identity?: string };
+/** The address behind a Google connection. Only there is an address one account: it can be in several Slack or Notion workspaces. */
+const address = ({ app, identity }: Login) =>
+  /^(gmail|google)/.test(app) && identity && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identity) ? identity.toLowerCase() : undefined;
+/** Whether two connections are one login, connected twice. */
+export const sameLogin = (left: Login, right: Login) =>
+  left.id !== right.id && left.app === right.app && address(left) !== undefined && address(left) === address(right);
+/** Whether two connections of an app are known to be two people's, or one person's two accounts. */
+export const otherLogin = (left: Login, right: Login) =>
+  left.app === right.app && Boolean(address(left) && address(right)) && address(left) !== address(right);
+/** A grant's name for its account. Composio's made-up ids (gmail_red-castle) were saved as names once, and say nothing. */
+export const grantName = ({ app, label }: Pick<AppGrant, "app" | "label">) =>
+  label?.startsWith(`${app}_`) && /^[a-z]+-[a-z]+$/.test(label.slice(app.length + 1)) ? undefined : label;
 /** One MCP server. The id binds the grant to the configured server as well as its name. */
 export const serverGrantSchema = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9-]{1,32}$/),

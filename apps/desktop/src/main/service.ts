@@ -1,7 +1,7 @@
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
-  createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
+  createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelsRequestSchema, modelsSchema,
@@ -275,6 +275,12 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     disconnectApp: (id: unknown) => control("disconnectApp", id),
     async moveAppAccess(input: unknown) {
       return (await supervisor.client()).request("/v1/app-access", movedAppAccessSchema, moveAppAccessSchema.parse(input), "POST");
+    },
+    async nameAppAccount(input: unknown) {
+      await (await supervisor.client()).request("/v1/app-names", z.null(), nameAppAccountSchema.parse(input), "POST").catch((error: unknown) => {
+        throw error instanceof HostError && error.status === 404 ? new Error("Update OpenDual on the server to name accounts.") : error;
+      });
+      return apps();
     },
     appTools: (app: unknown) => control("appTools", app),
     async setAppToolClass(slug: unknown, toolClass: unknown) { await control("setAppToolClass", slug, toolClass); },

@@ -24,7 +24,7 @@ Keep `compose.yaml`: the commands below run in the folder it is in. To check tha
 1. Open **Settings → Server**, enter the server's SSH address and choose **Connect**.
 2. Setup opens for the server. It asks who you are, what you do, which bots you want and which model to use. For a ChatGPT plan, it shows a code to enter on OpenAI's page.
 
-The app reads the server's access token over SSH with `sudo`. If `sudo` asks for a password on your server, run `sudo cat /var/lib/opendual/host/host-token` there and paste the result under **Host token**.
+The app reads the server's access token over SSH with `sudo`. If `sudo` asks for a password on your server, run `sudo cat /var/lib/opendual/host/host-token` there then open **Port and token** in the app and paste the result under **Host token**.
 
 From then on, Settings changes the server while the app is using it: its model, keys, apps, MCP servers, project folder and phones.
 

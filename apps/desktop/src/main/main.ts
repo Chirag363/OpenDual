@@ -80,7 +80,7 @@ async function start() {
       await host.client();
       return { ...base, running: true };
     } catch (error) {
-      return { ...base, running: false, error: error instanceof Error ? error.message : "The local host could not start." };
+      return { ...base, running: false, error: error instanceof Error ? error.message : "It could not start." };
     }
   };
   const diagnostics = async () => {
@@ -145,7 +145,7 @@ async function start() {
     [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.codexStatus]: service.codexStatus,
     [channels.connectChatGpt]: service.connectChatGpt, [channels.cancelChatGpt]: service.cancelChatGpt, [channels.disconnectChatGpt]: service.disconnectChatGpt,
     [channels.apps]: service.apps, [channels.saveAppsKey]: service.saveAppsKey, [channels.searchApps]: service.searchApps,
-    [channels.connectApp]: service.connectApp, [channels.disconnectApp]: service.disconnectApp, [channels.moveAppAccess]: service.moveAppAccess,
+    [channels.connectApp]: service.connectApp, [channels.disconnectApp]: service.disconnectApp, [channels.moveAppAccess]: service.moveAppAccess, [channels.nameAppAccount]: service.nameAppAccount,
     [channels.appTools]: service.appTools, [channels.setAppToolClass]: service.setAppToolClass,
     [channels.mcpServers]: service.mcpServers, [channels.addMcpServer]: service.addMcpServer, [channels.removeMcpServer]: service.removeMcpServer,
     [channels.watch]: (id) => feed.watch(id === null ? null : idSchema.parse(id)),

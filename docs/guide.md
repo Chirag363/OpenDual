@@ -16,6 +16,8 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
+To use more than one account of an app, such as a work and a personal Gmail, click the connected app, choose **Add account** and give it a name. Each bot can use one or both.
+
 If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.
 
 ## Automations and reminders
@@ -75,7 +77,7 @@ One phone can hold several computers and servers. Tap the name under **OpenDual*
 
 ## Use a server
 
-**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port if it is not 22, then choose how to sign in:
+**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
@@ -87,7 +89,7 @@ The first time, OpenDual shows the server's own key for you to accept. If nobody
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts the local host, which stops work in progress.
+Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
 ## Spending and limits
 
@@ -101,7 +103,7 @@ Chats, memory, notes and settings stay on this computer, and API keys are encryp
 
 ## When something is wrong
 
-Open **Settings → Status**. It shows the local host, the model, connected apps and phone access, with **Test connection**, **Reconnect** and **Restart host**. Restarting stops work in progress.
+Open **Settings → Status**. It shows whether OpenDual, the model, connected apps and phone access are working, with **Restart**, **Test connection** and **Reconnect**. Restarting stops work in progress.
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.
 

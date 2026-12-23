@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { accountNames, APP_OWNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, grantedAppTools, appsServer, connectApp, listAppTools, runAppTool, searchApps } from "../src/apps.ts";
+import { accountNames, APP_OWNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, grantedAppTools, appsServer, connectApp, listAppTools, listConnections, nameConnection, runAppTool, searchApps } from "../src/apps.ts";
 import { loadTools } from "../src/config.ts";
 
 const calls: { method: string; url: string; body?: unknown; key: string | null }[] = [];
@@ -100,7 +100,8 @@ describe("apps", () => {
   it("keeps connection management in Settings", async () => {
     stub({ "POST /tool_router/session": { mcp: { url: "https://backend.composio.dev/tool_router/s1/mcp" } } });
     expect(await appsServer("k")).toEqual({ url: "https://backend.composio.dev/tool_router/s1/mcp", headers: { "x-api-key": "k" } });
-    expect(calls[0]!.body).toEqual({ user_id: APP_OWNER, manage_connections: { enable: false } });
+    expect(calls[0]!.body).toEqual({ user_id: APP_OWNER, manage_connections: { enable: false },
+      multi_account: { enable: true, max_accounts_per_toolkit: 10, require_explicit_selection: true } });
     expect(Object.hasOwn(APP_TOOL_CLASSES, "COMPOSIO_MANAGE_CONNECTIONS")).toBe(false);
   });
 
@@ -169,13 +170,13 @@ describe("a counterpart's granted accounts", () => {
   it("refuses accounts that are not granted or not connected, and actions of another app", async () => {
     stub(routes);
     const { use } = toolsFor([grant("ca_work", "write"), grant("ca_old", "read"), grant("ca_gone", "read")]);
-    await expect(use("read_from_app", { account: "gmail (ca_home)", action: "GMAIL_FETCH_EMAILS" })).rejects.toThrow();
-    await expect(use("act_in_app", { account: "gmail (ca_old)", action: "GMAIL_SEND_EMAIL" })).rejects.toThrow();
-    for (const account of ["gmail (ca_old)", "gmail (ca_gone)"]) {
+    await expect(use("read_from_app", { account: "gmail [ca_home]", action: "GMAIL_FETCH_EMAILS" })).rejects.toThrow();
+    await expect(use("act_in_app", { account: "gmail [ca_old]", action: "GMAIL_SEND_EMAIL" })).rejects.toThrow();
+    for (const account of ["gmail [ca_old]", "gmail [ca_gone]"]) {
       await expect(use("read_from_app", { account, action: "GMAIL_FETCH_EMAILS" })).rejects.toThrow("not connected");
     }
-    await expect(use("act_in_app", { account: "gmail (ca_work)", action: "SLACK_LIST" })).rejects.toThrow("not an action of gmail");
-    await expect(use("read_from_app", { account: "gmail (ca_work)", action: "GMAIL_UNKNOWN" })).rejects.toThrow();
+    await expect(use("act_in_app", { account: "gmail [ca_work]", action: "SLACK_LIST" })).rejects.toThrow("not an action of gmail");
+    await expect(use("read_from_app", { account: "gmail [ca_work]", action: "GMAIL_UNKNOWN" })).rejects.toThrow();
     expect(executed()).toEqual([]);
   });
 
@@ -183,7 +184,7 @@ describe("a counterpart's granted accounts", () => {
     stub(routes);
     const { use } = toolsFor([grant("ca_work", "write")], { GMAIL_FETCH_EMAILS: "external", GMAIL_SEND_EMAIL: "read" });
     for (const action of ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"]) {
-      await expect(use("read_from_app", { account: "gmail (ca_work)", action })).rejects.toThrow("does more than read");
+      await expect(use("read_from_app", { account: "gmail", action })).rejects.toThrow("does more than read");
     }
   });
 
@@ -197,6 +198,23 @@ describe("a counterpart's granted accounts", () => {
       ["gmail (ca_work)", other],
     ]);
     expect(grantedAppTools(appCatalog("k", {}), [])).toEqual([]);
+  });
+
+  it("leaves Composio's made-up names out, and names an only account by its app", async () => {
+    const one = { app: "gmail", account: "ca_1", access: "write" as const, label: "gmail_red-castle" };
+    expect([...accountNames([one]).keys()]).toEqual(["gmail"]);
+    expect([...accountNames([one, { ...one, account: "ca_2", label: "Work" }]).keys()]).toEqual(["gmail [ca_1]", "gmail (Work)"]);
+    expect([...accountNames([{ ...one, label: "work_gmail-main" }]).keys()]).toEqual(["gmail (work_gmail-main)"]); // the owner's own
+    const toolkit = { slug: "gmail" };
+    stub({ "GET /connected_accounts": { items: [
+      { id: "ca_1", status: "ACTIVE", alias: null, word_id: "gmail_red-castle", toolkit, state: { val: { displayName: "asha@example.com" } } },
+      { id: "ca_2", status: "ACTIVE", alias: "Work", toolkit, state: { val: { status: "ACTIVE" } } },
+    ] }, "PATCH /connected_accounts/ca_1": { success: true } });
+    expect(await listConnections("k")).toEqual([
+      { id: "ca_1", app: "gmail", status: "ACTIVE", alias: null, identity: "asha@example.com" }, { id: "ca_2", app: "gmail", status: "ACTIVE", alias: "Work" },
+    ]);
+    await nameConnection("k", "ca_1", "Home");
+    expect(calls.at(-1)).toMatchObject({ method: "PATCH", body: { alias: "Home" } });
   });
 });
 

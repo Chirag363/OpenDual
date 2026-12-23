@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Info, MoreHorizontal } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type OwnerRoutine, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
+import { accountName } from "./app-name.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { TimeZoneField } from "./time-zone.tsx";
+import { TimeZoneField, zoneLabel } from "./time-zone.tsx";
 import { Avatar } from "./identity.tsx";
 import { Frame } from "./manage.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
@@ -108,10 +109,10 @@ export const skipped = {
   access: "Check account access and read permissions.",
   model: "Choose an API model for this chat.",
   archived: "Skipped while archived",
-  paused: "Skipped while its counterpart was paused",
-  "daily-limit": "Skipped because its counterpart used up its daily tokens",
+  paused: "Skipped while its bot was paused",
+  "daily-limit": "Skipped because its bot used up its daily tokens",
   "previous-active": "Skipped because the previous request was still in progress",
-  "counterpart-limit": "This counterpart reached its daily limit",
+  "counterpart-limit": "This bot reached its daily limit",
   "host-limit": "This computer reached its daily limit",
 };
 
@@ -332,7 +333,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
             }}>
               <option value="">{connections ? "Choose an account" : "Loading accounts…"}</option>
               {accounts.map((entry) => <option key={entry.id} value={entry.id}>
-                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"} · {entry.alias} [{entry.id}]
+                {entry.app === "gmail" ? "New primary Gmail messages" : "Google Calendar meetings in the next 24 hours"}{accounts.some((other) => other !== entry && other.app === entry.app) && ` · ${accountName(entry)}`}
               </option>)}
             </select>
             {connections && !accounts.length && "Connect Gmail or Google Calendar in Settings and allow the account in Abilities."}
@@ -354,8 +355,8 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
       {editing ? <p className="routine-note">The next run is recalculated from the new schedule when you save.</p>
         : event ? <p className="routine-note">Every five minutes, OpenDual checks this account and shares new email previews or upcoming meeting details with this chat’s model. It drafts here and sends nothing.</p>
         : <>
-          <label className="phone-toggle"><input type="checkbox" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} />Let it read and save project files</label>
-          {!canSave && <p className="settings-note">Give {person?.name} read + write access to the project folder in Abilities first.</p>}
+          <label className="switch-row">Let it read and save project files<input type="checkbox" role="switch" className="switch" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} /></label>
+          {!canSave && <p className="settings-note">Turn on the project folder for {person?.name} under Abilities first.</p>}
           <p className="routine-note">{saves && canSave ? "Name the folder to save in above. The automation can read and save project files automatically."
             : "Drafts use this chat without opening apps or files."} If this computer is off, missed times become one {saves && canSave ? "request" : "draft"} when it comes back online.</p>
         </>}
@@ -432,13 +433,13 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
   const oneOffs = rows.filter((item): item is OneOffEntry => item.routine.kind !== "cron");
   const title = creating ? "New automation" : editing ? "Edit automation" : "Automations";
   return <Frame wide title={title} dismiss={dismiss}
-    footer={<p>Upcoming times are shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>}>
+    footer={<p>Times are for {zoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone)}</p>}>
     {creating || editing ? <ScheduleForm api={api} profiles={profiles} who={filter || who} selected={selected} zone={zone} editing={editing}
       cancel={() => { setCreating(false); setEditing(undefined); }}
       saved={(id) => { setFilter(id); setItems(undefined); setCreating(false); setEditing(undefined); setWeek(false); }} /> : <>
       <div className="routine-bar">
-        <select aria-label="Filter by counterpart" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          <option value="">All counterparts</option>
+        <select aria-label="Filter by bot" value={filter} onChange={(event) => setFilter(event.target.value)}>
+          <option value="">All bots</option>
           {profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
         <div className="segmented" role="group" aria-label="View">
@@ -446,8 +447,8 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
           <button type="button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
         </div>
         <span className="icon-badge routine-limit-info" role="img"
-          title="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer."
-          aria-label="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per counterpart and 100 across this computer.">
+          title="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per bot and 100 across this computer."
+          aria-label="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per bot and 100 across this computer.">
           <Info aria-hidden="true" />
         </span>
         <button className="button button-primary" onClick={() => setCreating(true)}>New automation</button>
@@ -458,13 +459,13 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
       {!week && rows.map((item) => {
         const routine = item.routine;
         return routine.kind === "cron"
-          ? <RoutineRow key={routine.id} item={item as CronEntry} name={profile(item)?.name ?? "Counterpart"} profile={profile(item)}
+          ? <RoutineRow key={routine.id} item={item as CronEntry} name={profile(item)?.name ?? "Bot"} profile={profile(item)}
             archived={profile(item)?.status === "archived"} busy={busy}
             toggle={() => void toggle(routine)}
             run={() => void act(() => api.runRoutine(routine.id), "Could not run this automation now.")}
             remove={() => void act(() => api.deleteRoutine(routine.id), "Could not delete this automation.")}
             edit={() => setEditing(routine)} open={() => show(item)} />
-          : <OneOffRow key={routine.id} item={item as OneOffEntry} name={profile(item)?.name ?? "Counterpart"} profile={profile(item)} busy={busy}
+          : <OneOffRow key={routine.id} item={item as OneOffEntry} name={profile(item)?.name ?? "Bot"} profile={profile(item)} busy={busy}
             run={() => void act(() => api.runRoutine(routine.id), "Could not run this automation now.")}
             remove={() => void act(() => api.deleteRoutine(routine.id), "Could not delete this automation.")}
             open={() => show(item)} />;
@@ -483,7 +484,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
               </div>
             </div>
             <div className="routine-meta">
-              <span className="routine-owner"><Avatar profile={person} size={20} /><span>{person?.name ?? "Counterpart"}</span></span>
+              <span className="routine-owner"><Avatar profile={person} size={20} /><span>{person?.name ?? "Bot"}</span></span>
               <span aria-hidden="true">·</span>
               <span>{item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"}</span>
               <span aria-hidden="true">·</span>
