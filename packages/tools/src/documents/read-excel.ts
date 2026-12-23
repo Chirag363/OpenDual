@@ -106,7 +106,7 @@ export function excelText(bytes: Buffer): string {
       else if (item.close === "c" && (value || formula) && current.column < MAX_COLUMNS) {
         if (room <= 0) { cut = true; break; }
         while (row.length < current.column) { row.push(""); room--; }
-        row[current.column] = quoted(value === "" ? `=${formula}` : current.type === "s" ? strings[Number(value)] ?? "" : current.type === "b" ? value === "1" ? "TRUE" : "FALSE"
+        row[current.column] = quoted(value === "" ? `=${formula.replace(/_xlfn\.(?:_xlws\.)?/g, "")}` : current.type === "s" ? strings[Number(value)] ?? "" : current.type === "b" ? value === "1" ? "TRUE" : "FALSE"
           : current.type === "n" && dates[current.style] ? dates[current.style] === "length" ? lengthText(Number(value)) : dateText(Number(value), since1904) : value);
         room -= row[current.column]!.length + 1;
       } else if (item.close === "row") {

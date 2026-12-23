@@ -10,13 +10,14 @@ const SHEET = /^# Sheet: *(.+)$/;
 function formulaEnd(text: string, at: number): number | undefined {
   let depth = 0;
   let quote = "";
-  for (let index = at; ; index++) {
+  for (let index = at; index - at <= 8_192; index++) { // the longest Excel takes
     const letter = text[index];
     if (letter === undefined || letter === "\n" || letter === "\r" || (letter === "," && !depth && !quote)) return depth || quote ? undefined : index;
     if (quote) { if (letter === quote) quote = ""; } else if (letter === "\"" || letter === "'") quote = letter;
     else if (letter === "(") depth++;
     else if (letter === ")" && --depth < 0) return undefined;
   }
+  return undefined;
 }
 
 /** The rows of comma-separated text. A quoted value can hold commas, quotes and new lines. */
@@ -57,23 +58,62 @@ export function parseCsv(text: string): string[][] {
 
 const letters = (column: number): string => (column >= 26 ? letters(Math.floor(column / 26) - 1) : "") + String.fromCharCode(65 + column % 26);
 
-/** Functions that only calculate from the cells and values given to them. */
-const CALCULATES = new Set(("ABS AND AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS CEILING CEILING.MATH CHAR CHOOSE CLEAN CODE COLUMN COLUMNS CONCAT CONCATENATE CORREL COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS "
-  + "DATE DATEDIF DATEVALUE DAY DAYS EDATE EOMONTH EVEN EXACT EXP FILTER FIND FIXED FLOOR FLOOR.MATH FV HLOOKUP HOUR IF IFERROR IFNA IFS INDEX INT IPMT IRR ISBLANK ISERROR ISEVEN ISNA ISNUMBER ISODD ISTEXT "
-  + "LARGE LEFT LEN LN LOG LOG10 LOOKUP LOWER MATCH MAX MAXIFS MEDIAN MID MIN MINIFS MINUTE MOD MODE MONTH MROUND NETWORKDAYS NETWORKDAYS.INTL NOT NOW NPER NPV ODD OR PERCENTILE PERCENTRANK PI PMT POWER PPMT PRODUCT PROPER PV "
-  + "QUARTILE QUOTIENT RAND RANDBETWEEN RANK RANK.EQ RATE REPLACE REPT RIGHT ROUND ROUNDDOWN ROUNDUP ROW ROWS SEARCH SECOND SEQUENCE SIGN SMALL SORT SORTBY SQRT STDEV STDEV.P STDEV.S SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT SUMSQ SWITCH "
-  + "TEXT TEXTJOIN TIME TIMEVALUE TODAY TRANSPOSE TRIM TRUNC UNIQUE UPPER VALUE VAR VAR.P VAR.S VLOOKUP WEEKDAY WEEKNUM WORKDAY WORKDAY.INTL XIRR XLOOKUP XMATCH XNPV XOR YEAR YEARFRAC").split(" "));
+/** Functions that only calculate one value from the cells and values given to them. */
+const CALCULATES = new Set(("ABS AND AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS CEILING CHAR CHOOSE CLEAN CODE COLUMN COLUMNS CONCATENATE CORREL COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS "
+  + "DATE DATEDIF DATEVALUE DAY EDATE EOMONTH EVEN EXACT EXP FIND FIXED FLOOR FORECAST FV GEOMEAN HLOOKUP HOUR IF IFERROR INDEX INT INTERCEPT IPMT IRR ISBLANK ISERROR ISEVEN ISNA ISNUMBER ISODD ISTEXT "
+  + "LARGE LEFT LEN LN LOG LOG10 LOOKUP LOWER MATCH MAX MEDIAN MID MIN MINUTE MOD MODE MONTH MROUND NA NETWORKDAYS NETWORKDAYS.INTL NOT NOW NPER NPV ODD OR PERCENTILE PERCENTRANK PI PMT POWER PPMT PRODUCT PROPER PV "
+  + "QUARTILE QUOTIENT RAND RANDBETWEEN RANK RATE REPLACE REPT RIGHT ROUND ROUNDDOWN ROUNDUP ROW ROWS SEARCH SECOND SIGN SLOPE SMALL SQRT STDEV SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT SUMSQ "
+  + "TEXT TIME TIMEVALUE TODAY TRIM TRUNC UPPER VALUE VAR VLOOKUP WEEKDAY WEEKNUM WORKDAY WORKDAY.INTL XIRR XNPV YEAR YEARFRAC").split(" "));
+/** The same, from later versions of Excel, which a file names in a way of its own. */
+const LATER = new Set("AGGREGATE CEILING.MATH CONCAT DAYS FLOOR.MATH IFNA IFS MAXIFS MINIFS RANK.EQ STDEV.P STDEV.S SWITCH TEXTJOIN VAR.P VAR.S XLOOKUP XMATCH XOR".split(" "));
+
+const CELL = "\\$?[A-Z]{1,3}\\$?[1-9]\\d{0,6}";
+const PIECE = new RegExp([
+  "(?<space>[ \\t\\r\\n]+)", "(?<text>\"(?:[^\"]|\"\")*\")", "(?<sheet>(?:'(?:[^'\\[\\]]|'')+'|[\\p{L}_][\\p{L}\\p{N}_.]*)!)", "(?<call>[A-Z][A-Z0-9.]*)\\(",
+  `(?<cells>${CELL}(?::${CELL})?(?![\\p{L}\\p{N}_.(!])|\\$?[A-Z]{1,3}:\\$?[A-Z]{1,3}(?![\\p{L}\\p{N}_.(!])|\\$?\\d{1,7}:\\$?\\d{1,7}(?![\\p{L}\\p{N}_.]))`,
+  "(?<number>(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:E[+-]?\\d{1,3})?(?![\\p{L}\\p{N}_.])|(?:TRUE|FALSE)(?![\\p{L}\\p{N}_.(!]))", "(?<sign><=|>=|<>|[-+*/^&=<>])", "(?<mark>[%(),])",
+].join("|"), "iuy");
+
 /**
- * Whether Excel can work this out from the sheets alone. Anything else stays text: Excel calls a file with a broken formula
- * damaged, and a page could have written one that reaches a web address, another file or another program.
+ * A formula as the file stores it, when Excel can work it out from the sheets alone. Anything else stays text: Excel calls a
+ * file with a broken formula damaged, and a page could have written one that reaches a web address, another file or another
+ * program. So it is read piece by piece, and one piece that is not known here is enough to refuse it.
  */
-function calculates(formula: string): boolean {
-  const body = formula.slice(1).trim();
-  if (/[|[\]{}]|:\/\/|\\\\/.test(body) || formulaEnd(body.replaceAll(/[\r\n]/g, " "), 0) !== body.length) return false;
-  const plain = body.replace(/"[^"]*"/g, "1").replace(/'[^']*'(?=!)/g, "Sheet").replace(/\$?\b[A-Z]{1,3}:\$?[A-Z]{1,3}\b/gi, "A1");
-  if (/^[^\p{L}\p{N}_($.+-]|[-+*/^&=<>,!:]$|[*/^&=<>,]\s*[*/^&,)]|["'#@;]/u.test(plain)) return false;
-  return [...plain.matchAll(/(?<![\p{N}.])[\p{L}_$][\p{L}\p{N}_.$]*(?=\s*([(!])?)/gu)].every(([name, then]) =>
-    then === "(" ? CALCULATES.has(name.toUpperCase()) : then === "!" || /^(?:\$?[A-Z]{1,3}\$?\d{1,7}|TRUE|FALSE)$/i.test(name));
+function formulaOf(value: string): string | undefined {
+  const open: ("call" | "group")[] = [];
+  let made = "";
+  let last = "start";
+  /** Whether a value comes next, rather than what joins it to another. */
+  let wants = true;
+  PIECE.lastIndex = 1;
+  while (PIECE.lastIndex < value.length) {
+    const match = PIECE.exec(value);
+    if (!match) return undefined;
+    const [piece] = match;
+    const [kind] = Object.entries(match.groups!).find(([, found]) => found !== undefined)!;
+    if (kind === "space") { made += " "; continue; }
+    if (last === "sheet" && kind !== "cells") return undefined;
+    if (kind === "call") {
+      const name = match.groups!.call!.toUpperCase();
+      if (!wants || !(CALCULATES.has(name) || LATER.has(name))) return undefined;
+      open.push("call");
+      made += `${LATER.has(name) ? "_xlfn." : ""}${name}(`;
+      last = "call";
+      continue;
+    }
+    if (kind === "sign") { if (wants && !/^[-+]$/.test(piece)) return undefined; wants = true; }
+    else if (piece === "(") { if (!wants) return undefined; open.push("group"); }
+    else if (piece === ",") { if (open.at(-1) !== "call") return undefined; wants = true; }
+    else if (piece === ")") {
+      if (!open.length || (wants && !(open.at(-1) === "call" && (last === "call" || last === ",")))) return undefined;
+      open.pop();
+      wants = false;
+    } else if (piece === "%") { if (wants) return undefined; }
+    else { if (!wants) return undefined; wants = kind === "sheet"; }
+    made += piece;
+    last = kind === "mark" ? piece : kind;
+  }
+  return wants || open.length ? undefined : made;
 }
 
 /** What a value is to Excel, and how it is shown. */
@@ -132,7 +172,8 @@ export function writeExcel(text: string): Buffer {
       const place = `r="${letters(column)}${line + 1}"`;
       const made = typed(value);
       if (made) return `<c ${place} s="${style(made.format, line === 0)}"><v>${made.number}</v></c>`;
-      if (/^=./.test(value) && calculates(value)) return `<c ${place} s="${style("General", line === 0)}"><f>${x(value.slice(1))}</f></c>`;
+      const formula = value.startsWith("=") && value.length <= 8_192 ? formulaOf(value) : undefined;
+      if (formula) return `<c ${place} s="${style("General", line === 0)}"><f>${x(formula)}</f></c>`;
       return `<c ${place} s="${style("General", line === 0)}" t="inlineStr"><is><t xml:space="preserve">${x(value.slice(0, 32_767))}</t></is></c>`;
     }).join("")}</row>`);
     const columns = Array.from(widths, (width = 0, index) => `<col min="${index + 1}" max="${index + 1}" width="${Math.min(60, Math.max(9, width + 3))}" customWidth="1"/>`).join("");

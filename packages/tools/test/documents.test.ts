@@ -89,9 +89,14 @@ describe("making documents", () => {
 
   it("writes only formulas that calculate, and leaves the rest as they are", () => {
     const cells = (csv: string) => part(writeExcel(csv), "xl/worksheets/sheet1.xml");
-    for (const formula of ["=ROUND(B2*1.18,2)", "=SUM(A1:A9)", "=-B2+1", "='My sheet'!A1*2", "=COUNTIF(A:A,1)", "=IF(A1>2,TRUE,FALSE)", "=1E5*2"]) expect(cells(formula), formula).toContain(`<f>${formula.slice(1).replace(">", "&gt;")}</f>`);
+    for (const formula of ["=ROUND(B2*1.18,2)", "=SUM(A1:A9)", "=-B2+1", "='My sheet'!A1*2", "=COUNTIF(A:A,1)", "=IF(A1>2,TRUE,FALSE)", "=1E5*2", "='Bob''s'!A1", "=IF(A1>0,,1)", "=NA()", "=SUM( A1 , $B$2:C3 )*10%", "=(A1+B1)/2", "=PI()*A1^2", "=SUM(1:3)", "=Sales!A1&\"x\""]) expect(cells(formula), formula).toContain(`<f>${formula.slice(1).replaceAll("&", "&amp;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")}</f>`);
+    expect(cells("=xlookup(A1,A:A,B:B)")).toContain("<f>_xlfn.XLOOKUP(A1,A:A,B:B)</f>");
+    const slow = performance.now();
+    parseCsv("=(,".repeat(20_000));
+    expect(performance.now() - slow).toBeLessThan(3_000);
     expect(cells('"=IF(A1>0,""Yes, paid"",""No"")"')).toContain("<f>IF(A1&gt;0,&quot;Yes, paid&quot;,&quot;No&quot;)</f>");
-    for (const text of ["=== Total ===", "= see the note", "=ROUND(B2", "=SUM(A1)+", "=IMPORTTEXT(\"https:\"&A1)", "=IMPORTDATA(A1)", "=DDE(\"a\",\"b\")", "=INDIRECT(A1)", "=A1*/2"]) expect(cells(text), text).not.toContain("<f>");
+    for (const text of ["=== Total ===", "= see the note", "=ROUND(B2", "=SUM(A1)+", "=IMPORTTEXT(\"https:\"&A1)", "=IMPORTDATA(A1)", "=DDE(\"a\",\"b\")", "=INDIRECT(A1)", "=A1*/2", "='a\"b'!A1+WEBSERVICE(A2&B2)+'a\"b'!A1",
+      "=5 5", "=()", "=1.2.3", "=SUM(₹)", "=SUM(A1))", "=A1 B1", "=[other.xlsx]A!A1", "='C:\\[x.xls]A'!A1", "=cmd|x!A1", "=SUM(A1", "=Sheet!", "=(A1,B1)", "=name", "={1}", "=FILTER(A1:A9,1)"]) expect(cells(text), text).not.toContain("<f>");
     for (const text of ["12,50", "€1,23"]) expect(cells(`"${text}"`)).toContain(`>${text}</t>`);
     expect(parseCsv('y, "Pune, India",1\n=ROUND(B2,2),x\n"a" b,c')).toEqual([["y", "Pune, India", "1"], ["=ROUND(B2,2)", "x"], ['"a" b', "c"]]);
   });
