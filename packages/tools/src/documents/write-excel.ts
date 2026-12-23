@@ -24,11 +24,15 @@ function formulaEnd(text: string, at: number): number | undefined {
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [[]];
   const part = /([ \t]*"(?:[^"]|"")*"[ \t]*|[^,\r\n]*)(,|\r?\n|\r|$)/y;
+  /** After a formula that never closes, the rest of its line is split at every comma. Looking again each time takes too long. */
+  let broken = 0;
   while (part.lastIndex < text.length) {
     const at = part.lastIndex;
     const formula = /=/y;
     formula.lastIndex = at + /^[ \t]*/.exec(text.slice(at, at + 20))![0].length;
-    const end = formula.test(text) ? formulaEnd(text, at) : undefined;
+    const starts = at >= broken && formula.test(text);
+    const end = starts ? formulaEnd(text, at) : undefined;
+    if (starts && end === undefined) broken = text.indexOf("\n", at) < 0 ? text.length : text.indexOf("\n", at);
     if (end !== undefined) {
       rows.at(-1)!.push(text.slice(at, end).trim());
       const line = /\r?\n|\r|,/y;
@@ -74,12 +78,17 @@ const PIECE = new RegExp([
   "(?<number>(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:E[+-]?\\d{1,3})?(?![\\p{L}\\p{N}_.])|(?:TRUE|FALSE)(?![\\p{L}\\p{N}_.(!]))", "(?<sign><=|>=|<>|[-+*/^&=<>])", "(?<mark>[%(),])",
 ].join("|"), "iuy");
 
+/** Whether these cells exist. The last ones are in column XFD and row 1048576, so ZIP2024 is a word. */
+const onSheet = (cells: string) => /^[A-Z\d$:]+$/i.test(cells) && cells.toUpperCase().match(/[A-Z]+|\d+/g)!
+  .every((part) => /\d/.test(part) ? Number(part) >= 1 && Number(part) <= 1_048_576 : part.length < 3 || part <= "XFD");
+
 /**
  * A formula as the file stores it, when Excel can work it out from the sheets alone. Anything else stays text: Excel calls a
  * file with a broken formula damaged, and a page could have written one that reaches a web address, another file or another
- * program. So it is read piece by piece, and one piece that is not known here is enough to refuse it.
+ * program. So it is read piece by piece, and one piece that is not known here is enough to refuse it. `sheets` are the names
+ * in this workbook, in lower case: any other name could be an address.
  */
-function formulaOf(value: string): string | undefined {
+function formulaOf(value: string, sheets: ReadonlySet<string>): string | undefined {
   const open: ("call" | "group")[] = [];
   let made = "";
   let last = "start";
@@ -93,6 +102,14 @@ function formulaOf(value: string): string | undefined {
     const [kind] = Object.entries(match.groups!).find(([, found]) => found !== undefined)!;
     if (kind === "space") { made += " "; continue; }
     if (last === "sheet" && kind !== "cells") return undefined;
+    if (kind === "cells" && !onSheet(piece)) return undefined;
+    if (kind === "sheet") {
+      const name = piece.slice(0, -1).replace(/^'|'$/g, "").replaceAll("''", "'");
+      if (!wants || !sheets.has(name.toLowerCase())) return undefined;
+      made += `'${name.replaceAll("'", "''")}'!`; // a name such as Q1 is a cell without the quotes
+      last = kind;
+      continue;
+    }
     if (kind === "call") {
       const name = match.groups!.call!.toUpperCase();
       if (!wants || !(CALCULATES.has(name) || LATER.has(name))) return undefined;
@@ -109,7 +126,7 @@ function formulaOf(value: string): string | undefined {
       open.pop();
       wants = false;
     } else if (piece === "%") { if (wants) return undefined; }
-    else { if (!wants) return undefined; wants = kind === "sheet"; }
+    else { if (!wants) return undefined; wants = false; }
     made += piece;
     last = kind === "mark" ? piece : kind;
   }
@@ -172,7 +189,7 @@ export function writeExcel(text: string): Buffer {
       const place = `r="${letters(column)}${line + 1}"`;
       const made = typed(value);
       if (made) return `<c ${place} s="${style(made.format, line === 0)}"><v>${made.number}</v></c>`;
-      const formula = value.startsWith("=") && value.length <= 8_192 ? formulaOf(value) : undefined;
+      const formula = value.startsWith("=") && value.length <= 8_192 ? formulaOf(value, taken) : undefined;
       if (formula) return `<c ${place} s="${style("General", line === 0)}"><f>${x(formula)}</f></c>`;
       return `<c ${place} s="${style("General", line === 0)}" t="inlineStr"><is><t xml:space="preserve">${x(value.slice(0, 32_767))}</t></is></c>`;
     }).join("")}</row>`);
