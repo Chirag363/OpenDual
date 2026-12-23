@@ -387,7 +387,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       entry.changes = actionClass !== "read";
       pending.push(execute(tool, parsed.data).then(({ content, isError }) => {
         entry.ok = !isError;
-        if (reads && !isError) guards.answered(key, content);
+        if (reads && !isError) guards.answered(key, content, tool.advances);
         done(call, index, content, isError, started);
       }));
     }

@@ -230,6 +230,18 @@ describe("guards", () => {
     expect(lastResults(result.added)[0]!.is_error).toBe(true);
   });
 
+  it("lets a call that moves on repeat for as long as each answer is new, but not in circles", async () => {
+    const pages = async (answer: (n: number) => string, advances: boolean) => {
+      let n = 0;
+      const next = defineTool({ name: "next", description: "Next page", actionClass: "read", advances, input: z.object({}), run: () => answer(n += 1) });
+      await run([...Array.from({ length: 30 }, () => call({ name: "next", input: {} })), say("done")], { tools: [next] });
+      return n;
+    };
+    expect(await pages((n) => `page ${n}`, true)).toBe(30);
+    expect(await pages((n) => `page ${n % 2}`, true)).toBeLessThan(15);
+    expect(await pages((n) => `page ${n}`, false)).toBe(12);
+  });
+
   it("treats the same input with different key order as a repeat", async () => {
     const turns = [{ text: "a", n: 1 }, { n: 1, text: "a" }].flatMap((input) => [call({ name: "echo", input }), call({ name: "echo", input })]);
     const { result } = await run([...turns, ...turns, say("x")], { limits: { maxRepeatCalls: 3 } });
