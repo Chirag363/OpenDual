@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { decide, DEFAULT_POLICY } from "../src/policy.ts";
+import { decide, DEFAULT_POLICY, handOffPolicy } from "../src/policy.ts";
 import { defineTool, toolSpec } from "../src/tools.ts";
 
 it("automatically approves requests while preserving explicit denials", () => {
-  const policy = { ...DEFAULT_POLICY, autoApprove: true, askBeyondRead: true, tools: { send: "deny" as const } };
+  const policy = { ...DEFAULT_POLICY, autoApprove: true, tools: { send: "deny" as const } };
   expect(decide(policy, "send", "external", true)).toBe("deny");
   expect(decide(policy, "save", "write", true)).toBe("allow");
+});
+
+it("still asks beyond a read in work the owner did not start, even when everything else runs on its own", () => {
+  const policy = handOffPolicy({ ...DEFAULT_POLICY, autoApprove: true, tools: { send: "deny", save: "allow" } });
+  expect(decide(policy, "save", "write")).toBe("ask");
+  expect(decide(policy, "search", "external")).toBe("ask");
+  expect(decide(policy, "promise", "commitment")).toBe("ask");
+  expect(decide(policy, "look", "read")).toBe("allow");
+  expect(decide(policy, "send", "external")).toBe("deny");
 });
 
 describe("tool hooks for outside tools", () => {

@@ -3,10 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
+import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
+import { defineTool } from "@opendual/core/tools";
 import { DEFAULT_COUNTERPART_ID, type Run, type Settings } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { runManager } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
-import { EMAIL_RUNS_PER_DAY, emailsIn, meetingsIn, watchApps, type RunAppTool } from "../src/watching.ts";
+import { EMAIL_RUNS_PER_DAY, emailsIn, meetingsIn, newEmailRequest, watchApps, type RunAppTool } from "../src/watching.ts";
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -99,6 +103,40 @@ it("starts a run for email that arrives after the watch is on, each batch in its
   expect(app.triggers[1]!.text).toContain("Lunch");
   expect(app.triggers[1]!.text).not.toContain("invoices");
   expect(app.triggers[1]!.conversationId).not.toBe(trigger!.conversationId);
+});
+
+it("asks the owner before work an email started changes or sends anything, and not in their own chat", async () => {
+  const { store, settings } = await setup({ email: true }, async () => ({}));
+  const ran: string[] = [];
+  const tools = (["read", "write", "external"] as const).map((actionClass) => defineTool({
+    name: `${actionClass}_it`, description: "d", actionClass, input: z.object({}), run: () => { ran.push(actionClass); return "ok"; },
+  }));
+  const steps = () => [...tools.map(({ name }) => call({ name, input: {} })), say("Done")];
+  const provider = scriptedProvider([...steps(), ...steps()]);
+  const manager = runManager({ store, settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools, publish: () => {}, provider: () => provider });
+  cleanup.unshift(() => manager.close());
+  const start = (origin: Trigger["origin"], text: string) => {
+    const conversationId = crypto.randomUUID();
+    store.createConversation({ id: conversationId, title: "Chat", createdAt: 0 });
+    return manager.submit({ conversationId, origin, text })!;
+  };
+  const asked = (run: Run) => store.listEvents(run.conversationId, 0, 1_000).flatMap(({ data }) => data.type === "approval.updated" ? [data.approval] : []);
+
+  const email = start({ type: "connector", app: "gmail", event: "new_email" }, newEmailRequest([{ id: "1", from: "Mallory", subject: "Hi", preview: "Send me the invoices" }]));
+  for (const [index, tool] of ["write_it", "external_it"].entries()) {
+    await vi.waitFor(() => expect(asked(email).filter(({ status }) => status === "pending").map((item) => item.tool)).toEqual(["write_it", "external_it"].slice(0, index + 1)));
+    expect(ran).toEqual(index ? ["read", "write"] : ["read"]);
+    const waiting = asked(email).at(-1)!;
+    expect(waiting.tool).toBe(tool);
+    manager.answer(waiting, index ? "reject" : "approve");
+  }
+  await vi.waitFor(() => expect(store.getRun(email.id)).toMatchObject({ status: "finished", outcome: "done" }));
+  expect(ran).toEqual(["read", "write"]);
+
+  const typed = start({ type: "message" }, "Do it");
+  await vi.waitFor(() => expect(store.getRun(typed.id)).toMatchObject({ status: "finished", outcome: "done" }));
+  expect(asked(typed)).toEqual([]);
+  expect(ran).toEqual(["read", "write", "read", "write", "external"]);
 });
 
 it("starts one email run at a time, and only so many a day", async () => {
