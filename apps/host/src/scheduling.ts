@@ -32,7 +32,9 @@ export interface PageState {
   /** An error or sign-in the site showed in place of the page, so the same one is not judged twice. */
   broken?: string;
   /** The run that tells the owner about a change, and what the page said before it, in case that run fails. */
-  told?: { run: string; before: string };
+  told?: { run: string; before: string; tries: number };
+  /** The last change never reached the owner, however often it was tried. */
+  unheard?: boolean;
 }
 type Recurring = Extract<OwnerRoutine, { kind: "cron" }>;
 /** What kind of scheduled run a run is; reminder and follow-up runs get restricted tools. */
@@ -180,7 +182,8 @@ export class ScheduleStore {
   runNow(id: string, now: number): OwnerRoutine | undefined {
     const routine = this.get(id);
     if (!routine) return;
-    const due = routine.kind === "cron" ? { ...routine, dueAt: now, enabled: true, skipReason: undefined } : { ...routine, dueAt: now };
+    // The owner asks for it, so a page is looked at even when that was just done.
+    const due = routine.kind === "cron" ? { ...routine, ...(routine.watch && { watch: { ...routine.watch, checkedAt: undefined } }), dueAt: now, enabled: true, skipReason: undefined } : { ...routine, dueAt: now };
     this.save(due);
     return due;
   }

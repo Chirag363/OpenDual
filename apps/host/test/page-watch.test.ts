@@ -100,7 +100,7 @@ it("says why a page can't be read, and tells the owner once after five tries", a
 });
 
 it("tells the owner again when the message about a change failed, and not while it is still under way", async () => {
-  const { state, watch, later, store } = await fixture();
+  const { state, watch, later, store, only } = await fixture();
   await watch();
   state.page = state.page.replace("₹54,990", "₹49,990");
   state.verdict = "YES";
@@ -117,6 +117,12 @@ it("tells the owner again when the message about a change failed, and not while 
   ended({ status: "finished", outcome: "done" });
   await later();
   expect(state.told).toHaveLength(2);
+  // A chat that never answers is left alone after a few tries, and Automations says so.
+  state.page = state.page.replace("₹49,990", "₹39,990");
+  ended({ status: "finished", outcome: "provider_error" });
+  for (let index = 0; index < 7; index++) await later();
+  expect(state.told).toHaveLength(5);
+  expect(only().watch?.problem).toContain("Open the page to see what is new");
 });
 
 it("leaves a busy browser for the next time, without calling it a problem", async () => {
@@ -143,13 +149,17 @@ it("keeps to every 15 minutes at most, and forgets the page with its automation"
   expect(store.schedule.update(only().id, { cron: "* * * * *" }, state.now)).toBeUndefined();
   expect(store.schedule.update(only().id, { cron: "0 8 * * *" }, state.now)).toBeDefined();
   state.page = "";
-  store.schedule.runNow(only().id, state.now);
+  store.schedule.save({ ...only(), dueAt: state.now });
   await later(5 * 60_000);
   expect(only().watch?.problem).toBeUndefined(); // looked at five minutes ago
+  store.schedule.runNow(only().id, state.now);
+  await later(60_000);
+  expect(only().watch?.problem).toBeDefined(); // unless the owner asks
+  store.schedule.savePage(only().id, { text: "", failures: 0 });
   store.schedule.setEnabled(only().id, false, state.now);
-  state.page = "";
+  const paused = only().watch;
   await later();
-  expect(only().watch?.problem).toBeUndefined();
+  expect(only().watch).toEqual(paused);
   expect(store.schedule.watches()).toBe(1);
   store.schedule.cancel(only().id);
   expect(store.schedule.watches()).toBe(0);
