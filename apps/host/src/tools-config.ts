@@ -68,6 +68,7 @@ export async function addServer(dataDir: string, input: unknown, vault: Pick<Key
     count = (await mcpTools(client, { server: name }, signal)).tools.length;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
+    if (/HTTP 40[13]\b/.test(detail)) throw new Error(token ? "The server did not accept this token." : "This server needs a token.");
     throw new Error(`The server did not answer: ${token ? detail.replaceAll(token, "[redacted]") : detail}`);
   } finally {
     await client?.close();

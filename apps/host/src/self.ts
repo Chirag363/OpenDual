@@ -162,7 +162,7 @@ export function selfKnowledge(options: SelfOptions) {
     for (const { name, tools } of (grantable?.servers ?? []).filter(given)) lines.push(`MCP server ${name}: loaded, ${plural(tools.length, "tool")}.`);
     for (const { name, id } of (grantable?.missing ?? []).filter(given)) {
       // The one without an id is OpenDual's own way to the default Dual's apps.
-      lines.push(`${id ? `MCP server ${name}` : "App tools"}: did not load when OpenDual started. Restarting the host in Settings → Status tries again.`);
+      lines.push(`${id ? `MCP server ${name}` : "App tools"}: did not load when OpenDual started. A server at a web address is tried again every half minute; for anything else, restart the host in Settings → Status.`);
     }
     lines.push(automationsLine(profile, settings));
 

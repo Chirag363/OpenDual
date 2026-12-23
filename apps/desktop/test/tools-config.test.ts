@@ -61,6 +61,9 @@ it("refuses bad input and servers that do not answer, saving nothing", async () 
   await expect(addServer(dir, { name: "apps", url: "https://example.com/mcp" }, storage)).rejects.toThrow("taken");
   await expect(addServer(dir, { name: "web", url: "http://example.com/mcp" }, storage)).rejects.toThrow("https");
   await expect(addServer(dir, { name: "dead", command: `"${process.execPath}" -e 0` }, storage)).rejects.toThrow("did not answer");
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
+  await expect(addServer(dir, { name: "web", url: "https://example.com/mcp", token: "old" }, storage)).rejects.toThrow("did not accept this token");
+  await expect(addServer(dir, { name: "web", url: "https://example.com/mcp" }, storage)).rejects.toThrow("needs a token");
   expect(await listServers(dir)).toEqual([]);
 });
 

@@ -121,9 +121,13 @@ export interface LoadedTools {
   unavailable?: string;
   /** Servers or tools that could not be offered, for the host's log. */
   problems: string[];
+  /** Tries the servers at a web address that did not answer once more, and returns the ones that do now. */
+  retry(): Promise<LoadedServer[]>;
   /** Disconnects every MCP server. */
   close(): Promise<void>;
 }
+
+const CONNECT_MS = 15_000;
 
 /**
  * The built-in tools plus every configured MCP server that connects in time. A server that fails is left out.
@@ -163,7 +167,9 @@ export async function loadTools(dataDir: string, options: {
   const builtIn = [...workspaceTools(workspace), gitChangesTool(workspace), webFetchTool(), ...(options.restrictedServer ? [] : [shellTool(workspace)])];
   const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
   const clients: McpClient[] = [];
-  const signal = AbortSignal.timeout(options.connectTimeoutMs ?? 15_000);
+  /** The servers that did not answer. */
+  const down = new Set<string>();
+  const stopping = new AbortController();
 
   const sources: [string, () => Promise<McpTransport>, Pick<z.infer<typeof serverSchema>, "class" | "tools">, ((tool: Tool) => void)?][] =
     Object.entries(config.servers).map(([name, settings]) => {
@@ -180,27 +186,29 @@ export async function loadTools(dataDir: string, options: {
     }]);
   }
 
-  const found = await Promise.all(sources.map(async ([server, open, settings, adjust]) => {
+  const connect = async ([server, open, settings, adjust]: (typeof sources)[number], signal: AbortSignal) => {
     let client: McpClient | undefined;
     try {
       client = await McpClient.connect(await open(), signal);
       const offered = await mcpTools(client, { server, actionClass: settings.class, toolClasses: settings.tools }, signal);
       clients.push(client);
+      down.delete(server);
       problems.push(...offered.problems);
       if (adjust) offered.tools.forEach(adjust);
       return { server, tools: offered.tools };
     } catch (error) {
       // A server that connected but could not list its tools is not used, so it should not keep running.
       await client?.close();
-      problems.push(`${server}: not connected: ${error instanceof Error ? error.message : String(error)}`);
+      if (!down.has(server)) problems.push(`${server}: not connected: ${error instanceof Error ? error.message : String(error)}`);
+      down.add(server);
       return { server, tools: [] };
     }
-  }));
+  };
 
   const tools = [...builtIn];
   const servers: LoadedServer[] = [];
   const missing: LoadedTools["missing"] = [];
-  for (const { server, tools: offered } of found) {
+  const admit = ({ server, tools: offered }: { server: string; tools: Tool[] }) => {
     const usable = offered.filter((tool) => {
       if (taken.has(tool.name)) {
         problems.push(`skipped tool "${tool.name}": the name is already used.`);
@@ -214,7 +222,9 @@ export async function loadTools(dataDir: string, options: {
     const settings = Object.hasOwn(config.servers, server) ? config.servers[server] : undefined;
     if (!usable.length) missing.push({ name: server, id: settings ? serverId(settings) : "" });
     else if (settings) servers.push({ name: server, id: serverId(settings), tools: usable });
-  }
+  };
+  const signal = AbortSignal.timeout(options.connectTimeoutMs ?? CONNECT_MS);
+  (await Promise.all(sources.map((source) => connect(source, signal)))).forEach(admit);
   return {
     tools,
     servers,
@@ -223,7 +233,19 @@ export async function loadTools(dataDir: string, options: {
     workspace,
     unavailable,
     problems,
+    // Not the commands: one that keeps failing would be started over and over.
+    retry: async () => {
+      const wait = AbortSignal.any([stopping.signal, AbortSignal.timeout(CONNECT_MS)]);
+      const late = await Promise.all(sources.filter(([server]) => down.has(server) && config.servers[server]?.url).map((source) => connect(source, wait)));
+      const before = servers.length;
+      for (const answer of late.filter(({ server }) => !down.has(server))) {
+        missing.splice(missing.findIndex(({ name }) => name === answer.server), 1);
+        admit(answer);
+      }
+      return servers.slice(before);
+    },
     close: async () => {
+      stopping.abort();
       await Promise.allSettled(clients.map((client) => client.close()));
     },
   };
