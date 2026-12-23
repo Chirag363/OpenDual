@@ -135,6 +135,11 @@ export type MovedAppAccess = z.infer<typeof movedAppAccessSchema>;
 export type AppRoutine = z.infer<typeof appRoutineSchema>;
 export const lanes = ["normal", "realtime"] as const;
 export type Lane = (typeof lanes)[number];
+/** What the owner's Continue button sends. The host finds the request it continues, so this is all it needs. */
+export const CONTINUE_TEXT = "Continue where you left off.";
+/** Why a run ended at the limit the owner set for a counterpart. */
+export const DAILY_LIMIT = "This counterpart reached its daily token limit.";
+
 export const presenceKinds = ["desktop", "phone", "terminal", "voice", "meeting"] as const;
 /**
  * What started a run. Only the presence's kind is kept: its name is self-declared and runs go to every presence.
@@ -162,6 +167,8 @@ export const runSchema = z.object({
   origin: runOriginSchema.catch({ type: "message" }),
   createdAt: timestamp, startedAt: timestamp.nullable(), finishedAt: timestamp.nullable(),
   outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
+  /** How often the host took this run up again after a restart. */
+  resumes: z.int().positive().optional(),
 });
 export const approvalSchema = z.object({
   counterpart: z.object({ id: idSchema, name: z.string(), workspace: z.string().optional() }).optional(),

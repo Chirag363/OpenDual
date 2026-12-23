@@ -104,7 +104,7 @@ it("offers search only with web access, a model that has one, and no block on we
 it("keeps earlier usage when the database learns about searches", async () => {
   const path = join(await directory(), "host.db");
   const db = new DatabaseSync(path);
-  const before = migrations.length - 1;
+  const before = migrations.findIndex((migration) => migration.includes("usage_with_search"));
   for (const migration of migrations.slice(0, before)) db.exec(migration);
   db.exec(`PRAGMA user_version = ${before}`);
   db.prepare("INSERT INTO background_usage (counterpart_id, provider, model, kind, input_tokens, output_tokens, created_at) VALUES (?, 'codex', 'm', 'summary', 5, 6, 7)").run(DEFAULT_COUNTERPART_ID);

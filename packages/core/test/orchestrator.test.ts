@@ -235,7 +235,7 @@ it("stops a queued run before it starts and an active run through its signal", a
   expect(held.started).toEqual([first.id]);
 });
 
-it("closes a run a previous host left running and starts the run queued behind it", async () => {
+it("takes up a task a previous host left running, ahead of the run queued behind it", async () => {
   const held = heldRunner();
   const app = setup({ agent: held.runner });
   const base = { conversationId: "a", lane: "normal" as const, origin: typed, startedAt: null, finishedAt: null, outcome: null, error: null };
@@ -245,14 +245,53 @@ it("closes a run a previous host left running and starts the run queued behind i
   app.store.appendMessage("left", 1, { role: "assistant", content: [{ type: "tool_use", id: "call1", name: "search", input: {} }] });
 
   app.orchestrator.start();
-  expect(app.runs.get("left")).toMatchObject({ status: "finished", outcome: "interrupted" });
+  // The call that was cut off is not repeated: the model is told it may have run.
   expect(app.messages.slice(2).map(({ message }) => message)).toEqual([
-    { role: "user", content: [expect.objectContaining({ type: "tool_result", tool_use_id: "call1", is_error: true })] },
-    { role: "assistant", content: INTERRUPTED_NOTE },
+    { role: "user", content: [expect.objectContaining({ type: "tool_result", tool_use_id: "call1", is_error: true, content: expect.stringContaining("may or may not have run") })] },
   ]);
-  await vi.waitFor(() => expect(held.started).toEqual(["next"]));
+  await vi.waitFor(() => expect(held.started).toEqual(["left"]));
+  expect(app.runs.get("left")).toMatchObject({ status: "running", resumes: 1 });
+  held.release("left");
+  await vi.waitFor(() => expect(held.started).toEqual(["left", "next"]));
   held.release("next");
   await app.finished("next");
+});
+
+it("ends an old, worn-out or already answered task instead of taking it up", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner });
+  const day = 24 * 60 * 60_000;
+  app.clock.time = 2 * day;
+  const base = { lane: "normal" as const, origin: typed, status: "running" as const, createdAt: 1, startedAt: 1, finishedAt: null, outcome: null, error: null };
+  app.store.saveRun({ ...base, id: "old", conversationId: "a" });
+  app.store.appendMessage("old", day - 1, { role: "user", content: "Email them today." });
+  app.store.saveRun({ ...base, id: "worn", conversationId: "b", resumes: 10 });
+  app.store.appendMessage("worn", 2 * day, { role: "user", content: "Try." });
+  app.store.saveRun({ ...base, id: "answered", conversationId: "c" });
+  app.store.appendMessage("answered", 2 * day, { role: "user", content: "Hi" });
+  app.store.appendMessage("answered", 2 * day, { role: "assistant", content: [{ type: "text", text: "Hello.", citations: null }] });
+
+  app.orchestrator.start();
+  expect(["old", "worn", "answered"].map((id) => app.runs.get(id)?.outcome)).toEqual(["interrupted", "interrupted", "done"]);
+  expect(app.messages.filter(({ runId }) => runId === "old").at(-1)?.message.content).toBe(INTERRUPTED_NOTE);
+  await app.orchestrator.close();
+  expect(held.started).toEqual([]);
+});
+
+it("says how a task really ended when the host closed right after its last words", async () => {
+  const app = setup({});
+  const end = (id: string, events: object[]) => {
+    app.store.saveRun({ id, conversationId: id, lane: "normal", origin: typed, status: "running", createdAt: 1, startedAt: 1, finishedAt: null, outcome: null, error: null });
+    app.store.appendMessage(id, 1_000, { role: "user", content: "Go." });
+    app.store.appendMessage(id, 1_000, { role: "assistant", content: [{ type: "text", text: "Half done.", citations: null }] });
+    for (const event of events) app.store.appendEvent({ runId: id, conversationId: id, at: 1, data: { type: "harness.event", event: { runId: id, at: 1, ...event } as never } });
+  };
+  const answered = (stopReason: string) => ({ type: "model.response", step: 1, stopReason, outputTokens: 1, inputTokens: 1 });
+  end("paused", [{ type: "guard.tripped", guard: "budget", detail: "" }, answered("end_turn")]);
+  end("cut", [answered("max_tokens")]);
+  end("whole", [{ type: "guard.tripped", guard: "budget", detail: "" }, { type: "run.started", provider: "p" }, answered("end_turn")]);
+  app.orchestrator.start();
+  expect(["paused", "cut", "whole"].map((id) => app.runs.get(id)?.outcome)).toEqual(["budget", "truncated", "done"]);
 });
 
 it("turns a runner crash or a broken system prompt into a host error that says why", async () => {
@@ -267,13 +306,16 @@ it("turns a runner crash or a broken system prompt into a host error that says w
   expect(agent).not.toHaveBeenCalled();
 });
 
-it("stops active runs on close, waits for them, and takes no new triggers", async () => {
+it("leaves active runs to be taken up after close, except one the owner stopped, and takes no new triggers", async () => {
   const held = heldRunner();
   const app = setup({ agent: held.runner });
   const run = app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Hi" })!;
-  await vi.waitFor(() => expect(held.started).toEqual([run.id]));
+  const stopped = app.orchestrator.submit({ conversationId: "b", origin: typed, text: "Never mind" })!;
+  await vi.waitFor(() => expect(held.started).toEqual([run.id, stopped.id]));
+  app.orchestrator.stop(app.runs.get(stopped.id)!);
   await app.orchestrator.close();
-  expect(app.runs.get(run.id)).toMatchObject({ status: "finished", outcome: "stopped" });
+  expect(app.runs.get(run.id)).toMatchObject({ status: "running", outcome: null });
+  expect(app.runs.get(stopped.id)).toMatchObject({ status: "finished", outcome: "stopped" });
   expect(app.orchestrator.submit({ conversationId: "a", origin: typed, text: "Again" })).toBeUndefined();
 });
 

@@ -9,6 +9,8 @@ import type { SqliteStore } from "./sqlite-store.ts";
 export const IDLE_SUMMARY_MS = 10 * 60 * 1_000;
 const SUMMARY_CHECK_MS = 60 * 1_000;
 const SUMMARY_TIMEOUT_MS = 45_000;
+/** How long to leave a chat alone after its summary failed, so one that cannot work is not paid for every minute. */
+const RETRY_AFTER_MS = 60 * 60 * 1_000;
 
 /** Uses the configured cheaper/fast model for background work when available, otherwise the Dual's own model. */
 export function backgroundSettings(settings: Settings): Settings {
@@ -41,6 +43,8 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
   const checkMs = options.checkMs ?? SUMMARY_CHECK_MS;
   const redact = options.redact ?? ((text) => text);
   const stopped = new AbortController();
+  /** When each failed chat may be tried again, by the run its summary would reach. */
+  const failed = new Map<string, number>();
   let running = false;
   let queued: { onlyCounterpart?: string; excludeConversationId?: string } | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -51,11 +55,18 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
       return;
     }
     running = true;
+    const warn = (error: unknown) => {
+      if (stopped.signal.aborted) return;
+      const detail = redact(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 300);
+      console.warn(`OpenDual could not summarize an earlier chat: ${detail}.`);
+    };
     try {
+      for (const [runId, retryAt] of failed) if (retryAt <= now()) failed.delete(runId);
       const pending = store.memory.chatsToSummarize({
         idleBefore: now() - idleMs,
         onlyCounterpart: trigger.onlyCounterpart,
         excludeConversationId: trigger.excludeConversationId,
+        skipRuns: [...failed.keys()],
       });
       for (const item of pending) {
         if (stopped.signal.aborted) break;
@@ -68,7 +79,14 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
         const chosen = backgroundSettings(base);
         const input = [...(item.previousSummary ? [previousSummaryNote(item.previousSummary)] : []), ...item.messages];
         const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
-        const result = await summarizeConversation(options.provider(chosen), input, signal);
+        failed.set(item.throughRunId, now() + RETRY_AFTER_MS);
+        let result;
+        try {
+          result = await summarizeConversation(options.provider(chosen), input, signal);
+        } catch (error) {
+          warn(error);
+          continue;
+        }
         store.recordBackgroundUsage({
           counterpartId: item.counterpartId,
           provider: chosen.provider,
@@ -86,12 +104,10 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
           oneLine: oneLineSummary(result.summary),
           updatedAt: now(),
         });
+        failed.delete(item.throughRunId);
       }
     } catch (error) {
-      if (!stopped.signal.aborted) {
-        const detail = redact(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 300);
-        console.warn(`OpenDual could not summarize an earlier chat: ${detail}.`);
-      }
+      warn(error);
     } finally {
       running = false;
       if (queued && !stopped.signal.aborted) {

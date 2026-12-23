@@ -32,13 +32,13 @@ export function killTree(child: ChildProcess): void {
 }
 
 export interface ShellOptions {
-  /** Below the loop's tool timeout, so the model still gets the output so far. */
+  /** How long a command may run. The tool's own limit is a little longer, so the model still gets the output so far. */
   timeoutMs?: number;
   maxOutputChars?: number;
 }
 
 export function shellTool(cwd: string, options: ShellOptions = {}): Tool {
-  const timeoutMs = options.timeoutMs ?? 25_000;
+  const timeoutMs = options.timeoutMs ?? 10 * 60_000;
   const maxOutput = options.maxOutputChars ?? 20_000;
   return defineTool({
     name: "run_shell",
@@ -46,6 +46,8 @@ export function shellTool(cwd: string, options: ShellOptions = {}): Tool {
       + `The owner approves every command. Stops after ${Math.round(timeoutMs / 1000)} s.`,
     actionClass: "external",
     alwaysAsk: true,
+    repeatable: true,
+    timeoutMs: timeoutMs + 10_000,
     input: z.object({ command: z.string().min(1).max(8000).describe("The command line to run") }),
     run: ({ command }, { signal }) => new Promise<string>((resolve, reject) => {
       signal.throwIfAborted();

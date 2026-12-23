@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import type { CounterpartProfile, Inbox } from "@opendual/protocol";
-import { words } from "@opendual/conversation";
+import { endingText } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const when = (at: number) => new Date(at).toDateString() === new Date().toDateString() ? time.format(at) : day.format(at);
-const outcomeText = (outcome: string | null) => outcome === "done" ? "Done" : outcome === "stopped" ? "Stopped by you" : words(outcome ?? "Finished");
 
 /** One place for what needs the owner and what finished, across every counterpart. */
 export function InboxPanel({ inbox, profiles, open, close }: {
@@ -55,7 +54,7 @@ export function InboxPanel({ inbox, profiles, open, close }: {
         <section aria-labelledby="inbox-recent">
           <h3 id="inbox-recent">Recent work</h3>
           {recent.length > 0
-            ? <div className="row-list">{recent.map((item) => row(item.runId, item, `${outcomeText(item.outcome)} · ${when(item.finishedAt)}`,
+            ? <div className="row-list">{recent.map((item) => row(item.runId, item, `${endingText(item.outcome)} · ${when(item.finishedAt)}`,
               item.outcome === "done" || item.outcome === "stopped" ? undefined : "status-waiting"))}</div>
             : <p className="panel-note">Nothing finished yet.</p>}
         </section>

@@ -114,6 +114,14 @@ test("usage counts a counterpart's own messages and tokens within the window", (
     add(other.id, 100, { type: "message" }, 7);
     expect(store.usage(DEFAULT_COUNTERPART_ID, 50)).toEqual({ messages: 1, inputTokens: 30, outputTokens: 4 });
     expect(store.usage(other.id, 50)).toEqual({ messages: 1, inputTokens: 14, outputTokens: 2 });
+    // A task that began before the window still counts for what it uses inside it.
+    const chat = store.createConversation({ id: randomUUID(), title: "Long", createdAt: 1, counterpartId: other.id });
+    const long = runSchema.parse({ id: randomUUID(), conversationId: chat.id, lane: "normal", origin: { type: "message" }, status: "running",
+      createdAt: 1, startedAt: 1, finishedAt: null, outcome: null, error: null });
+    store.saveRun(long);
+    for (const at of [1, 60]) store.appendEvent({ runId: long.id, conversationId: chat.id, at, data: { type: "harness.event", event: {
+      runId: long.id, at, type: "model.response", step: 1, stopReason: null, inputTokens: 100, outputTokens: 0 } } });
+    expect(store.usage(other.id, 50)).toEqual({ messages: 1, inputTokens: 114, outputTokens: 2 });
   } finally {
     store.close();
   }

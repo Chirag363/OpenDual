@@ -1,13 +1,14 @@
 // The OpenDual agent loop: model turn → tool calls (validated, gated, time-boxed) → results → next turn,
 // until the model ends its turn or a guard ends the run. History is append-only.
 import { gate, DEFAULT_POLICY, type Approver, type Policy } from "./policy.ts";
-import { ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
+import { historyChars } from "./attachments.ts";
+import { callKey, pause, ProviderBreaker, RunGuards, untilAborted, whenAborted } from "./guards.ts";
 import type { CallRecord, ReplyChecker } from "./reply-checks.ts";
 import { toolSpec, type Tool } from "./tools.ts";
 
 const ACTION_CLASSES = new Set<unknown>(["read", "write", "external", "commitment"]);
 import {
-  DAILY_LIMIT, DEFAULT_LIMITS, ProviderError,
+  DAILY_LIMIT, DEFAULT_LIMITS, ProviderError, TASK_PAUSED,
   type EventSink, type Limits, type Message, type MessageParam, type Outcome, type Provider, type RunEvent,
   type ToolResultBlock, type ToolUseBlock, type TurnRequest,
 } from "./types.ts";
@@ -16,7 +17,10 @@ export interface RunOptions {
   runId?: string;
   provider: Provider;
   system: string;
-  /** The conversation through the latest user message, optionally prepared once within the run deadline. */
+  /**
+   * The conversation through the latest user message. A function is called again when the conversation has grown past
+   * `maxHistoryChars`, and must then include every message this run has added (see `onMessage`).
+   */
   history: readonly MessageParam[] | ((request: HistoryRequest) => Promise<readonly MessageParam[]>);
   tools?: readonly Tool[];
   policy?: Policy;
@@ -37,6 +41,12 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** Tokens left in the owner's daily limit, read before every model call so chats running side by side share it. */
   tokensLeft?: () => number;
+  /** How long to wait before each new try when the model fails during work that is under way. None by default. */
+  retryDelaysMs?: readonly number[];
+  /** What this run logged before a restart. Its work counts as under way, and what it used and sent still counts. */
+  resumed?: readonly RunEvent[];
+  /** When the run has to stop itself, let the model say in one more turn what is done and what it needs. */
+  wrapUp?: boolean;
   now?: () => number;
 }
 
@@ -77,6 +87,28 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   /** The reply a check held back, the note about it, and how many messages the run had added by then. */
   let held: { reply: MessageParam; note: MessageParam; at: number } | undefined;
 
+  const before = new Map<string, { input: unknown; entry: CallRecord }>();
+  for (const event of options.resumed ?? []) {
+    if (event.type === "model.response") {
+      guards.steps += 1;
+      guards.inputTokens += event.inputTokens;
+      guards.outputTokens += event.outputTokens;
+    } else if (event.type === "tool.call") {
+      const entry: CallRecord = { tool: event.tool, ok: false, changes: false };
+      record.push(entry);
+      before.set(event.callId, { input: event.input, entry });
+    } else if (event.type === "policy.decision" && (event.result === "allowed" || event.result === "approved")) {
+      const call = before.get(event.callId);
+      if (!call) continue;
+      call.entry.changes = event.actionClass !== "read";
+      const outward = event.actionClass === "external" || event.actionClass === "commitment";
+      if (outward && !tools.get(event.tool)?.repeatable) guards.repeated(callKey(event.tool, call.input), false);
+    } else if (event.type === "tool.result") {
+      const call = before.get(event.callId);
+      if (call) call.entry.ok = !event.isError;
+    }
+  }
+
   type Body = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, "runId" | "at"> : never) : never;
   const emit = (event: Body) => {
     try {
@@ -111,7 +143,8 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     const expired = guards.deadline(deadline.signal.aborted);
     return expired && trip(expired);
   };
-  const timer = setTimeout(() => deadline.abort(), Math.max(0, Math.min(limits.deadlineMs, 2_147_483_647)));
+  // A timer cannot run longer than this; the guard's own clock covers a deadline that far away.
+  const timer = limits.deadlineMs <= 2_147_483_647 ? setTimeout(() => deadline.abort(), Math.max(0, limits.deadlineMs)) : undefined;
   try {
     return await runLoop();
   } finally {
@@ -121,60 +154,127 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   async function runLoop(): Promise<RunResult> {
     emit({ type: "run.started", provider: options.provider.id });
     let history = typeof options.history === "function" ? undefined : options.history;
+    /** How many added messages `history` already holds, and the size at which to prepare it again. */
+    let kept = 0;
+    let refreshAt = limits.maxHistoryChars;
+    let retries = 0;
+    const messages = () => [...(history ?? []), ...(held && held.at >= kept
+      ? [...added.slice(kept, held.at), held.reply, held.note, ...added.slice(held.at)] : added.slice(kept))];
+    /** Waits before trying the model again. False when nothing is under way yet or the tries are used up. */
+    const retry = async () => {
+      const delay = added.length || options.resumed ? options.retryDelaysMs?.[retries] : undefined;
+      if (delay === undefined) return false;
+      retries += 1;
+      await pause(delay, signal);
+      return true;
+    };
+    const used = (message: Message) => {
+      guards.steps += 1;
+      guards.outputTokens += message.usage.output_tokens;
+      const { input_tokens: fresh, cache_creation_input_tokens: cached, cache_read_input_tokens: reused } = message.usage;
+      // Anthropic counts cached prompt tokens apart; together they are what the model read.
+      const inputTokens = fresh + (cached ?? 0) + (reused ?? 0);
+      guards.inputTokens += inputTokens;
+      emit({ type: "model.response", step: guards.steps, stopReason: message.stop_reason, outputTokens: message.usage.output_tokens, inputTokens });
+    };
+    /** Ends a run that has to stop itself. The model first tells the owner where things stand, when it still can. */
+    const giveUp = async (tripped: { guard: Outcome; detail: string }): Promise<RunResult> => {
+      // Logged first, so a host that closes during the last words still knows why the run ended.
+      emit({ type: "guard.tripped", ...tripped });
+      if (options.wrapUp && (added.length || options.resumed)) {
+        try {
+          // A task taken up again can be over its limit before its first turn. It must still see its own work.
+          if (!history && typeof options.history === "function") {
+            history = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
+          }
+          const limit = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
+          const message = await untilAborted(() => options.provider.turn({
+            system: options.system, messages: [...messages(), { role: "user", content: stopNote(tripped.guard) }], tools: specs,
+            maxTokens: WRAP_UP_TOKENS, signal: limit, onText: options.onText && ((delta) => { if (!signal.aborted) options.onText?.(delta); }),
+          }), limit);
+          used(message);
+          const text = textOf(message.content);
+          // Only its words: a call it still makes is not run, so it must not be in the conversation either.
+          if (text && message.stop_reason !== "refusal") append({ role: "assistant", content: [{ type: "text", text }] });
+        } catch {
+          // The run ends the same way without the explanation.
+        }
+      }
+      return interrupted() ?? finish(tripped.guard, tripped.guard === "budget" && options.wrapUp ? TASK_PAUSED : undefined);
+    };
     while (true) {
       const ended = interrupted();
       if (ended) return ended;
       const tripped = guards.beforeTurn();
-      if (tripped) return trip(tripped);
+      if (tripped) return giveUp(tripped);
       if (options.tokensLeft && options.tokensLeft() <= 0) {
         emit({ type: "guard.tripped", guard: "budget", detail: "daily token limit" });
         return finish("budget", DAILY_LIMIT);
       }
-      if (!breaker.allows()) return finish("provider_unavailable");
+      if (!breaker.allows()) {
+        if (await retry()) continue;
+        return finish("provider_unavailable");
+      }
 
-      if (typeof options.history === "function" && !history) {
+      const size = history ? historyChars(messages()) : Infinity;
+      if (typeof options.history === "function" && size >= refreshAt) {
         // Tokens spent preparing history (compaction) count toward this run's budget.
-        history = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
+        const prepared = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
+        const length = historyChars(prepared);
+        if (!history || length < size) {
+          history = prepared;
+          kept = added.length;
+          // Reasoning is only valid after the exact conversation it was written in.
+          if (held?.reply.role === "assistant" && Array.isArray(held.reply.content)) {
+            held.reply = { role: "assistant", content: held.reply.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking") };
+          }
+        }
+        // When it could not be made shorter, try again only once there is clearly more to summarize.
+        refreshAt = Math.max(limits.maxHistoryChars, Math.min(length, size) * 1.1);
         const cancelled = interrupted();
         if (cancelled) return cancelled;
         const exhausted = guards.beforeTurn();
-        if (exhausted) return trip(exhausted);
+        if (exhausted) return giveUp(exhausted);
       }
 
       let message: Message;
       let streamedText = false;
       try {
+        const turn = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
         message = await untilAborted(() => options.provider.turn({
           system: options.system,
-          messages: [...(history ?? []), ...(held ? [...added.slice(0, held.at), held.reply, held.note, ...added.slice(held.at)] : added)],
+          messages: messages(),
           tools: specs,
-          maxTokens: Math.min(limits.maxTokensPerTurn, limits.maxOutputTokens - guards.outputTokens),
-          signal,
+          // A run that can check in goes a little over instead: a turn cut short could lose the file it was writing.
+          maxTokens: options.wrapUp ? limits.maxTokensPerTurn : Math.min(limits.maxTokensPerTurn, limits.maxOutputTokens - guards.outputTokens),
+          signal: turn,
           onText: options.onText && ((delta) => {
             if (!delta || signal.aborted || guards.deadline()) return;
             streamedText = true;
             options.onText?.(delta);
           }),
-        }), signal);
+        }), turn);
         breaker.success();
+        retries = 0;
       } catch (error) {
         const aborted = interrupted();
         if (aborted) return aborted;
-        if (!(error instanceof ProviderError && !error.transient)) breaker.failure();
+        if (!(error instanceof ProviderError && !error.transient)) {
+          // Once per run: tries of one task must not shut out the other chats on this provider.
+          if (!retries) breaker.failure();
+          if (await retry()) {
+            // The reply starts again, so whoever shows it live drops what they have.
+            if (streamedText) emit({ type: "run.started", provider: options.provider.id });
+            continue;
+          }
+        }
         const detail = error instanceof Error ? error.message : String(error);
         return finish("provider_error", options.redactProviderError?.(detail) ?? detail);
       }
 
       const tooLate = interrupted();
       if (tooLate) return tooLate;
-      guards.steps += 1;
-      guards.outputTokens += message.usage.output_tokens;
-      const { input_tokens: fresh, cache_creation_input_tokens: cached, cache_read_input_tokens: reused } = message.usage;
-      emit({
-        type: "model.response", step: guards.steps, stopReason: message.stop_reason, outputTokens: message.usage.output_tokens,
-        // Anthropic counts cached prompt tokens apart; together they are what the model read.
-        inputTokens: fresh + (cached ?? 0) + (reused ?? 0),
-      });
+      used(message);
 
       const calls = message.content.filter((block): block is ToolUseBlock => block.type === "tool_use");
       const stop = message.stop_reason;
@@ -200,7 +300,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       append({ role: "user", content: batch.results });
       const cancelled = interrupted();
       if (cancelled) return cancelled;
-      if (batch.tripped) return trip(batch.tripped);
+      if (batch.tripped) return giveUp(batch.tripped);
     }
   }
 
@@ -220,7 +320,6 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   async function runTools(calls: ToolUseBlock[], step: number) {
     const results: ToolResultBlock[] = [];
     const pending: Array<Promise<void>> = [];
-    let repeated: string | undefined;
     /** Per call: true/false for a tool that ran or failed to; undefined when the owner or a stop kept it from running. */
     const errors: Array<boolean | undefined> = [];
     const notRun = (call: ToolUseBlock, index: number, why: string, started: number) => {
@@ -254,11 +353,6 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         done(call, index, `Unknown tool "${call.name}".`, true, started);
         continue;
       }
-      if (guards.repeated(call.name, call.input)) {
-        repeated ??= call.name;
-        done(call, index, `Not run: this exact call was already made ${limits.maxRepeatCalls} times.`, true, started);
-        continue;
-      }
       const parsed = tool.input.safeParse(call.input);
       if (!parsed.success) {
         done(call, index, `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")}`, true, started);
@@ -270,6 +364,12 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         ? await untilAborted(async () => tool.classify!(parsed.data, { signal, runId }), signal).catch(() => tool.actionClass)
         : tool.actionClass;
       const actionClass = ACTION_CLASSES.has(classified) ? classified : tool.actionClass;
+      const key = callKey(call.name, call.input);
+      const reads = actionClass === "read" || tool.repeatable === true;
+      if (guards.repeated(key, reads || actionClass === "write")) {
+        done(call, index, "Not run: this exact call was already made several times. Use what it returned, or go about it another way.", true, started);
+        continue;
+      }
       const gated = await gate(policy, options.approver, {
         tool: tool.name, actionClass, input: parsed.data, ...(tool.alwaysAsk ? { alwaysAsk: tool.alwaysAsk } : {}),
       }, signal);
@@ -287,6 +387,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       entry.changes = actionClass !== "read";
       pending.push(execute(tool, parsed.data).then(({ content, isError }) => {
         entry.ok = !isError;
+        if (reads && !isError) guards.answered(key, content);
         done(call, index, content, isError, started);
       }));
     }
@@ -294,8 +395,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
 
     let tripped: { guard: Outcome; detail: string } | undefined;
     for (const isError of errors) if (isError !== undefined) tripped ??= guards.toolResult(isError);
-    if (repeated) tripped = { guard: "loop_detected", detail: `"${repeated}" called with the same input more than ${limits.maxRepeatCalls} times` };
-    return { results, tripped };
+    return { results, tripped: guards.stuck() ?? tripped };
   }
 
   async function execute(tool: Tool, input: unknown): Promise<{ content: string; isError: boolean }> {
@@ -312,9 +412,24 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       return { content, isError: false };
     } catch (error) {
       if (timeout.aborted && !signal.aborted) return { content: `Timed out after ${timeoutMs} ms.`, isError: true };
+      if (signal.aborted) return { content: INTERRUPTED_CALL, isError: true };
       return { content: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true };
     }
   }
+}
+
+/** The result of a call that was under way when the run stopped. The model must not take it for a plain failure. */
+export const INTERRUPTED_CALL = "Interrupted: OpenDual stopped before this tool reported a result. It may or may not have run. "
+  + "Check whether it took effect before doing it again.";
+
+const WRAP_UP_TOKENS = 16_000;
+
+/** Asks for a last word when a run has to stop itself. It is sent with that turn only and never saved. */
+function stopNote(guard: Outcome): string {
+  const why = guard === "budget" ? "it has used a lot of tokens and must check in with the owner before going on"
+    : guard === "loop_detected" ? "it keeps repeating the same calls without getting further" : "too many tool calls failed in a row";
+  return `[Note from the OpenDual host, not a message from the owner] This task is pausing now because ${why}. Do not call any tools. `
+    + "Tell the owner in a few plain sentences what is done, what is left, and what you need from them, if anything. They can tell you to continue.";
 }
 
 /** Why a call did not run, so the reply can say it as it was: an owner's no is not a missing permission. */

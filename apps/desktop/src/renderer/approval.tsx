@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { approvalPreview, approvalTitle, words } from "@opendual/conversation";
+import { approvalPreview, approvalTitle, timeLeft, words } from "@opendual/conversation";
 import type { Approval, ApprovalDecision, CounterpartChoice, CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { ProposalBody, proposalOf } from "./proposal.tsx";
@@ -26,7 +26,7 @@ export function ApprovalCard({ approval, decide, allow, who, creating }: {
     return () => clearInterval(timer);
   }, [pending]);
   const seconds = Math.max(0, Math.ceil((approval.expiresAt - now) / 1000));
-  const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const countdown = timeLeft(seconds);
   const preview = approvalPreview(approval);
 
   const proposal = creating && proposalOf(approval);

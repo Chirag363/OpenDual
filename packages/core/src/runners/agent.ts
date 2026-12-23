@@ -8,6 +8,9 @@ import type { ReplyChecker } from "../reply-checks.ts";
 import type { Tool } from "../tools.ts";
 import type { Provider } from "../types.ts";
 
+/** Waits out a model outage of about half an hour once a task is under way, such as a lost connection. */
+const RETRY_DELAYS_MS = [5_000, 30_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000];
+
 export interface AgentRunnerOptions {
   provider: (settings: Settings) => Provider;
   memory: Pick<Memory, "history">;
@@ -17,6 +20,8 @@ export interface AgentRunnerOptions {
   redactProviderError?: (message: string) => string;
   /** Checks on final replies. Reminders and follow-up drafts are skipped: they only deliver text. */
   replyChecks?: { check: ReplyChecker; correct: boolean };
+  /** Only tests change these. */
+  retryDelaysMs?: readonly number[];
 }
 
 export function agentRunner(options: AgentRunnerOptions): Runner {
@@ -34,6 +39,7 @@ export function agentRunner(options: AgentRunnerOptions): Runner {
       signal: context.signal,
       // A reminder is a few words the owner is waiting for, so it arrives even past the limit.
       tokensLeft: context.kind === "reminder" ? undefined : context.tokensLeft,
+      retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS, resumed: context.earlier, wrapUp: true,
       redactProviderError: options.redactProviderError,
       replyChecks: context.kind === "follow_up" || context.kind === "reminder" ? undefined : options.replyChecks,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent, approver: context.approve,
