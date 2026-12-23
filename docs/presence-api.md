@@ -1,6 +1,6 @@
 # Presence API
 
-A presence is how the Dual shows up: the desktop app, the phone, the terminal, and later voice and a meeting (Claude Meet). Every presence uses this one contract. The schemas live in `packages/protocol/src/presence.ts`, and the host implements them in `apps/host/src/host.ts`.
+A presence is how the Dual shows up: the desktop app, the phone, the terminal, and later voice. Every presence uses this one contract. The schemas live in `packages/protocol/src/presence.ts`, and the host implements them in `apps/host/src/host.ts`.
 
 The host listens on loopback only and every request carries the host token (`Authorization: Bearer <token>`). A phone never calls the host directly: the companion receives its sealed requests and calls the presence API for it.
 
@@ -46,7 +46,7 @@ Every local presence currently shares the one host token, so a capability is a d
 | `meeting.ended` | `conversationId`, `meetingId` | no | `501` for now |
 | `meeting.question` | `conversationId`, `meetingId`, `from`, `text` | no | `501` for now |
 
-Meeting events are part of the contract, so Claude Meet can build against them. The host answers `501` until the Claude Meet integration exists.
+Meeting events are for a meeting app that calls the host. Nothing sends them yet, so the host answers `501`. Meetings through OpenMeet don't need them: OpenMeet is an MCP server, and the host calls it. See [how that works](architecture.md#how-the-harness-is-connected-today).
 
 Other answers: `400` for a body that does not match the contract (including a meeting presence that declares `owner`), `403` for an owner event from a presence without `owner`, `404` for an unknown conversation, run or approval, and `503` when the host is shutting down.
 
@@ -60,7 +60,7 @@ Once approved, the counterpart's id is the approval's id, the approval carries t
 
 The host turns owner messages and speech into triggers for the orchestrator in `packages/core`, and passes stops and approval answers to it.
 
-Each run records what started it as its `origin`, sent with every `run.updated`: `message` or `speech` with the presence `kind` (never its name, which is self-declared and would reach every presence), `schedule` with the routine's kind, `hand_off` for work a live turn handed off, or `connector` with the app and event (such as `gmail` and `new_email`) for work an app event started. Handed-off and connector work asks before every write, external or commitment action, whatever the owner's policy allows.
+Each run records what started it as its `origin`, sent with every `run.updated`: `message` or `speech` with the presence `kind` (never its name, which is self-declared and would reach every presence), `schedule` with the routine's kind, `hand_off` for work a live turn handed off, or `connector` with the app and event (such as `gmail` and `new_email`) for work an app event started. A question in a meeting is `speech` with the kind `meeting`, and the notes afterwards are `connector` with `openmeet` and `meeting_ended`. Handed-off and connector work asks before every write, external or commitment action, whatever the owner's policy allows.
 
 Each conversation has two lanes, each running one run at a time. Typed messages go to the `normal` lane. Speech goes to the `realtime` lane: a fast model gives a short reply, so it never waits behind a long run. Speech turns that are still waiting are stopped and their words join the newest one, so the reply answers the whole thought. A live turn sees the owner's requests and the assistant's text replies, without raw tool calls or results. Those replies can still quote fetched content such as an email. When it needs more work, it hands the task to a new run in the normal lane, which asks the owner before every action that changes something. A read policy of `ask` does not stop hand-offs; denying reads, or `hand_off` itself, does.
 
@@ -84,8 +84,8 @@ Each frame is a `StreamEvent`: `{ seq, runId, conversationId, at, data }`. The h
 | `approval.updated` | An approval request, or its resolution | `owner` |
 | `harness.event` | Run internals: model steps, tool calls, guards, reply checks. After a `reply.checked` event with `corrected: true`, drop the reply text streamed so far: the model is writing it again | `owner` |
 
-Nothing produces `say` or `show` yet: live replies stream as `text.delta`, so a presence needs `text` to receive them. `say` and `show` arrive with the meeting integration. Until permissions exist, the Dual never speaks or sends anything in a meeting on its own: what it would say is shown to the owner first.
+Nothing produces `say` or `show` yet: live replies stream as `text.delta`, so a presence needs `text` to receive them. What the Dual says in a meeting goes to OpenMeet, not out here.
 
 ## Not yet
 
-- Meeting events are accepted by the contract but not handled yet.
+- Meeting events are accepted by the contract but not handled.

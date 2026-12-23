@@ -22,6 +22,7 @@ Keep each file as its owner made it: no recolouring or stretching. The file name
 | `linear.svg` (Linear) | https://linear.app/brand | https://static.linear.app/design-assets/Linear-Brand-Assets.zip?v=3 |
 | `lmstudio.svg` (LM Studio) | https://lmstudio.ai/brand | https://lmstudio.ai/assets/marketing/brand/download/logos/lm-studio-icon-color.svg |
 | `mistral.svg` (Mistral AI) | https://mistral.ai/brand/ | https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/mistral-color.svg |
+| `openmeet.svg` (OpenMeet) | https://github.com/Chirag363/OpenMeet/blob/main/LICENSE | https://github.com/Chirag363/OpenMeet/blob/main/apps/web/src/app/icon.svg |
 | `openrouter.svg` (OpenRouter) | https://openrouter.ai/brand/ | https://openrouter.ai/brand/logos/transparent/glyph/svg/glyph-grape.svg |
 | `telegram.svg` (Telegram) | https://telegram.org/press | https://telegram.org/file/464001088/1/bI7AJLo7oX4.287931.zip/374fe3b0a59dc60005 |
 | `todoist.svg` (Todoist) | https://developer.todoist.com/api/v1/ | https://www.todoist.com/brand-assets/todoist-logo.zip |

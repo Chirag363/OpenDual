@@ -1,7 +1,7 @@
 // OpenDual's feature guide: the one text behind the opendual_help tool and docs/guide.md, which a test writes from it.
 // Describe only what works today, with the names the app shows.
 
-export const topicIds = ["models", "apps", "automations", "bots", "files", "web", "browser", "memory", "phone", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
+export const topicIds = ["models", "apps", "meetings", "automations", "bots", "files", "web", "browser", "memory", "phone", "server", "tools", "spending", "privacy", "problems", "limits"] as const;
 
 export const guide: readonly { id: (typeof topicIds)[number]; title: string; text: string }[] = [
   { id: "models", title: "Choose a model", text: `1. Open **Settings → Model** and pick a provider.
@@ -16,6 +16,18 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 To use more than one account of an app, such as a work and a personal Gmail, click the connected app, choose **Add account** and give it a name. Each bot can use one or both.
 
 If an account stops working, click the app and choose **Sign in again**. The bots and automations that used it keep it. Apps you connected inside ChatGPT are not used here.` },
+  { id: "meetings", title: "Join meetings", text: `Your Dual can take part in Google Meet and Zoom calls through [OpenMeet](https://github.com/Chirag363/OpenMeet), a free program you run yourself. To set it up:
+
+1. In OpenMeet, open **Agents** and add your Dual. It shows an address and a token.
+2. Here, open **Settings → MCP servers**, click **OpenMeet** and paste both.
+
+Then ask your Dual, for example "join https://meet.google.com/abc-defg-hij, it's the budget review". Or start the call in OpenMeet and bring your Dual in from the call's page there. Someone in the call may have to let the bot in. People ask your Dual something by saying its name.
+
+Each call gets its own chat here, with every question and answer, and your Dual's notes when the call ends.
+
+You choose in OpenMeet how much it may do. With **Ask me before speaking**, each reply waits for your yes on the call's page. With **Act on its own**, it answers by itself and can send the bot into a call, but what it looked up in your apps, files or memory still waits for your yes there. When someone in the call asks for work that changes or sends something, your Dual asks you here first.
+
+Only your Dual takes part, not its bots. Keep OpenDual open during the call, or run it on a server.` },
   { id: "automations", title: "Automations and reminders", text: `Ask in a chat, for example "every weekday at 8, summarize my new email", or open **Automations** in the sidebar and choose **New automation**. There you can also edit, pause, run or delete one, and see reminders.
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
@@ -82,6 +94,5 @@ Add more tools in **Settings → MCP servers**. Search the list and click one: s
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.` },
   { id: "limits", title: "What OpenDual can't do yet", text: `- Take voice messages in chat.
-- Join meetings.
 - Use a Claude subscription.` },
 ];
