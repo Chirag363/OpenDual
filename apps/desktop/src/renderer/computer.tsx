@@ -1,6 +1,6 @@
 // The Computer tab: a bot's own browser, live. The owner can watch it, take over, and choose when the bot may use it.
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
-import { ArrowLeft, ArrowRight, File, Globe, Hand, Maximize2, MonitorOff, Plus, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, File, Globe, Hand, MonitorOff, Plus, RotateCw, X } from "lucide-react";
 import { BROWSER_HEIGHT, BROWSER_WIDTH, computerOf, type BrowserAction, type BrowserInput, type BrowserState, type CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -73,7 +73,8 @@ function Screen({ name, frame, control, act }: { name: string; frame: string; co
     onPointerCancel={(event: PointerEvent) => input({ kind: "up", ...at(event) })}
     onWheel={(event: WheelEvent) => input({ kind: "wheel", ...at(event), dx: Math.max(-5_000, Math.min(5_000, event.deltaX)), dy: Math.max(-5_000, Math.min(5_000, event.deltaY)) })}
     onPaste={(event: ClipboardEvent) => { const text = event.clipboardData.getData("text/plain").slice(0, 10_000); if (text) input({ kind: "text", text }); }}
-    onKeyDown={(event: KeyboardEvent) => {
+    onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === "Escape") event.currentTarget.blur();
       const key = keyOf({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, shiftKey: event.shiftKey, altGraph: event.getModifierState("AltGraph") });
       if (!key) return;
       event.preventDefault();
@@ -82,13 +83,12 @@ function Screen({ name, frame, control, act }: { name: string; frame: string; co
 }
 
 const size = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1_000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
-const siteName = (address: string) => URL.canParse(address) ? new URL(address).hostname.replace(/^www\./, "") : "";
 
-export function Computer({ api, profile, enlarged, enlarge, paused, server, stops, disabled, problem, change }: {
+export function Computer({ api, profile, widen, paused, server, stops, disabled, problem, change }: {
   api: DesktopApi;
   profile: CounterpartProfile;
-  enlarged: boolean;
-  enlarge: (open: boolean) => void;
+  /** Gives the panel room to use a page in, until control goes back. */
+  widen: (wide: boolean) => void;
   /** Settings covers the panel, so there is nobody to show the page to. */
   paused: boolean;
   server: boolean;
@@ -146,21 +146,30 @@ export function Computer({ api, profile, enlarged, enlarge, paused, server, stop
   };
   const mode = computerOf(profile);
   const owner = state?.control === "owner";
-  const take = async () => { if (owner || await act({ type: "take" })) enlarge(true); };
-  const release = async () => { if (await act({ type: "release" })) enlarge(false); };
+  useEffect(() => {
+    if (!owner) return;
+    widen(true);
+    return () => widen(false);
+  }, [owner, widen]);
+  const take = async () => { await act({ type: "take" }); };
+  const release = async () => { await act({ type: "release" }); };
+  const blank = !state?.address;
   const status = !state?.open ? "Closed" : owner ? "You have control" : `${name} has control`;
 
   if (!state) return <div className="panel-body">{offline ? <p role="alert" className="inline-error">{offline}</p> : <SkeletonRows rows={3} label="Loading its browser" />}</div>;
   return <div className="panel-body">
     {!state.available ? <div className="screen screen-empty"><MonitorOff aria-hidden="true" />
       <p>{server ? "This server has no browser" : "Install Chrome or Edge to give your bots a browser"}</p></div>
-      : <section>
-        {state.open && frame && !enlarged ? <button type="button" className="screen-open" aria-label={`Enlarge ${name}'s browser`} onClick={() => enlarge(true)}>
-          <Screen name={name} frame={frame} control={false} act={send} /><Maximize2 aria-hidden="true" /></button>
-          : <div className="screen screen-empty"><Globe aria-hidden="true" /><p>{enlarged ? "Shown in the large view" : state.open ? "Opening" : mode === "off" ? "Its browser is off" : `Opens when ${name} needs a website`}</p></div>}
+      : <section className="browser">
+        {state.open && (owner || !blank) && <Toolbar state={state} act={act} />}
+        {state.question && <Question key={state.question.message} name={state.question.site.replace(/^www\./, "")} question={state.question}
+          answer={(accept, text) => void act({ type: "answer", accept, ...(text !== undefined && { text }) })} />}
+        {state.open && !blank && frame ? <Screen name={name} frame={frame} control={owner} act={send} />
+          : <div className="screen screen-empty"><Globe aria-hidden="true" /><p>{state.open && !blank ? "Opening" : owner ? "Type an address or a search above to start"
+            : mode === "off" ? "Its browser is off" : `Opens when ${name} needs a website`}</p></div>}
         <div className="screen-bar">
-          <span className="screen-status"><strong>{status}</strong>{state.open && siteName(state.address) && <span>{siteName(state.address)}</span>}</span>
-          {owner ? <button type="button" className="button button-line" disabled={busy} onClick={() => void release()}>Hand back</button>
+          <span className="screen-status"><strong>{status}</strong>{owner && <span>{name} waits until you hand back</span>}</span>
+          {owner ? <button type="button" className="button button-primary" disabled={busy} onClick={() => void release()}>Hand back</button>
             : mode !== "off" && <button type="button" className="button button-line" disabled={busy || disabled} onClick={() => void take()}><Hand aria-hidden="true" />Take control</button>}
         </div>
       </section>}
@@ -194,8 +203,6 @@ export function Computer({ api, profile, enlarged, enlarge, paused, server, stop
         <button type="button" className="button button-primary" disabled={busy} onClick={() => void act({ type: "clear" }).then(() => setClearing(false))}>Clear</button></div>
         : <button type="button" className="quiet-button panel-more" onClick={() => setClearing(true)}>Clear browser data</button>}
     </section>}
-
-    {enlarged && <Large name={name} state={state} frame={frame} busy={busy} error={error || offline} canTake={mode !== "off" && !disabled} act={act} send={send} take={take} release={release} close={() => enlarge(false)} />}
   </div>;
 }
 
@@ -211,36 +218,26 @@ function Question({ name, question, answer }: { name: string; question: NonNulla
   </form>;
 }
 
-/** The browser across the window, with its tabs and address. */
-function Large({ name, state, frame, busy, error, canTake, act, send, take, release, close }: {
-  name: string; state: BrowserState; frame: string; busy: boolean; error: string; canTake: boolean;
-  act: (action: BrowserAction) => Promise<boolean>; send: (action: BrowserAction) => Promise<unknown>; take: () => Promise<void>; release: () => Promise<void>; close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
+/** The browser's tabs and address. Only the owner's to use while they have control. */
+function Toolbar({ state, act }: { state: BrowserState; act: (action: BrowserAction) => Promise<boolean> }) {
   const [address, setAddress] = useState<string>();
   const owner = state.control === "owner";
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="browser-window" aria-label={`${name}'s browser`} onCancel={(event) => { event.preventDefault(); close(); }}>
-    <div className="browser-tabs">
+  return <div className="browser-bar">
+    {(owner || state.tabs.length > 1) && <div className="browser-tabs">
       {state.tabs.map((tab, index) => <span className="browser-tab" key={index} data-active={tab.active || undefined}>
         <button type="button" aria-pressed={tab.active} title={tab.title} disabled={!owner} onClick={() => void act({ type: "selectTab", tab: index })}>{tab.title}</button>
         {owner && state.tabs.length > 1 && <button type="button" aria-label={`Close ${tab.title}`} onClick={() => void act({ type: "closeTab", tab: index })}><X aria-hidden="true" /></button>}
       </span>)}
       {owner && <button type="button" className="icon-button" aria-label="New tab" onClick={() => void act({ type: "newTab" })}><Plus aria-hidden="true" /></button>}
-      <button type="button" className="icon-button browser-close" aria-label="Close large view" onClick={close}><X aria-hidden="true" /></button>
-    </div>
+    </div>}
     <form className="browser-address" onSubmit={(event) => { event.preventDefault(); if (address?.trim()) void act({ type: "go", address: address.trim() }).then(() => setAddress(undefined)); }}>
-      <button type="button" className="icon-button" aria-label="Back" disabled={!owner} onClick={() => void act({ type: "back" })}><ArrowLeft aria-hidden="true" /></button>
-      <button type="button" className="icon-button" aria-label="Forward" disabled={!owner} onClick={() => void act({ type: "forward" })}><ArrowRight aria-hidden="true" /></button>
-      <button type="button" className="icon-button" aria-label="Reload" disabled={!owner} onClick={() => void act({ type: "reload" })}><RotateCw aria-hidden="true" /></button>
-      <input aria-label="Address" spellCheck={false} placeholder="Search or enter an address" readOnly={!owner} value={address ?? state.address}
+      {owner && <>
+        <button type="button" className="icon-button" aria-label="Back" onClick={() => void act({ type: "back" })}><ArrowLeft aria-hidden="true" /></button>
+        <button type="button" className="icon-button" aria-label="Forward" onClick={() => void act({ type: "forward" })}><ArrowRight aria-hidden="true" /></button>
+        <button type="button" className="icon-button" aria-label="Reload" onClick={() => void act({ type: "reload" })}><RotateCw aria-hidden="true" /></button>
+      </>}
+      <input key={owner ? "owner" : "bot"} autoFocus={owner && !state.address} aria-label="Address" spellCheck={false} placeholder="Search or enter an address" readOnly={!owner} value={address ?? state.address}
         onFocus={(event) => event.target.select()} onChange={(event) => setAddress(event.target.value)} onBlur={() => setAddress(undefined)} />
-      <span className="browser-control">{!state.open ? "Closed" : owner ? "You have control" : `${name} has control`}</span>
-      {owner ? <button type="button" className="button button-primary" disabled={busy} onClick={() => void release()}>Hand back</button>
-        : canTake && <button type="button" className="button button-primary" disabled={busy} onClick={() => void take()}>Take control</button>}
     </form>
-    {error && <p role="alert" className="inline-error">{error}</p>}
-    {state.question && <Question key={state.question.message} name={state.question.site.replace(/^www\./, "")} question={state.question} answer={(accept, text) => void act({ type: "answer", accept, ...(text !== undefined && { text }) })} />}
-    <div className="browser-page">{state.open && frame ? <Screen name={name} frame={frame} control={owner} act={send} /> : <p className="panel-note">{state.open ? "Opening" : "The browser is closed"}</p>}</div>
-  </dialog>;
+  </div>;
 }

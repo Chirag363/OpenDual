@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
+import { Archive, Maximize2, Minimize2, Pencil, Plug, RotateCcw, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type Dual, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
@@ -25,7 +25,7 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return id === "default" ? "ChatGPT" : id;
 }
 
-export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat, enlarged, enlarge, server }: {
+export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat, full, setFull, widen, server }: {
   api: DesktopApi;
   dual: Dual | null | undefined;
   openDual: () => void;
@@ -49,8 +49,10 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
   paused: boolean;
   openApps: () => void;
   openChat: (conversationId: string) => void;
-  enlarged: boolean;
-  enlarge: (open: boolean) => void;
+  /** The panel covers the chat. */
+  full: boolean;
+  setFull: (full: boolean) => void;
+  widen: (wide: boolean) => void;
   /** The window shows a server, whose files this computer cannot open. */
   server: boolean;
 }) {
@@ -104,6 +106,8 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
             <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name[0]!.toUpperCase() + name.slice(1)}</button>
           ))}
         </div>
+        <button type="button" className="icon-button" aria-label={full ? "Shrink panel" : "Expand panel"} title={full ? "Shrink panel" : "Expand panel"} aria-pressed={full} onClick={() => setFull(!full)}>
+          {full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</button>
         <button type="button" className="icon-button" aria-label="Close panel" onClick={close}><X aria-hidden="true" /></button>
       </header>
 
@@ -179,7 +183,7 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
         </>}
       </div>}
 
-      {tab === "computer" && profile && <Computer api={api} profile={profile} enlarged={enlarged} enlarge={enlarge} paused={paused} server={server} problem={problem}
+      {tab === "computer" && profile && <Computer api={api} profile={profile} widen={widen} paused={paused} server={server} problem={problem}
         stops={working && scoped} disabled={granting || profile.status === "archived"} change={(computer) => void save({ computer }, "Could not change this.")} />}
 
       {tab === "activity" && <>

@@ -13,6 +13,7 @@ import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
 import { ModelPicker } from "./model-picker.tsx";
+import { PanelEdge, ROOMY_WIDTH, savedPanelWidth, savePanelWidth } from "./panel-edge.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
 import { Routines } from "./routines.tsx";
@@ -60,8 +61,11 @@ export function App({ api }: { api: DesktopApi }) {
   const [suggestFor, setSuggestFor] = useState<string>();
   const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
-  /** The bot's browser fills the window instead of its panel. */
-  const [enlarged, setEnlarged] = useState(false);
+  const [panelFull, setPanelFull] = useState(false);
+  const [panelWidth, setPanelWidth] = useState(savedPanelWidth);
+  /** The owner is using a bot's browser, which needs more room than the panel usually takes. */
+  const [roomy, setRoomy] = useState(false);
+  const workspaceBox = useRef<HTMLDivElement>(null);
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
@@ -235,6 +239,7 @@ export function App({ api }: { api: DesktopApi }) {
     }
     if (!id) void api.watch(null).catch(() => {});
     select(id);
+    setPanelFull(false); // it would cover the chat
     setProblem("");
     // Attachments belong to the message being written, so another chat starts with none.
     setAttachments([]);
@@ -438,7 +443,8 @@ export function App({ api }: { api: DesktopApi }) {
   const managed = profiles.find(({ id }) => id === managing?.id);
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
   return (
-    <div className={`workspace ${panel ? "workspace-with-panel" : ""}`} style={{ "--cp": colorOf(me) } as CSSProperties}>
+    <div ref={workspaceBox} className={`workspace ${panel ? "workspace-with-panel" : ""} ${panel === "profile" && panelFull ? "workspace-panel-full" : ""}`}
+      style={{ "--cp": colorOf(me), "--panel-width": `${roomy ? Math.max(panelWidth, ROOMY_WIDTH) : panelWidth}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
@@ -503,7 +509,6 @@ export function App({ api }: { api: DesktopApi }) {
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
                     browse={async () => {
                       await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
-                      setEnlarged(true);
                       openPanel("computer");
                     }}
                     creating={{ api, folder: workspace?.path ?? null, others: profiles, open: (id, firstTask) => void openProposed(id, firstTask) }}
@@ -582,12 +587,13 @@ export function App({ api }: { api: DesktopApi }) {
         </div>
       </main>
 
+      {panel && !(panel === "profile" && panelFull) && <PanelEdge box={workspaceBox} done={(width) => { setRoomy(false); setPanelWidth(width); savePanelWidth(width); }} />}
       {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} dual={dual?.dual} openDual={() => setDualOpen(true)} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
-        openChat={(id) => openChat(who, id)} enlarged={enlarged} enlarge={setEnlarged} server={Boolean(computers?.active)} />}
+        openChat={(id) => openChat(who, id)} full={panelFull} setFull={setPanelFull} widen={setRoomy} server={Boolean(computers?.active)} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} dual={dual?.dual} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
