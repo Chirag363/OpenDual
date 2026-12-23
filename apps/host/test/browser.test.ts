@@ -32,6 +32,7 @@ const pages: Record<string, string> = {
   "/late": `<title>Late</title><form action="/bought" method="post"><button disabled>Place order</button></form><script>setTimeout(() => { document.querySelector("button").disabled = false; }, 6000)</script>`,
   "/chat": `<title>Chat</title><textarea placeholder="Search or type a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'"></textarea><input placeholder="Search or write a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'">
     <input type="hidden" name="card_number" value="4111111111111111"><p>Card 4111111111111111</p>`,
+  "/pops": `<title>Pops</title>Prices<script>window.open("/next")</script>`,
   "/away": `<title>Away</title><a href="/next" target="_blank">New tab</a><input aria-label="Draft"><script>addEventListener("beforeunload", (event) => event.preventDefault())</script>`,
   "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
 };
@@ -409,6 +410,8 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     expect((await browsers.state("bot")).open).toBe(false); // it was only opened for this
     const page = await use("browser_open", { url: base });
     expect(await browsers.readPage("bot", `${base}/next`, signal)).toBe("Next page");
+    expect(await browsers.readPage("bot", `${base}/pops`, signal)).toBe("Prices");
+    await expect.poll(async () => (await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);
     expect((await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);
     expect(await use("browser_click", { ref: ref(page, "Order history") })).toContain("/next"); // its refs still hold
     // The owner takes over in the middle of one, and keeps the tab they see.

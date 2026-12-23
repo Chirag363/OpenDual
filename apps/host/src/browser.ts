@@ -79,6 +79,8 @@ export interface OpenBrowser {
   /** Tabs that read a page on the side, and whether the next tab to open is one. */
   aside: Set<Page>;
   openingAside?: boolean;
+  /** The tab in front before the newest one, for when that turns out to be a pop-up of a tab on the side. */
+  before?: { page: Page; seenBy: string | undefined };
   /** What the bot's step did, in the owner's words, for the replay. */
   did?: string;
   /** Messages for the bot's next look: files that arrived, questions a page asked. */
@@ -259,6 +261,7 @@ export class Browsers {
       if (browser.openingAside) { browser.openingAside = false; browser.aside.add(item); return; }
       this.follow(browser, item);
       if (tabsOf(browser).length > MAX_TABS) { void item.close().catch(() => {}); return; }
+      browser.before = { page: browser.page, seenBy: browser.seenBy };
       browser.page = item; // a page opened by a click is where the work goes on
       browser.seenBy = undefined;
     });
@@ -278,7 +281,7 @@ export class Browsers {
     page.on("close", () => {
       if (browser.page === page) browser.page = tabsOf(browser).findLast((item) => !item.isClosed()) ?? page;
       if (browser.dialog?.page() === page) browser.dialog = undefined;
-      browser.seenBy = undefined;
+      if (!browser.aside.has(page)) browser.seenBy = undefined;
     });
     // The bot's answer to a question is always no: yes could confirm something only the owner may. The owner answers for themselves.
     page.on("dialog", (dialog) => {
@@ -413,9 +416,23 @@ export class Browsers {
 
   /** Whatever this page does, only its own tab closes. */
   private async readAside(browser: OpenBrowser, address: string, signal: AbortSignal): Promise<string> {
+    const already = new Set(browser.aside);
     browser.openingAside = true;
-    const page = await browser.context.newPage().finally(() => { browser.openingAside = false; });
+    const opening = browser.context.newPage().finally(() => { browser.openingAside = false; });
+    const page = await untilAborted(() => opening, signal).catch((error: unknown) => {
+      void opening.then((late) => late.close()).catch(() => {});
+      throw error;
+    });
+    // The owner opened a tab in the same moment, and the two were taken for each other.
+    for (const other of browser.aside) if (other !== page && !already.has(other)) { browser.aside.delete(other); this.follow(browser, other); browser.page = other; }
+    browser.aside.add(page);
     page.on("close", () => browser.aside.delete(page));
+    page.on("popup", (popup) => {
+      browser.aside.add(popup);
+      if (browser.page === popup && browser.before) { browser.page = browser.before.page; browser.seenBy = browser.before.seenBy; }
+      popup.on("close", () => browser.aside.delete(popup));
+      void popup.close().catch(() => {});
+    });
     page.on("dialog", (dialog) => void dialog.dismiss().catch(() => {}));
     page.on("download", (download) => void download.cancel().catch(() => {}));
     try {
