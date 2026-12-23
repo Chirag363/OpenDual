@@ -183,6 +183,10 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
       emit({ type: "guard.tripped", ...tripped });
       if (options.wrapUp && (added.length || options.resumed)) {
         try {
+          // A task taken up again can be over its limit before its first turn. It must still see its own work.
+          if (!history && typeof options.history === "function") {
+            history = await options.history({ system: options.system, tools: specs, signal, spend: (tokens) => { guards.outputTokens += tokens; } });
+          }
           const limit = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
           const message = await untilAborted(() => options.provider.turn({
             system: options.system, messages: [...messages(), { role: "user", content: stopNote(tripped.guard) }], tools: specs,

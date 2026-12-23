@@ -3,12 +3,12 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, renameS
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { untilAborted } from "@opendual/core/guards";
-import { historyChars, withoutAttachments } from "@opendual/core/attachments";
+import { firstPlainText, historyChars, withoutAttachments } from "@opendual/core/attachments";
 import type { StoredMessage } from "@opendual/core/store";
 import { defineTool } from "@opendual/core/tools";
 import type { HistoryRequest } from "@opendual/core/loop";
 import { ProviderError, type CompactionBlock, type MessageParam, type Provider, type TurnRequest } from "@opendual/core/types";
-import { DEFAULT_COUNTERPART_ID, meetingSchema, type Meeting, type MemoryChange, type SavedFact } from "@opendual/protocol";
+import { CONTINUE_TEXT, DEFAULT_COUNTERPART_ID, meetingSchema, type Meeting, type MemoryChange, type SavedFact } from "@opendual/protocol";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -819,6 +819,8 @@ export async function compactedHistory(
     const seen = new Set(shown.map(({ id }) => id));
     return requests.flatMap((request) => {
       if (seen.has(request.id)) return [];
+      // An earlier press of Continue says nothing by itself, and would hide which request the notes mean.
+      if (request.runId !== runId && firstPlainText(request.message.content) === CONTINUE_TEXT) return [];
       seen.add(request.id);
       // The row from the history hides what strangers wrote.
       return [(all.find(({ id }) => id === request.id) ?? request).message];

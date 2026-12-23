@@ -340,7 +340,9 @@ describe("long tasks", () => {
     const first = await run([sendCall, sendCall, say("x")], extra);
     expect((await run([sendCall, sendCall, say("ok")], { ...extra, resumed: first.events })).result.outcome).toBe("done");
     expect(sent).toBe(3);
-    const spent = await run([say("Where things stand.")], { resumed: first.events, wrapUp: true, limits: { maxOutputTokens: 10 } });
+    const spent = await run([say("Where things stand.")],
+      { resumed: first.events, wrapUp: true, limits: { maxOutputTokens: 10 }, history: async () => [{ role: "user", content: "The original request" }] });
+    expect(spent.provider.requests[0]!.messages[0]).toEqual({ role: "user", content: "The original request" });
     expect(spent.result).toMatchObject({ outcome: "budget", text: "Where things stand." });
   });
 

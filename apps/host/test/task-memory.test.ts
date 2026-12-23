@@ -69,6 +69,7 @@ it("keeps the owner's request and file through a pause, Continue and further sum
     expect(text).toContain("Email each row.");
     expect(text).toContain("ana@example.com");
     expect(text.length).toBeLessThan(HISTORY_CHARS * 1.1);
+    expect(text.split(CONTINUE_TEXT)).toHaveLength(2);
   }
   expect(await app.history("c")).toContain("do not repeat finished work");
 });
