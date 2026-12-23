@@ -15,6 +15,7 @@ export function relations(zip: Zip, part: string): Map<string, string> {
   for (const item of readXml(xmlOf(zip, `${folder}_rels/${part.slice(folder.length)}.rels`))) {
     if (!("open" in item) || item.open !== "Relationship" || !item.attributes.Target) continue;
     const { Id: id = "", Target: target } = item.attributes;
+    if (item.attributes.TargetMode === "External" || !URL.canParse(target, `file:///${folder}`)) continue; // a web link, which may be anything
     found.set(id, new URL(target, `file:///${folder}`).pathname.slice(1));
   }
   return found;
