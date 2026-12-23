@@ -17,6 +17,7 @@ import { ModelPicker } from "./model-picker.tsx";
 import { PanelEdge, ROOMY_WIDTH, savedPanelWidth, savePanelWidth } from "./panel-edge.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
+import { Replay } from "./replay.tsx";
 import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
@@ -59,6 +60,8 @@ export function App({ api }: { api: DesktopApi }) {
   const [draftModels, setDraftModels] = useState<Record<string, ConfiguredModel | undefined>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
   const [routines, setRoutines] = useState<"list" | "suggest">();
+  /** The task whose browser pictures are shown. */
+  const [replay, setReplay] = useState<string>();
   const [suggestFor, setSuggestFor] = useState<string>();
   const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
@@ -507,7 +510,7 @@ export function App({ api }: { api: DesktopApi }) {
                   return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} attachments={message.attachments} />;
                 })}
                 <Reply profile={me} name={name}>
-                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
+                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)} />}
                   {answers.map((message) => <div key={message.id}>
                     <MessageMarkdown text={message.text} openLink={openLink} />
                     {run.status === "finished" && <MessageActions api={api} message={message}
@@ -612,6 +615,7 @@ export function App({ api }: { api: DesktopApi }) {
         setSettingsOpen(false);
         void api.counterparts().then(setProfiles).catch(() => {}); // their access may have changed there
       }} />}
+      {replay && <Replay api={api} runId={replay} name={name} dismiss={() => setReplay(undefined)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
       {dualOpen && dual?.dual && <DualPage api={api} dual={dual.dual} profiles={profiles} dismiss={() => setDualOpen(false)} saved={(state) => { setDual(state); setDualOpen(false); }} reload={reload} />}

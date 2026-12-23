@@ -157,6 +157,7 @@ async function start() {
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
     [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },
     [channels.browser]: service.browser, [channels.browserAct]: service.browserAct,
+    [channels.replay]: service.replay, [channels.replayPicture]: service.replayPicture,
     [channels.openDownloads]: async (id: unknown) => {
       if (host.remote) throw new Error("These files are on the server.");
       if (await shell.openPath(join(data, "browser", idSchema.parse(id), "files"))) throw new Error("The folder could not be opened.");

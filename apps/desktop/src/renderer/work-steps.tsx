@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, ShieldQuestion } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Images, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
 import { appAction, siteOf, words } from "@opendual/conversation";
 
@@ -125,9 +125,13 @@ function summary(steps: Step[]): string {
   return parts.join(" · ");
 }
 
+/** Whether it did something in its browser, which has pictures. */
+export const hasReplay = (events: readonly StreamEvent[], runId: string): boolean => events.some(({ runId: owner, data }) =>
+  owner === runId && data.type === "harness.event" && data.event.type === "tool.call" && /^browser_(?:open|click|type|select|move|confirm)$/.test(data.event.tool));
+
 const icons = { running: LoaderCircle, done: CircleCheck, failed: CircleAlert, asking: ShieldQuestion, declined: CircleAlert };
 
-export function WorkSteps({ events, runId, live, waiting }: { events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean }) {
+export function WorkSteps({ events, runId, live, waiting, replay }: { events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean; replay?: () => void }) {
   const steps = workSteps(events, runId, waiting);
   const grouped = groupSteps(steps);
   const [open, setOpen] = useState(live);
@@ -142,6 +146,7 @@ export function WorkSteps({ events, runId, live, waiting }: { events: readonly S
         <span>{live ? "Working" : "Worked through"} {summary(steps)}</span>
         <ChevronDown className={open ? "flip" : undefined} aria-hidden="true" />
       </button>
+      {replay && !live && hasReplay(events, runId) && <button type="button" className="work-summary" onClick={replay}><Images aria-hidden="true" /><span>Replay</span></button>}
       {open && <ol>
         {grouped.map((step) => {
           const Icon = icons[step.state];

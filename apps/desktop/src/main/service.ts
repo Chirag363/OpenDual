@@ -1,5 +1,5 @@
 import {
-  browserActionSchema, browserStateSchema, browserViewSchema, approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  browserActionSchema, browserStateSchema, replayPictureSchema, replaySchema, browserViewSchema, approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
@@ -57,6 +57,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
   });
   return {
     browser: async (id: unknown, after: unknown) => (await supervisor.client()).request(`/v1/browser/${idSchema.parse(id)}?after=${cursorSchema.parse(after)}`, browserViewSchema),
+    replay: async (runId: unknown) => (await supervisor.client()).request(`/v1/replays/${idSchema.parse(runId)}`, replaySchema),
+    replayPicture: async (runId: unknown, shot: unknown) => (await (await supervisor.client()).request(`/v1/replays/${idSchema.parse(runId)}?shot=${cursorSchema.parse(shot)}`, replayPictureSchema)).jpeg,
     // Opening the browser or a slow page takes longer than most requests.
     browserAct: async (id: unknown, action: unknown) => (await supervisor.client()).request(`/v1/browser/${idSchema.parse(id)}`, browserStateSchema, browserActionSchema.parse(action), "POST", CONTROL_MS),
     remote: () => supervisor.servers,

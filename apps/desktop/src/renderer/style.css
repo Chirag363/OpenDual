@@ -1128,6 +1128,14 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .panel-body .lesson p.panel-note { margin: 12px 0 0; }
 .lesson .screen-bar { margin-top: 12px; padding-inline: 0; }
 .lesson-steps { max-height: 160px; margin: 0; padding: 0 8px 0 32px; overflow: auto; color: var(--text-2); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.replay { display: flex; flex-direction: column; gap: 12px; }
+/* The whole picture fits the window, whatever its height. */
+.replay .screen { max-width: calc((100vh - 320px) * 1.6); margin-inline: auto; }
+.replay-step { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.replay-step strong { flex: 1; font-weight: 500; }
+.replay-step span, .replay-bar span { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.replay-bar { display: flex; align-items: center; gap: 8px; }
+.replay-bar input { flex: 1; min-width: 0; accent-color: var(--live); }
 .computer-modes { display: grid; margin: 0 8px; }
 .computer-modes button { padding: 0 8px; }
 .browser-bar { display: flex; flex-direction: column; gap: 4px; }
