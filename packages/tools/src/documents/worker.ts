@@ -1,6 +1,6 @@
 // Reads one document on a thread of its own, so a file made to hang or fill the memory ends this thread and nothing else.
 import { parentPort, workerData } from "node:worker_threads";
-import { excelText } from "./read-excel.ts";
+import { excelText, MAX_TEXT } from "./read-excel.ts";
 import { slidesText } from "./read-slides.ts";
 import { wordText } from "./read-word.ts";
 
@@ -16,6 +16,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
     words += text.length;
     pages.push(`# Page ${number}\n${text}`);
     page.cleanup();
+    if (words > MAX_TEXT) { pages.push(`[the pages after ${number} are left out: the file is too long]`); break; }
   }
   if (!words) return `This PDF has ${pdf.numPages} ${pdf.numPages === 1 ? "page" : "pages"} and no text in it. It is probably a scan, which cannot be read yet.`;
   return pages.join("\n\n");
@@ -24,7 +25,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
 const { bytes, kind } = workerData as { bytes: Uint8Array; kind: string };
 const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const read = async () => kind === ".pdf" ? pdfText(bytes) : kind === ".docx" ? wordText(file) : kind === ".xlsx" ? excelText(file) : slidesText(file);
-void read().then((text) => { parentPort!.postMessage({ text }); }, (error: unknown) => {
+void read().then((text) => { parentPort!.postMessage({ text: text.length > 2 * MAX_TEXT ? `${text.slice(0, 2 * MAX_TEXT)}\n[the rest is left out: the file is too long]` : text }); }, (error: unknown) => {
   const name = error instanceof Error ? error.name : "";
   const plain = error instanceof Error && /^The file (?:is|holds) /.test(error.message);
   parentPort!.postMessage({ problem: name === "PasswordException" ? "The file is locked with a password." : plain ? error.message : "The file is damaged, or is not the kind its name says." });

@@ -3,6 +3,8 @@ import { relations, xmlOf, type Zip } from "./office.ts";
 import { readXml } from "./xml.ts";
 import { openZip } from "./zip.ts";
 
+/** More text than any reader of it uses. It is copied to the host's own memory, which must stay small whatever the file holds. */
+export const MAX_TEXT = 8 * 1024 * 1024;
 /** Rows a sheet shows at most. Spreadsheets can be formatted down to their last possible row. */
 const MAX_ROWS = 20_000;
 const MAX_COLUMNS = 200;
@@ -11,10 +13,10 @@ const MAX_COLUMNS = 200;
 const columnOf = (ref: string) => [...ref.replace(/\d+$/, "")].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1;
 const quoted = (value: string) => /[",\n\r]/.test(value) ? `"${value.replaceAll("\"", "\"\"")}"` : value;
 
-/** Which cell styles show a number as a date, since the file stores only the number of days. */
-function dateStyles(zip: Zip): boolean[] {
+/** Which cell styles show a number as a date or as a length of time, since the file stores only the number of days. */
+function dateStyles(zip: Zip): ("date" | "length" | undefined)[] {
   const custom = new Map<string, string>();
-  const styles: boolean[] = [];
+  const styles: ReturnType<typeof dateStyles> = [];
   let inCells = false;
   for (const item of readXml(xmlOf(zip, "xl/styles.xml"))) {
     if ("close" in item) { if (item.close === "cellXfs") inCells = false; continue; }
@@ -23,8 +25,10 @@ function dateStyles(zip: Zip): boolean[] {
     else if (item.open === "cellXfs") inCells = !item.empty;
     else if (item.open === "xf" && inCells) {
       const id = item.attributes.numFmtId ?? "0";
-      const code = custom.get(id)?.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "");
-      styles.push(code === undefined ? /^(?:1[4-9]|2[0-2]|4[5-7])$/.test(id) : /[dmyhs]/i.test(code));
+      const shown = custom.get(id)?.replace(/"[^"]*"|\\./g, "");
+      const date = shown === undefined ? /^(?:1[4-9]|2[0-2]|4[57])$/.test(id) : /[dmyhs]/i.test(shown.replace(/\[[^\]]*\]/g, ""));
+      // Hours in brackets count on past 24, as in the total of a timesheet.
+      styles.push(id === "46" || /\[(?:h+|m+|s+)\]/i.test(shown ?? "") ? "length" : date ? "date" : undefined);
     }
   }
   return styles;
@@ -36,6 +40,13 @@ function dateText(days: number, since1904: boolean): string {
   if (Number.isNaN(at.getTime())) return String(days);
   const [date, time] = at.toISOString().slice(0, 19).split("T") as [string, string];
   return days < 1 ? time : Number.isInteger(days) ? date : `${date} ${time}`;
+}
+
+/** A length of time in hours, minutes and seconds, such as 40:30:00. */
+function lengthText(days: number): string {
+  const seconds = Math.round(Math.abs(days) * 86_400);
+  if (!Number.isFinite(seconds)) return String(days);
+  return `${days < 0 ? "-" : ""}${Math.floor(seconds / 3_600)}:${[Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, "0")).join(":")}`;
 }
 
 function sharedStrings(zip: Zip): string[] {
@@ -67,6 +78,8 @@ export function excelText(bytes: Buffer): string {
     if (item.open === "workbookPr") since1904 = /^(?:1|true)$/.test(item.attributes.date1904 ?? "");
     if (item.open === "sheet") sheets.push({ name: item.attributes.name ?? "Sheet", part: parts.get(item.attributes["r:id"] ?? "") ?? "", hidden: (item.attributes.state ?? "visible") !== "visible" });
   }
+  // A long text used by many cells makes a tiny file huge once it is written out.
+  let room = MAX_TEXT;
   return sheets.map(({ name, part, hidden }) => {
     const rows: string[] = [];
     let row: string[] = [];
@@ -91,9 +104,11 @@ export function excelText(bytes: Buffer): string {
       }
       if (item.close === "v" || item.close === "t" || item.close === "f") reading = "";
       else if (item.close === "c" && (value || formula) && current.column < MAX_COLUMNS) {
-        while (row.length < current.column) row.push("");
+        if (room <= 0) { cut = true; break; }
+        while (row.length < current.column) { row.push(""); room--; }
         row[current.column] = quoted(value === "" ? `=${formula}` : current.type === "s" ? strings[Number(value)] ?? "" : current.type === "b" ? value === "1" ? "TRUE" : "FALSE"
-          : current.type === "n" && dates[current.style] ? dateText(Number(value), since1904) : value);
+          : current.type === "n" && dates[current.style] ? dates[current.style] === "length" ? lengthText(Number(value)) : dateText(Number(value), since1904) : value);
+        room -= row[current.column]!.length + 1;
       } else if (item.close === "row") {
         if (rows.length >= MAX_ROWS) { cut = true; break; }
         if (!row.length) continue;
@@ -104,6 +119,6 @@ export function excelText(bytes: Buffer): string {
         last = at;
       }
     }
-    return `# Sheet: ${name}${hidden ? " (hidden)" : ""}\n${rows.join("\n") || "(empty)"}${cut ? `\n[only the first ${MAX_ROWS} rows are shown]` : ""}`;
+    return `# Sheet: ${name}${hidden ? " (hidden)" : ""}\n${rows.join("\n") || "(empty)"}${cut ? `\n[the rows after this are left out: the sheet is too long]` : ""}`;
   }).join("\n\n");
 }
