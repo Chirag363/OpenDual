@@ -410,6 +410,22 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     await expect(browsers.readPage("bot", base, signal)).rejects.toThrow("The owner is using the browser.");
   });
 
+  it("keeps a picture of each step for the owner, but none of a page with a password in it", async () => {
+    const { use, browsers, ref } = await fixture();
+    let page = await use("browser_open", { url: base }, "task");
+    page = await use("browser_type", { ref: ref(page, "Note"), text: "my secret plan" }, "task");
+    await use("browser_look", {}, "task");
+    await use("browser_confirm", { ref: ref(page, "Place order"), button: "Place order", site: "127.0.0.1", summary: "Orders" }, "task");
+    await use("browser_open", { url: `${base}/login` }, "task");
+    const steps = await browsers.replays.list("bot", "task");
+    expect(steps.map(({ did, missing }) => missing ? `${did} (${missing})` : did)).toEqual(["Opened 127.0.0.1", "Typed in “Note”", "You said yes to “Place order”", "Pressed “Place order”", "Opened 127.0.0.1 (private)"]);
+    expect(Buffer.from((await browsers.replays.picture("bot", "task", 3))!, "base64").subarray(0, 2).toString("hex")).toBe("ffd8");
+    expect(await browsers.replays.picture("bot", "task", 4)).toBeUndefined();
+    expect(await browsers.replays.list("bot", "other")).toEqual([]);
+    await browsers.act("bot", { type: "clear" });
+    expect(await browsers.replays.list("bot", "task")).toEqual([]);
+  });
+
   it("cannot reach this computer", async () => {
     const { use } = await fixture(false);
     await use("browser_open", { url: `${base}/next` }).catch(() => {});

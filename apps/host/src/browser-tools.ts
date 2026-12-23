@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { Locator, Page } from "playwright-core";
 import { commits, entersCommit, inspect, says, SECRET, type Control } from "./browser-controls.ts";
+import { pictureOf } from "./browser-replay.ts";
 import { webAddress, type Browsers, type OpenBrowser } from "./browser.ts";
 
 /** Room for the page in one result, under the harness's own limit with the lines around it. */
@@ -37,9 +38,8 @@ export function withoutValues(snapshot: string): string {
 /** A frame that never finishes loading must not hold up the rest. */
 const within = <T>(ms: number, work: Promise<T>): Promise<T> => Promise.race([work, new Promise<never>((_, reject) => { setTimeout(() => reject(new Error("Too slow.")), ms).unref(); })]);
 
-/** The page as text. When it holds a password, code or card number, what is typed in its fields is hidden. */
-async function pageText(page: Page): Promise<string> {
-  const text = await page.ariaSnapshot({ mode: "ai" });
+/** Passwords, codes and card numbers now in the page's fields. `hidden` says it holds one a person could see, or could not be checked. */
+async function secretsIn(page: Page): Promise<{ hidden: boolean; values: string[]; unseen: string[] }> {
   let hidden = true;
   let values: string[] = [];
   let unseen: string[] = [];
@@ -55,6 +55,13 @@ async function pageText(page: Page): Promise<string> {
     unseen = found.flat().filter((item) => item.unseen && item.value.length >= 6).map(({ value }) => value);
     hidden = values.length > 0;
   } catch { /* a frame that cannot be checked counts as holding one */ }
+  return { hidden, values, unseen };
+}
+
+/** The page as text. When it holds a password, code or card number, what is typed in its fields is hidden. */
+async function pageText(page: Page): Promise<string> {
+  const text = await page.ariaSnapshot({ mode: "ai" });
+  const { hidden, values, unseen } = await secretsIn(page);
   // The page may repeat one elsewhere, as it is or with its quotes escaped. Shorter ones would blank out unrelated text.
   return [...values.filter((value) => value.length >= 4), ...unseen].flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]).reduce((all, value) => all.replaceAll(value, "(hidden)"), hidden ? withoutValues(text) : text);
 }
@@ -108,10 +115,22 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         browser.usedAt = Date.now();
         return browsers.bounded(browser, signal, async () => {
           if (acts && browser.seenBy !== runId) return `Nothing was done: the page may have changed since you last read it. This is how it is now.\n${await look(browser, runId!)}`;
-          return await work(browser, runId!, signal) ?? look(browser, runId!);
+          browser.did = undefined;
+          const text = await work(browser, runId!, signal) ?? await look(browser, runId!);
+          if (browser.did) await keep(browser, runId!, browser.did);
+          return text;
         });
       });
     };
+  /** Keeps a picture of the page for the owner. Whatever goes wrong here must not fail the bot's step, which is done. */
+  const keep = async (browser: OpenBrowser, runId: string, did: string): Promise<void> => {
+    if (browser.owner) return; // the page is the owner's now
+    const { page } = browser;
+    const hidden = (await secretsIn(page)).hidden;
+    const jpeg = hidden ? undefined : await pictureOf(page);
+    const site = URL.canParse(page.url()) ? new URL(page.url()).hostname : "";
+    await browsers.replays.add(browser.bot, runId, { did: oneLine(did), site, ...(!jpeg && { missing: hidden ? "private" as const : "failed" as const }) }, jpeg, Date.now()).catch(() => {});
+  };
   const at = (browser: OpenBrowser, ref: string): Locator => browser.page.locator(`aria-ref=${ref}`);
   const inspected = async (browser: OpenBrowser, ref: string): Promise<Control> => {
     try {
@@ -169,6 +188,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
           if (error instanceof Error && /Download is starting|ERR_ABORTED/.test(error.message)) return null; // a file, which is saved as a download
           throw new Error("That page could not be opened. The site may be down, or the address is on a private network, which is not allowed.");
         });
+        browser.did = `Opened ${new URL(address).hostname}`;
         if (response && response.status() >= 400) browser.notes.push(`The site answered with error ${response.status()}.`);
       })(context),
     }),
@@ -194,6 +214,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         reachable(control);
         if (commits(control)) throw new Error(`Not clicked: "${control.label || "this button"}" may commit the owner to something. Use browser_confirm to ask them. For a cookie notice, choose the option that declines.`);
         await tried(browser, signal, (limit) => at(browser, input.ref).click(limit), "The click");
+        browser.did = control.label ? `Clicked “${control.label}”` : "Clicked on the page";
       }, true)(context),
     }),
     defineTool({
@@ -204,6 +225,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         const control = await inspected(browser, field);
         if (control.secret) throw new Error("Not typed: this field is for something private. Use browser_sign_in so the owner fills it in.");
         await tried(browser, signal, (limit) => at(browser, field).fill(text, limit), "Typing");
+        browser.did = control.label ? `Typed in “${control.label}”` : "Typed on the page";
         if (!enter) return;
         if (entersCommit(control)) {
           browser.notes.push("The text was typed, but Enter was not pressed, because it may send this. Click the button for it instead, or use browser_confirm when it sends, buys or posts.");
@@ -218,6 +240,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
       run: (input, context) => step(async (browser, _run, signal) => {
         if (says(input.option)) throw new Error("Not chosen: this option may commit the owner to something. Use browser_sign_in to ask them to choose it.");
         await tried(browser, signal, (limit) => at(browser, input.ref).selectOption({ label: input.option }, limit), "Choosing that option");
+        browser.did = `Chose “${input.option}”`;
       }, true)(context),
     }),
     defineTool({
@@ -235,6 +258,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
           await page.mouse.wheel(0, action === "scroll_down" ? 700 : action === "scroll_up" ? -700 : 1_000_000);
           await page.waitForTimeout(400);
         }
+        browser.did = { back: "Went back", forward: "Went forward", scroll_down: "Scrolled down", scroll_up: "Scrolled up", end: "Scrolled to the end", escape: "Closed a pop-up", close_tab: "Closed a tab" }[action];
       })(context),
     }),
     defineTool({
@@ -256,6 +280,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         summary: z.string().trim().min(1).max(1_000).describe("What will happen, with amounts, recipients and dates"),
       }),
       run: ({ ref: target, button, site }, context) => step(async (browser, _run, signal) => {
+        await keep(browser, context.runId!, `You said yes to “${button}”`);
         // The owner approved this button on this site, so nothing else may be clicked in its place.
         const control = await inspected(browser, target);
         reachable(control);
@@ -263,6 +288,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         if (host !== site.toLowerCase()) throw new Error(`Not clicked: that button belongs to ${host || "no site"}, not ${oneLine(site)}. Ask again with the right site.`);
         if (control.label !== button.replace(/\s+/g, " ").trim()) throw new Error(`Not clicked: that control says "${control.label}", not "${oneLine(button)}". Ask again with its exact text.`);
         await tried(browser, signal, (limit) => at(browser, target).click(limit), "The click");
+        browser.did = `Pressed “${control.label}”`;
       }, true)(context),
     }),
     defineTool({

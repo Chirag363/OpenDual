@@ -725,6 +725,13 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
         return respond(response, 200, await browsers.act(id, input));
       }
     }
+    if (collection === "replays" && action === undefined && method === "GET" && id && idSchema.safeParse(id).success) {
+      const run = found(store.getRun(id));
+      const bot = counterpartOf(run.conversationId);
+      const shot = url.searchParams.get("shot");
+      if (shot === null) return respond(response, 200, await browsers?.replays.list(bot, id) ?? []);
+      return respond(response, 200, { jpeg: await browsers?.replays.picture(bot, id, validate(cursorSchema, Number(shot))) ?? null });
+    }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
     if (collection === "evals" && id === undefined && method === "GET") return respond(response, 200, readEvalRuns(join(options.dataDir, "evals.sqlite")));
     if (collection === "counterparts" && action === "grants" && id && idSchema.safeParse(id).success) {

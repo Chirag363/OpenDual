@@ -7,6 +7,7 @@ import { BROWSER_HEIGHT, BROWSER_WIDTH, type BrowserAction, type BrowserInput, t
 import type { BrowserContext, CDPSession, Dialog, Page } from "playwright-core";
 import { Lesson } from "./browser-lesson.ts";
 import { guardedProxy, type GuardedProxy } from "./browser-proxy.ts";
+import { Replays } from "./browser-replay.ts";
 import { RequestError } from "./request-error.ts";
 
 const IDLE_MS = 30 * 60_000;
@@ -74,6 +75,8 @@ export interface OpenBrowser {
   seenBy?: string;
   /** What the bot is doing right now, so the owner takes over after it and not in the middle. */
   step?: Promise<unknown>;
+  /** What the bot's step did, in the owner's words, for the replay. */
+  did?: string;
   /** Messages for the bot's next look: files that arrived, questions a page asked. */
   notes: string[];
   owner?: { since: number; done: Promise<void>; finish: () => void; visited: Set<string> };
@@ -87,6 +90,7 @@ export interface OpenBrowser {
 
 export class Browsers {
   readonly path: string | undefined;
+  readonly replays: Replays;
   private readonly root: string;
   private readonly allowPrivateNetwork: boolean;
   private readonly needed: (bot: string) => boolean;
@@ -103,6 +107,7 @@ export class Browsers {
 
   constructor(root: string, options: BrowserOptions = {}) {
     this.root = root;
+    this.replays = new Replays(root);
     this.path = options.path ?? findBrowser();
     this.allowPrivateNetwork = options.allowPrivateNetwork ?? false;
     this.needed = options.needed ?? (() => false);
@@ -382,6 +387,7 @@ export class Browsers {
         await this.close(bot);
         await rm(this.folder(bot, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
         this.saveSites(bot, []);
+        await this.replays.clear(bot);
       });
       return this.state(bot);
     }
