@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
+import { pageWatches, WATCH_PAGE } from "./page-watch.ts";
 import { pdfPrinter } from "./print-pdf.ts";
 import { RequestError } from "./request-error.ts";
 import { Browsers, type BrowserOptions } from "./browser.ts";
@@ -249,8 +250,13 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     if (!profile || computerOf(profile) === "off") throw new Error("The browser is off for you. The owner can turn it on in your Computer tab.");
     return profile.id;
   });
+  const pages = given.grantable && !given.tools.some(({ name }) => name === WATCH_PAGE) ? pageWatches({
+    store, settings: () => settings(), provider: (current) => (given.backgroundProvider ?? modelProvider)(current), clock: given.scheduleClock,
+    redact: given.redactProviderError ?? secretRedactor(process.env), submit: (trigger, queued) => manager.submit(trigger, queued),
+    fetchPage: given.tools.find(({ name }) => name === "web_fetch"), ...(browser && { browsePage: (bot, url, signal) => browsers!.readPage(bot, url, signal) }),
+  }) : undefined;
   const options: typeof given = given.grantable ? {
-    ...given, tools: [...given.tools, ...search ? [search] : [], ...browser ?? []],
+    ...given, tools: [...given.tools, ...search ? [search] : [], ...browser ?? [], ...pages ? [pages.tool] : []],
     grantable: { ...given.grantable, ...(search && { web: [...given.grantable.web ?? [], search] }), ...(browser && { browser }) },
   } : given;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
@@ -859,7 +865,7 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
       const editsSchedule = input.name !== undefined || input.prompt !== undefined || input.cron !== undefined || input.timeZone !== undefined;
       if (editsSchedule && existing.kind !== "cron") throw new RequestError(409, "Only a recurring automation can be edited.");
       if (editsSchedule && store.schedule.update(id, input, options.scheduleClock.now()) === undefined) {
-        throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
+        throw new RequestError(400, existing.kind === "cron" && existing.watch ? "A page can be checked every 15 minutes at most." : "Expected a valid five-field cron expression and time zone.");
       }
       if (input.enabled !== undefined) found(store.schedule.setEnabled(id, input.enabled, options.scheduleClock.now()));
       return respond(response, 200, found(store.schedule.get(id)));
@@ -1003,7 +1009,8 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     summarizer?.start();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
       // Reminders and meeting prep cost little or nothing, so only a pause holds them.
-      ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)));
+      ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)),
+      (id) => void pages?.check(id));
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();
@@ -1033,7 +1040,7 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
       server.closeAllConnections();
       wsServer.close();
       try {
-        await Promise.all([stopped, manager.close(), watches.stop()]);
+        await Promise.all([stopped, manager.close(), watches.stop(), pages?.stop()]);
         await browsers?.closeAll();
       } finally {
         closeCodex();

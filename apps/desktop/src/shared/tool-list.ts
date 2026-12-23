@@ -8,6 +8,7 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   remember: { label: "Remember a fact", detail: "Saves something about you for later chats" },
   forget: { label: "Forget a fact", detail: "Deletes one saved fact" },
   schedule_routine: { label: "Schedule an automation", detail: "Runs a recurring task in this chat at the time you choose" },
+  watch_page: { label: "Watch a web page", detail: "Checks a page on a schedule and tells you when what you asked about changes" },
   list_routines: { label: "See what is scheduled", detail: "Lists your automations, reminders and meeting prep across chats" },
   remind_me: { label: "Set a reminder", detail: "Messages you in the chat at a time you choose", alwaysAsks: true },
   prepare_meeting: { label: "Prepare for a meeting", detail: "Gathers what it remembers shortly before the start" },
