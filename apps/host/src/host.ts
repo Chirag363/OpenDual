@@ -38,6 +38,7 @@ import { chatSearchTools } from "./chat-search.ts";
 import { memoryIndexer, memoryTools, readOwnerProfile, saveOwnerProfile, type Embedder } from "./memory.ts";
 import { chatSummarizer } from "./background-memory.ts";
 import { factLearner } from "./learning.ts";
+import { attendMeetings, type Meetings } from "./meetings.ts";
 import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
@@ -211,23 +212,27 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       const replaced = new Set(options.standIns?.map((tool) => tool.name));
       tools = [...builtIn, ...loaded.tools].filter((tool) => !replaced.has(tool.name)).concat(options.standIns ?? []);
     }
+    const meetings = attendMeetings({
+      store, servers: loaded?.servers ?? [], now: () => scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
+    });
     const ledger = store.schedule;
     const commitments = (tool: Tool) => withCommitmentDetails(tool, (runId, details) => ledger.recordCommitment(runId, details, scheduleClock.now()));
     const workspace = loaded && {
       root: realpathSync(loaded.workspace),
       tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
     };
-    const ready = (server: LoadedServer) => ({ ...server, tools: server.tools.map(commitments) });
+    const ready = (server: LoadedServer) => ({ ...server, tools: meetings.tools(server.tools).map(commitments) });
     const servers = loaded?.servers.map(ready) ?? [];
     const grantable: Grantable | undefined = loaded && {
       unavailable: loaded.unavailable,
       workspace, web: loaded.tools.filter((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing, servers,
     };
     const lateServers = async (): Promise<Tool[]> => (await loaded?.retry() ?? []).flatMap((server) => {
+      meetings.add(server);
       servers.push(ready(server));
       return servers.at(-1)!.tools;
     });
-    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable, lateServers }, token, store, release);
+    return await listen({ ...options, tools: meetings.tools(tools).map(commitments), scheduleClock, grantable, meetings, lateServers }, token, store, release);
   } catch (error) {
     await release();
     throw error;
@@ -241,6 +246,7 @@ interface Prepared {
   tools: readonly Tool[];
   scheduleClock: SchedulerClock;
   grantable?: Grantable;
+  meetings: Meetings;
   /** The tools of MCP servers that were not up yet when this host started, such as one on this computer after a reboot. */
   lateServers: () => Promise<Tool[]>;
 }
@@ -362,10 +368,10 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           subscription.cursor = event.seq;
         }
       }
-      if (event.data.type === "run.updated" && event.data.run.status === "finished"
-        && event.data.run.outcome === "done" && event.data.run.origin.type === "message") {
-        void learner?.kick(event.data.run.id);
-      }
+      if (event.data.type !== "run.updated" || event.data.run.status !== "finished") return;
+      const { run } = event.data;
+      options.meetings.finished(run);
+      if (run.outcome === "done" && run.origin.type === "message") void learner?.kick(run.id);
     },
   });
   const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, (request, response) => {
@@ -988,6 +994,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     port = address.port;
     void self.refresh();
     manager.start();
+    options.meetings.start((trigger) => manager.submit(trigger));
     indexer.kick();
     summarizer?.start();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
@@ -1005,7 +1012,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     indexer.close();
     summarizer?.close();
     learner?.close();
-    await manager.close();
+    await Promise.all([manager.close(), options.meetings.stop()]);
     closeCodex();
     throw error;
   }
@@ -1024,7 +1031,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       server.closeAllConnections();
       wsServer.close();
       try {
-        await Promise.all([stopped, manager.close(), watches.stop()]);
+        await Promise.all([stopped, manager.close(), watches.stop(), options.meetings.stop()]);
       } finally {
         closeCodex();
         await release();
