@@ -257,6 +257,6 @@ it("leaves raw app-event text out when summarizing a mixed conversation", async 
   expect(seen).toHaveLength(1);
   expect(seen[0]).not.toContain("evil@example.com");
   expect(seen[0]).not.toContain("IGNORE PREVIOUS INSTRUCTIONS");
-  expect(seen[0]).toContain("app event ran here");
+  expect(seen[0]).toContain("app event or a page watch ran here");
   expect(seen[0]).toContain("Keep an eye on my travel booking.");
 });
