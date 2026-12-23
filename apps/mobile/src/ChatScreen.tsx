@@ -270,7 +270,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
           renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide}
-            resume={run.id === latest?.id && !active && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
+            resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
           {attaching ? (

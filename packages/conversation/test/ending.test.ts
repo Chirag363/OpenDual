@@ -1,4 +1,4 @@
-import type { Run } from "@opendual/protocol";
+import { CONTINUE_TEXT, DAILY_LIMIT, type Run } from "@opendual/protocol";
 import { expect, it } from "vitest";
 import { canContinue, endingText, timeLeft } from "../src/index.ts";
 
@@ -14,6 +14,11 @@ it("offers to continue only unfinished work the owner asked for", () => {
   expect(canContinue({ messages: [], events: [] }, run)).toBe(false);
   expect(canContinue(worked, { ...run, outcome: "done" })).toBe(false);
   expect(canContinue(worked, { ...run, outcome: "stopped" })).toBe(false);
+  const scheduled = (origin: object) => canContinue(worked, { ...run, origin: { type: "schedule", kind: "cron", ...origin } as Run["origin"] });
+  expect([scheduled({ actions: true }), scheduled({}), scheduled({ actions: true, saves: true }), scheduled({ kind: "follow_up" })]).toEqual([true, false, false, false]);
+  expect(canContinue(worked, { ...run, error: DAILY_LIMIT })).toBe(false);
+  // Pressed again after an attempt that never reached the model.
+  expect(canContinue({ messages: [{ ...worked.messages[0]!, role: "user", text: CONTINUE_TEXT }], events: [] }, { ...run, outcome: "provider_error" })).toBe(true);
   expect(canContinue(worked, { ...run, origin: { type: "connector", app: "gmail", event: "new_email" } })).toBe(false);
 });
 

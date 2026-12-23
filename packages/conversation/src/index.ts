@@ -1,6 +1,6 @@
 // What a client knows about one conversation: a snapshot from the host, merged with the live event stream.
 // Shared by the desktop and the phone app, so both show runs, approvals and streamed text the same way.
-import { DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, type RunOrigin, type StreamEvent } from "@opendual/protocol";
+import { CONTINUE_TEXT, DAILY_LIMIT, DEFAULT_COUNTERPART_ID, type Approval, type Conversation, type Run, type RunOrigin, type StreamEvent } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import { words } from "./text.ts";
 
@@ -26,18 +26,19 @@ const endings: Partial<Record<NonNullable<Run["outcome"]>, string>> = {
 /** How a request ended, in plain words. */
 export const endingText = (outcome: string | null): string => endings[outcome as keyof typeof endings] ?? words(outcome ?? "Finished");
 
-/** What the owner's Continue button sends. The model sees the earlier work, so this is all it needs. */
-export const CONTINUE_TEXT = "Continue where you left off.";
+export { CONTINUE_TEXT };
 
 /**
  * Whether a request ended with work under way that the owner can tell it to go on with. Work that started from someone
- * else's words does not count: it asks before each change, and a typed "continue" would not.
+ * else's words, or that may do only a few things, does not count: a typed "continue" would be allowed more.
  */
 export function canContinue(thread: Pick<Thread, "messages" | "events">, run: Run): boolean {
-  if (run.status !== "finished" || run.lane !== "normal" || (run.origin.type !== "message" && run.origin.type !== "schedule")) return false;
+  if (run.status !== "finished" || run.lane !== "normal" || run.error === DAILY_LIMIT) return false;
+  const { origin } = run;
+  if (origin.type !== "message" && !(origin.type === "schedule" && origin.kind === "cron" && origin.actions && !origin.draftOnly && !origin.saves)) return false;
   if (!run.outcome || ["done", "stopped", "refused"].includes(run.outcome)) return false;
-  // Without any step or reply the request itself is not in the conversation the model sees.
-  return thread.messages.some((message) => message.runId === run.id && message.role === "assistant")
+  // Without any step or reply there is nothing to go on with, unless this was itself an attempt to continue.
+  return thread.messages.some((message) => message.runId === run.id && (message.role === "assistant" || message.text === CONTINUE_TEXT))
     || thread.events.some(({ runId, data }) => runId === run.id && data.type === "harness.event" && data.event.type === "tool.call");
 }
 
@@ -117,8 +118,8 @@ export function receiveEvent(thread: Thread, event: StreamEvent): Thread {
   next.events = [...thread.events, event];
   if (data.type === "run.updated") return recordRun(next, data.run);
   if (data.type === "approval.updated") return recordApproval(next, data.approval);
-  // A held-back reply is being written again, so what streamed of it goes.
-  if (data.type === "harness.event" && data.event.type === "reply.checked" && data.event.corrected) {
+  // A held-back reply, or one cut off by a failure or a restart, is being written again, so what streamed of it goes.
+  if (data.type === "harness.event" && (data.event.type === "run.started" || (data.event.type === "reply.checked" && data.event.corrected))) {
     const { [event.runId]: _held, ...drafts } = next.drafts;
     return { ...next, drafts };
   }
