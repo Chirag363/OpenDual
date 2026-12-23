@@ -38,6 +38,28 @@ describe("reading documents", () => {
     expect(await read(book, ".xlsx")).toBe("# Sheet: Q&A\n\"Yes, \"\"ok\"\"\",,2026-12-23\n\n,7");
   });
 
+  it("reads lengths of time past a day, and stops before a tiny file fills the memory", async () => {
+    const book = (styles: string, cells: string, text = "") => writeZip({
+      "xl/workbook.xml": "<workbook><sheets><sheet name='A' r:id='r1'/></sheets></workbook>", "xl/styles.xml": styles, "xl/sharedStrings.xml": `<sst><si><t>${text}</t></si></sst>`,
+      "xl/_rels/workbook.xml.rels": "<Relationships><Relationship Id='r1' Target='worksheets/a.xml'/></Relationships>", "xl/worksheets/a.xml": `<worksheet><sheetData>${cells}</sheetData></worksheet>`,
+    });
+    const styles = "<styleSheet><numFmts><numFmt numFmtId='170' formatCode='[h]:mm'/></numFmts><cellXfs><xf numFmtId='170'/><xf numFmtId='46'/></cellXfs></styleSheet>";
+    expect(await read(book(styles, "<row r='1'><c r='A1' s='0'><v>1.6875</v></c><c r='B1' s='1'><v>2</v></c></row>"), ".xlsx")).toContain("40:30:00,48:00:00");
+    const long = await read(book("", Array.from({ length: 400 }, (_, row) => `<row r='${row + 1}'><c t='s'><v>0</v></c></row>`).join(""), "x".repeat(200_000)), ".xlsx");
+    expect(long.length).toBeLessThan(10 * 1024 * 1024);
+    expect(long).toContain("the sheet is too long");
+  });
+
+  it("keeps the words around a text box in Word, and reads slides with a broken link", async () => {
+    const box = "<w:txbxContent><w:p><w:r><w:t>Box</w:t></w:r></w:p></w:txbxContent>";
+    const word = writeZip({ "word/document.xml": `<w:document><w:body><w:p><w:r><w:t>Total due: 500</w:t><mc:AlternateContent><mc:Choice>${box}</mc:Choice><mc:Fallback>${box}</mc:Fallback></mc:AlternateContent></w:r><w:r><w:t> by Friday</w:t></w:r></w:p></w:body></w:document>` });
+    expect(await read(word, ".docx")).toBe("Box\nTotal due: 500 by Friday");
+    const slides = openZip(writeSlides("# Plan"));
+    const names = ["ppt/presentation.xml", "ppt/_rels/presentation.xml.rels", "ppt/slides/slide1.xml"];
+    const parts = Object.fromEntries(names.map((name) => [name, slides.read(name)!.toString("utf8")]));
+    expect(await read(writeZip({ ...parts, "ppt/slides/_rels/slide1.xml.rels": "<Relationships><Relationship Id='x' Target='http://my site.com/a' TargetMode='External'/></Relationships>" }), ".pptx")).toContain("Plan");
+  });
+
   it("reads slides in order, and a PDF by page", async () => {
     expect(await read(writeSlides("# Plan\n\nFor the board\n\n# Next\n\n- One\n- Two"), ".pptx")).toBe("# Slide 1\nPlan\nFor the board\n\n# Slide 2\nNext\nOne\nTwo");
     expect(await read(pdf("Hello there"), ".pdf")).toBe("# Page 1\nHello there");
@@ -63,6 +85,15 @@ describe("making documents", () => {
     for (const made of ["<v>46379</v>", "<v>125000.5</v>", "<v>0.125</v>", ">09876543210</t>", "<f>B2*2</f>", ">2026-02-31</t>", "<v>-1200</v>", ">=WEBSERVICE(&quot;http://a&quot;)</t>"]) expect(sheet).toContain(made);
     expect(part(book, "xl/workbook.xml")).toMatch(/name="Sales".*name="sales 2"/);
     expect(parseCsv("a,\"b\nc\",\n\"d\"\"e\"")).toEqual([["a", "b\nc", ""], ["d\"e"]]);
+  });
+
+  it("writes only formulas that calculate, and leaves the rest as they are", () => {
+    const cells = (csv: string) => part(writeExcel(csv), "xl/worksheets/sheet1.xml");
+    for (const formula of ["=ROUND(B2*1.18,2)", "=SUM(A1:A9)", "=-B2+1", "='My sheet'!A1*2", "=COUNTIF(A:A,1)", "=IF(A1>2,TRUE,FALSE)", "=1E5*2"]) expect(cells(formula), formula).toContain(`<f>${formula.slice(1).replace(">", "&gt;")}</f>`);
+    expect(cells('"=IF(A1>0,""Yes, paid"",""No"")"')).toContain("<f>IF(A1&gt;0,&quot;Yes, paid&quot;,&quot;No&quot;)</f>");
+    for (const text of ["=== Total ===", "= see the note", "=ROUND(B2", "=SUM(A1)+", "=IMPORTTEXT(\"https:\"&A1)", "=IMPORTDATA(A1)", "=DDE(\"a\",\"b\")", "=INDIRECT(A1)", "=A1*/2"]) expect(cells(text), text).not.toContain("<f>");
+    for (const text of ["12,50", "€1,23"]) expect(cells(`"${text}"`)).toContain(`>${text}</t>`);
+    expect(parseCsv('y, "Pune, India",1\n=ROUND(B2,2),x\n"a" b,c')).toEqual([["y", "Pune, India", "1"], ["=ROUND(B2,2)", "x"], ['"a" b', "c"]]);
   });
 
   it("keeps markup in the text as text, in every kind", () => {

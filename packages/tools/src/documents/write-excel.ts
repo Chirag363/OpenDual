@@ -6,12 +6,38 @@ import { writeZip } from "./zip.ts";
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const SHEET = /^# Sheet: *(.+)$/;
 
+/** Where an unquoted formula ends: at the first comma outside its brackets and quotes. Undefined when they do not match up. */
+function formulaEnd(text: string, at: number): number | undefined {
+  let depth = 0;
+  let quote = "";
+  for (let index = at; ; index++) {
+    const letter = text[index];
+    if (letter === undefined || letter === "\n" || letter === "\r" || (letter === "," && !depth && !quote)) return depth || quote ? undefined : index;
+    if (quote) { if (letter === quote) quote = ""; } else if (letter === "\"" || letter === "'") quote = letter;
+    else if (letter === "(") depth++;
+    else if (letter === ")" && --depth < 0) return undefined;
+  }
+}
+
 /** The rows of comma-separated text. A quoted value can hold commas, quotes and new lines. */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [[]];
-  const part = /("(?:[^"]|"")*"|[^,\r\n]*)(,|\r?\n|\r|$)/y;
+  const part = /([ \t]*"(?:[^"]|"")*"[ \t]*|[^,\r\n]*)(,|\r?\n|\r|$)/y;
   while (part.lastIndex < text.length) {
     const at = part.lastIndex;
+    const formula = /=/y;
+    formula.lastIndex = at + /^[ \t]*/.exec(text.slice(at, at + 20))![0].length;
+    const end = formula.test(text) ? formulaEnd(text, at) : undefined;
+    if (end !== undefined) {
+      rows.at(-1)!.push(text.slice(at, end).trim());
+      const line = /\r?\n|\r|,/y;
+      line.lastIndex = end;
+      const then = line.exec(text)?.[0];
+      if (then === undefined) break;
+      part.lastIndex = end + then.length;
+      if (then !== ",") { if (part.lastIndex >= text.length) break; rows.push([]); }
+      continue;
+    }
     const match = part.exec(text);
     if (!match) { // a quote in the middle of a value, which is taken as it is
       const end = text.slice(at).search(/[,\n]/);
@@ -21,8 +47,9 @@ export function parseCsv(text: string): string[][] {
       part.lastIndex = at + end + 1;
       continue;
     }
-    const [, value = "", then] = match;
-    rows.at(-1)!.push(value.startsWith("\"") ? value.slice(1, -1).replaceAll("\"\"", "\"") : value.trim());
+    const [, written = "", then] = match;
+    const value = written.trim();
+    rows.at(-1)!.push(/^"(?:[^"]|"")*"$/.test(value) ? value.slice(1, -1).replaceAll("\"\"", "\"") : value);
     if (then !== ",") { if (part.lastIndex >= text.length) break; rows.push([]); }
   }
   return rows.filter((row) => row.some(Boolean) || rows.length > 1).map((row) => row.length === 1 && !row[0] ? [] : row);
@@ -30,8 +57,24 @@ export function parseCsv(text: string): string[][] {
 
 const letters = (column: number): string => (column >= 26 ? letters(Math.floor(column / 26) - 1) : "") + String.fromCharCode(65 + column % 26);
 
-/** A formula that only calculates. One that reaches a web address, another file or another program stays text, as a page could have written it. */
-const calculates = (formula: string) => !/\b(?:WEBSERVICE|HYPERLINK|IMAGE|RTD|CALL|REGISTER|EXEC|FILTERXML|SQL\.REQUEST)\b|[|[\]]|:\/\/|\\\\/i.test(formula);
+/** Functions that only calculate from the cells and values given to them. */
+const CALCULATES = new Set(("ABS AND AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS CEILING CEILING.MATH CHAR CHOOSE CLEAN CODE COLUMN COLUMNS CONCAT CONCATENATE CORREL COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS "
+  + "DATE DATEDIF DATEVALUE DAY DAYS EDATE EOMONTH EVEN EXACT EXP FILTER FIND FIXED FLOOR FLOOR.MATH FV HLOOKUP HOUR IF IFERROR IFNA IFS INDEX INT IPMT IRR ISBLANK ISERROR ISEVEN ISNA ISNUMBER ISODD ISTEXT "
+  + "LARGE LEFT LEN LN LOG LOG10 LOOKUP LOWER MATCH MAX MAXIFS MEDIAN MID MIN MINIFS MINUTE MOD MODE MONTH MROUND NETWORKDAYS NETWORKDAYS.INTL NOT NOW NPER NPV ODD OR PERCENTILE PERCENTRANK PI PMT POWER PPMT PRODUCT PROPER PV "
+  + "QUARTILE QUOTIENT RAND RANDBETWEEN RANK RANK.EQ RATE REPLACE REPT RIGHT ROUND ROUNDDOWN ROUNDUP ROW ROWS SEARCH SECOND SEQUENCE SIGN SMALL SORT SORTBY SQRT STDEV STDEV.P STDEV.S SUBSTITUTE SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT SUMSQ SWITCH "
+  + "TEXT TEXTJOIN TIME TIMEVALUE TODAY TRANSPOSE TRIM TRUNC UNIQUE UPPER VALUE VAR VAR.P VAR.S VLOOKUP WEEKDAY WEEKNUM WORKDAY WORKDAY.INTL XIRR XLOOKUP XMATCH XNPV XOR YEAR YEARFRAC").split(" "));
+/**
+ * Whether Excel can work this out from the sheets alone. Anything else stays text: Excel calls a file with a broken formula
+ * damaged, and a page could have written one that reaches a web address, another file or another program.
+ */
+function calculates(formula: string): boolean {
+  const body = formula.slice(1).trim();
+  if (/[|[\]{}]|:\/\/|\\\\/.test(body) || formulaEnd(body.replaceAll(/[\r\n]/g, " "), 0) !== body.length) return false;
+  const plain = body.replace(/"[^"]*"/g, "1").replace(/'[^']*'(?=!)/g, "Sheet").replace(/\$?\b[A-Z]{1,3}:\$?[A-Z]{1,3}\b/gi, "A1");
+  if (/^[^\p{L}\p{N}_($.+-]|[-+*/^&=<>,!:]$|[*/^&=<>,]\s*[*/^&,)]|["'#@;]/u.test(plain)) return false;
+  return [...plain.matchAll(/(?<![\p{N}.])[\p{L}_$][\p{L}\p{N}_.$]*(?=\s*([(!])?)/gu)].every(([name, then]) =>
+    then === "(" ? CALCULATES.has(name.toUpperCase()) : then === "!" || /^(?:\$?[A-Z]{1,3}\$?\d{1,7}|TRUE|FALSE)$/i.test(name));
+}
 
 /** What a value is to Excel, and how it is shown. */
 function typed(value: string): { number: number; format: string } | undefined {
@@ -41,7 +84,7 @@ function typed(value: string): { number: number; format: string } | undefined {
     if (new Date(at).toISOString().startsWith(value) && Number(date[1]) > 1900) return { number: at / 86_400_000 + 25_569, format: "yyyy-mm-dd" };
   }
   // Long numbers and ones that start with 0 are ids, phone numbers and postal codes.
-  const match = /^(-?)([₹$€£]?) ?((?:0|[1-9]\d{0,14})|[1-9]\d{0,2}(?:,\d{2,3})+)(\.\d{1,10})?(%?)$/.exec(value);
+  const match = /^(-?)([₹$€£]?) ?((?:0|[1-9]\d{0,14})|[1-9]\d{0,2}(?:,\d{2,3})*,\d{3})(\.\d{1,10})?(%?)$/.exec(value);
   if (!match) return undefined;
   const [, minus, sign = "", whole = "", rest = "", percent] = match;
   const number = Number(`${minus}${whole.replaceAll(",", "")}${rest}`);
