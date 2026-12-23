@@ -207,6 +207,8 @@ export class Browsers {
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(30_000);
     const page = context.pages()[0] ?? await context.newPage();
+    // A profile that was used before opens with one more empty tab.
+    for (const extra of context.pages()) if (extra !== page && extra.url() === "about:blank") await extra.close().catch(() => {});
     const browser: OpenBrowser = {
       bot, context, page, proxy, usedAt: Date.now(), notes: [], watchedAt: 0, frame: { seq: 0, jpeg: "" }, frameWaiters: new Set(),
     };
