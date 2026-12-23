@@ -17,6 +17,7 @@ import { promptText, withRun, type PromptSection } from "./prompt.ts";
 import { checkReply } from "./reply-checks.ts";
 import { isBrowserTool } from "./browser-tools.ts";
 import { WATCH_PAGE } from "./page-watch.ts";
+import { RESEARCH_MANY } from "./research.ts";
 import { canSearch, WEB_SEARCH } from "./web-search.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -65,7 +66,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
    */
   const offered = (settings: Settings, browses: boolean) => {
     const search = canSearch(options.provider, settings);
-    return (tool: Tool) => (search || tool.name !== WEB_SEARCH) && (browses || !isBrowserTool(tool));
+    return (tool: Tool) => (search || (tool.name !== WEB_SEARCH && tool.name !== RESEARCH_MANY)) && (browses || !isBrowserTool(tool));
   };
   return new Orchestrator({
     resolveRun: (run, settings) => {

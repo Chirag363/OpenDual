@@ -22,6 +22,7 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   write_file: { label: "Save a file", detail: "Creates, changes or replaces a file in your project folder, including Word, Excel, PowerPoint and PDF" },
   git_changes: { label: "Read code changes", detail: "Shows what changed in your project since the last commit" },
   web_search: { label: "Search the web", detail: "Uses your AI model's own search, which some providers charge a little for" },
+  research_many: { label: "Research many things at once", detail: "Looks up the same facts about up to 20 things side by side and makes one table" },
   web_fetch: { label: "Open a web page", detail: "Reads a public page by its address" },
   browser_open: { label: "Open a page in its browser", detail: "Uses a private browser that you can watch and take over" },
   browser_look: { label: "Read a page in its browser", detail: "Reads the open page as text, without passwords and codes" },

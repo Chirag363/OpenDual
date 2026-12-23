@@ -16,6 +16,7 @@ import { pdfPrinter } from "./print-pdf.ts";
 import { RequestError } from "./request-error.ts";
 import { Browsers, type BrowserOptions } from "./browser.ts";
 import { browserTools, isBrowserTool } from "./browser-tools.ts";
+import { RESEARCH_MANY, researchTool } from "./research.ts";
 import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
@@ -241,6 +242,12 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     store, settings: () => settings(), provider: (current) => modelProvider(current),
     redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
   }) : undefined;
+  const fetchPage = given.tools.find(({ name }) => name === "web_fetch");
+  const research: Tool | undefined = search && fetchPage && !given.tools.some(({ name }) => name === RESEARCH_MANY) ? researchTool({
+    store, settings: () => settings(), provider: (current) => modelProvider(current), tools: [search, fetchPage],
+    redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
+  }) : undefined;
+  const web = [...search ? [search] : [], ...research ? [research] : []];
   const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), {
     ...given.browser, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
   }) : undefined;
@@ -253,11 +260,11 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
   const pages = given.grantable && !given.tools.some(({ name }) => name === WATCH_PAGE) ? pageWatches({
     store, settings: () => settings(), provider: (current) => (given.backgroundProvider ?? modelProvider)(current), clock: given.scheduleClock,
     redact: given.redactProviderError ?? secretRedactor(process.env), submit: (trigger, queued) => manager.submit(trigger, queued),
-    fetchPage: given.tools.find(({ name }) => name === "web_fetch"), ...(browser && { browsePage: (bot, url, signal) => browsers!.readPage(bot, url, signal) }),
+    fetchPage, ...(browser && { browsePage: (bot, url, signal) => browsers!.readPage(bot, url, signal) }),
   }) : undefined;
   const options: typeof given = given.grantable ? {
-    ...given, tools: [...given.tools, ...search ? [search] : [], ...browser ?? [], ...pages ? [pages.tool] : []],
-    grantable: { ...given.grantable, ...(search && { web: [...given.grantable.web ?? [], search] }), ...(browser && { browser }) },
+    ...given, tools: [...given.tools, ...web, ...browser ?? [], ...pages ? [pages.tool] : []],
+    grantable: { ...given.grantable, ...(web.length && { web: [...given.grantable.web ?? [], ...web] }), ...(browser && { browser }) },
   } : given;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();

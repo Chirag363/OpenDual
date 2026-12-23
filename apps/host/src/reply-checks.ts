@@ -13,12 +13,12 @@ const abilities: readonly Ability[] = [
   { words: /\b(?:calendars?|meetings|events)\b/iu, covers: app(/calendar|outlook/i), looked },
   { words: /\b(?:google docs?|google drive|drive)\b/iu, covers: app(/googledocs|googledrive|google_docs|google_drive/i), looked },
   { words: /\b(?:files?|folders?)\b/iu, covers: named("read_file", "list_files"), looked },
-  { words: /\b(?:web|internet|online|news|websites?)\b/iu, covers: named("web_fetch", "web_search", "browser_open") },
+  { words: /\b(?:web|internet|online|news|websites?)\b/iu, covers: named("web_fetch", "web_search", "research_many", "browser_open") },
   { words: /\b(?:automations?|routines?|cron(?: job)?s?|schedules?)\b/iu, covers: named("list_routines"), looked },
 ];
 
 const check = replyChecker(abilities);
-const WEB = new Set(["web_fetch", "web_search", "browser_open", "browser_look", "browser_move"]);
+const WEB = new Set(["web_fetch", "web_search", "research_many", "browser_open", "browser_look", "browser_move"]);
 
 /** Opening a web page or searching is classed as external because it leaves this computer, but it changes nothing. */
 export const checkReply: ReplyChecker = (evidence) => check({

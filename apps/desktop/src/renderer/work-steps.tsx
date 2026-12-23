@@ -63,6 +63,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   recall: () => "Searched its memory",
   current_time: () => "Checked the time",
   web_search: () => "Searched the web",
+  research_many: (_path, input) => { const { things } = (input ?? {}) as { things?: unknown }; return `Researched ${Array.isArray(things) ? `${things.length} things` : "several things"} side by side`; },
   web_fetch: (_path, input) => `Opened a page on ${siteOf(input)}`,
   browser_open: (_path, input) => `Opened ${siteOf(input)} in its browser`,
   browser_look: () => "Read a page in its browser",
