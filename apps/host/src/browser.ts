@@ -48,6 +48,11 @@ function browserEnvironment(): Record<string, string> {
   return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => needed.test(entry[0]) && entry[1] !== undefined));
 }
 
+/** How every browser here starts. The host closes its browsers itself; Playwright would end the whole process. */
+export const launchSettings = (path: string) => ({
+  executablePath: path, headless: true, chromiumSandbox: true, env: browserEnvironment(), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
+});
+
 /** The address as http or https, or undefined for anything else: files, scripts and the browser's own pages stay closed. */
 export function webAddress(text: string): string | undefined {
   const guess = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : /^[^\s/]+\.[^\s/]+(?:[/?#:].*)?$|^localhost\b/i.test(text) ? `https://${text}` : undefined;
@@ -190,10 +195,7 @@ export class Browsers {
       const profile = this.folder(bot, "profile");
       mkdirSync(profile, { recursive: true });
       context = await chromium.launchPersistentContext(profile, {
-        executablePath: this.path, headless: true, chromiumSandbox: true, env: browserEnvironment(),
-        // The host closes its browsers itself. Playwright would end the whole process.
-        handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
-        viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
+        ...launchSettings(this.path), viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
         // Chromium skips a proxy for this computer's own addresses unless told not to.
         proxy: { server: proxy.url, bypass: "<-loopback>" },
         args: ["--webrtc-ip-handling-policy=disable_non_proxied_udp"],

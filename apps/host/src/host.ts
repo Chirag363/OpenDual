@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
+import { pdfPrinter } from "./print-pdf.ts";
 import { RequestError } from "./request-error.ts";
 import { Browsers, type BrowserOptions } from "./browser.ts";
 import { browserTools, isBrowserTool } from "./browser-tools.ts";
@@ -208,7 +209,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       loaded = await loadTools(options.dataDir, {
         ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
-        mcpToken: options.mcpToken,
+        mcpToken: options.mcpToken, printPdf: options.browser === false ? undefined : pdfPrinter(options.browser?.path),
       });
       const redact = options.redactProviderError ?? secretRedactor(process.env);
       for (const problem of loaded.problems) console.warn(`OpenDual tools: ${redact(problem)}`);
