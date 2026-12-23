@@ -177,7 +177,7 @@ export class Browsers {
 
   private async launch(bot: string): Promise<OpenBrowser> {
     if (this.closed) throw new Error("OpenDual is closing.");
-    if (!this.path) throw new Error("This computer has no browser OpenDual can use. The owner can install Google Chrome or Microsoft Edge.");
+    if (!this.path) throw new Error("This computer has no browser OpenDual can use. The owner can install Brave, Google Chrome or Microsoft Edge.");
     if (this.live.size >= MAX_OPEN) {
       const idle = [...this.live.values()].filter((item) => !item.owner && !this.working.has(item.bot) && !this.needed(item.bot)).sort((left, right) => left.usedAt - right.usedAt)[0];
       if (!idle) throw new Error(`${MAX_OPEN} browsers are already in use. Try again when one is free.`);
@@ -200,7 +200,7 @@ export class Browsers {
       });
     } catch (cause) {
       proxy.close();
-      throw new Error("The browser could not start. The owner can check that Chrome or Edge opens on this computer.", { cause });
+      throw new Error("The browser could not start. The owner can check that Brave, Chrome or Edge opens on this computer.", { cause });
     }
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(30_000);

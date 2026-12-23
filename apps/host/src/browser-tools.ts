@@ -28,7 +28,7 @@ const says = (text: string): boolean => {
   return COMMITS.test(words) || COMMITS_ELSEWHERE.test(words);
 };
 
-export interface Control { label: string; shown?: string; inner?: string[]; frame?: boolean; host?: string; foreign: boolean; submits: boolean; search: boolean; writes: boolean; secret: boolean; form?: { label: string; posts: boolean } }
+export interface Control { label: string; shown?: string; inner?: string[]; frame?: boolean; foreign: boolean; submits: boolean; search: boolean; writes: boolean; secret: boolean; form?: { label: string; posts: boolean } }
 
 /** Runs in the page: what the control is, by what a person sees on it. */
 function inspect(element: Element, secret: string): Control {
@@ -49,15 +49,19 @@ function inspect(element: Element, secret: string): Control {
   const hints = `${input.name ?? ""} ${control.id} ${control.getAttribute("autocomplete") ?? ""} ${label} ${control.getAttribute("placeholder") ?? ""}`;
   const inside = (item: Element) => [...item.querySelectorAll("button, a, input, label, [role=button], [role=link], [role=menuitem]")].slice(0, 200).map(read);
   const language = document.documentElement.lang.toLowerCase();
+  const writes = control.tagName === "TEXTAREA" || (control as HTMLElement).isContentEditable;
+  const wording = `${label} ${control.getAttribute("placeholder") ?? ""}`;
   return {
     // What the page tells a screen reader can differ from what a person sees, and a click on a box lands on what is inside it.
     label, shown: ((control as HTMLElement).innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
     inner: [...(control === found ? [] : [read(found)]), ...(element.matches("a, button, input, select, textarea") ? [] : inside(element))],
-    frame: /^(?:IFRAME|FRAME|OBJECT|EMBED)$/.test(element.tagName), host: self.origin === "null" ? "" : new URL(self.origin).hostname,
+    frame: /^(?:IFRAME|FRAME|OBJECT|EMBED)$/.test(element.tagName),
     foreign: Boolean(language && !language.startsWith("en")) || /[^\p{Script=Latin}\p{N}\p{P}\p{S}\p{Z}\s]/u.test(label) || !label,
     submits: (control.tagName === "BUTTON" && input.type === "submit" && Boolean(form)) || (control.tagName === "INPUT" && /^(?:submit|image)$/.test(input.type)),
-    search: input.type === "search" || control.getAttribute("role") === "searchbox" || form?.getAttribute("role") === "search" || /^(?:q|query|search|s)$/i.test(input.name ?? "") || /\bsearch\b/i.test(`${label} ${control.getAttribute("placeholder") ?? ""}`),
-    writes: control.tagName === "TEXTAREA" || (control as HTMLElement).isContentEditable,
+    search: input.type === "search" || control.getAttribute("role") === "searchbox" || form?.getAttribute("role") === "search" || /^(?:q|query|search|s)$/i.test(input.name ?? "") 
+      // "Search or type a message" is a message box too, so there the words alone do not count.
+      || (!writes && /\bsearch\b/i.test(wording) && !/\b(?:message|reply|comment|post)\b/i.test(wording)),
+    writes,
     secret: input.type === "password" || (control.tagName === "INPUT" && input.maxLength === 1) || /^(?:code|token)$/i.test(input.name ?? "") || new RegExp(secret, "i").test(hints),
     ...(form && { form: { label: submit ? read(submit) : "", posts: form.method === "post" } }),
   };
@@ -104,19 +108,21 @@ async function pageText(page: Page): Promise<string> {
   const text = await page.ariaSnapshot({ mode: "ai" });
   let hidden = true;
   let values: string[] = [];
+  let unseen: string[] = [];
   try {
     const found = await within(3_000, Promise.all(page.frames().map(async (frame) => {
       const inputs = frame.locator("input");
-      const secrets = await inputs.evaluateAll((items, secret) => (items as HTMLInputElement[]).filter((item) => item.value && item.type !== "hidden" && (item.type === "password" || item.maxLength === 1
-        || /^(?:code|token)$/i.test(item.name) || new RegExp(secret, "i").test(`${item.name} ${item.id} ${item.autocomplete} ${item.placeholder} ${item.getAttribute("aria-label") ?? ""} ${[...(item.labels ?? [])].map((label) => label.textContent).join(" ")}`))).map((item) => item.value), SECRET);
+      const secrets = await inputs.evaluateAll((items, secret) => (items as HTMLInputElement[]).filter((item) => item.value && (item.type === "password" || item.maxLength === 1
+        || /^(?:code|token)$/i.test(item.name) || new RegExp(secret, "i").test(`${item.name} ${item.id} ${item.autocomplete} ${item.placeholder} ${item.getAttribute("aria-label") ?? ""} ${[...(item.labels ?? [])].map((label) => label.textContent).join(" ")}`))).map((item) => ({ value: item.value, unseen: item.type === "hidden" })), SECRET);
       return secrets;
     })));
-    values = found.flat();
+    values = found.flat().filter((item) => !item.unseen).map(({ value }) => value);
+    // Nearly every form has a hidden token, so one does not hide what is typed. Its value is still kept out of the text.
+    unseen = found.flat().filter((item) => item.unseen && item.value.length >= 6).map(({ value }) => value);
     hidden = values.length > 0;
   } catch { /* a frame that cannot be checked counts as holding one */ }
-  if (!hidden) return text;
   // The page may repeat one elsewhere, as it is or with its quotes escaped. Shorter ones would blank out unrelated text.
-  return values.filter((value) => value.length >= 4).flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]).reduce((all, value) => all.replaceAll(value, "(hidden)"), withoutValues(text));
+  return [...values.filter((value) => value.length >= 4), ...unseen].flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]).reduce((all, value) => all.replaceAll(value, "(hidden)"), hidden ? withoutValues(text) : text);
 }
 
 /** Every tool of the browser, by name: the host's other tools do not start this way. */
@@ -150,7 +156,7 @@ async function look(browser: OpenBrowser, runId: string, from = 0): Promise<stri
 
 export function browserTools(browsers: Browsers, botOf: (runId: string | undefined) => string): Tool[] {
   /** Runs one step in the caller's browser, after the owner is done with it. With `ref`, only on the page this run last read. */
-  const step = (work: (browser: OpenBrowser, runId: string) => Promise<string | void>, acts = false) =>
+  const step = (work: (browser: OpenBrowser, runId: string, signal: AbortSignal) => Promise<string | void>, acts = false) =>
     async ({ signal, runId }: { signal: AbortSignal; runId?: string }): Promise<string> => {
       const bot = botOf(runId);
       return browsers.serial(bot, async () => {
@@ -164,7 +170,7 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         browser.usedAt = Date.now();
         return browsers.bounded(browser, signal, async () => {
           if (acts && browser.seenBy !== runId) return `Nothing was done: the page may have changed since you last read it. This is how it is now.\n${await look(browser, runId!)}`;
-          return await work(browser, runId!) ?? look(browser, runId!);
+          return await work(browser, runId!, signal) ?? look(browser, runId!);
         });
       });
     };
@@ -177,9 +183,36 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
     }
   };
   const reachable = ({ frame }: Control) => { if (frame) throw new Error("Not clicked: that is a whole page inside this one. Pick a control inside it."); };
-  /** What Playwright says about a failed click names the page's own markup; one plain line is enough. */
-  const tried = async (work: Promise<unknown>, what: string) => {
-    try { await work; } catch { throw new Error(`${what} did not work: it may be covered, disabled or gone. Look at the page again.`); }
+  /** Whose button it is, by the browser's own account: anything read inside the page can be made up by the page. */
+  const siteOf = async (browser: OpenBrowser, ref: string): Promise<string> => {
+    const handle = await at(browser, ref).elementHandle({ timeout: 3_000 }).catch(() => null);
+    let frame = await handle?.ownerFrame() ?? null;
+    while (frame && /^about:|^$/.test(frame.url())) { // written by the page around it, unless that page cannot see inside
+      const box = await frame.frameElement().catch(() => null);
+      if (!await box?.evaluate((item) => (item as HTMLIFrameElement).contentDocument !== null)) return "";
+      frame = frame.parentFrame();
+    }
+    return frame && /^https?:/.test(frame.url()) ? new URL(frame.url()).hostname : "";
+  };
+  /**
+   * Does one thing to the page, unless the owner took over or stopped the bot meanwhile. It gives up before a takeover
+   * stops waiting for it (5 s), so nothing of the bot's lands once the owner has control.
+   */
+  const tried = async (browser: OpenBrowser, signal: AbortSignal, work: (limit: { timeout: number }) => Promise<unknown>, what: string) => {
+    if (browser.owner || signal.aborted) throw new Error("Not done: the owner took over or stopped this. Look at the page again.");
+    const { page } = browser;
+    try {
+      await work({ timeout: 4_000 });
+    } catch (error) {
+      // It was done, or may have been, and only what follows is slow. Calling that a failure would have the bot do it twice.
+      if (error instanceof Error && /performing \w+ action|action done/.test(error.message)) {
+        browser.notes.push(`${what} was made, but the page is slow to answer. Do not repeat it; use browser_look.`);
+        await page.waitForEvent("framenavigated", { timeout: 6_000 }).catch(() => {});
+        return;
+      }
+      // What Playwright says names the page's own markup; one plain line is enough.
+      throw new Error(`${what} did not work: it may be covered, disabled or gone. Look at the page again.`);
+    }
   };
   const ref = z.string().regex(/^(?:f\d+)?e\d+$/).describe("The control's ref from the page text, such as e12");
   const shared = { actionClass: "external" as const, repeatable: true, timeoutMs: WAIT_MS };
@@ -215,42 +248,42 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
       })(context),
     }),
     defineTool({
-      ...shared, name: "browser_click",
+      ...shared, advances: true, name: "browser_click",
       description: "Click a control on the page. For buying, sending, posting, deleting, signing up, or agreeing to anything, use browser_confirm instead.",
       input: z.strictObject({ ref }),
-      run: (input, context) => step(async (browser) => {
+      run: (input, context) => step(async (browser, _run, signal) => {
         const control = await inspected(browser, input.ref);
         reachable(control);
         if (commits(control)) throw new Error(`Not clicked: "${control.label || "this button"}" may commit the owner to something. Use browser_confirm to ask them. For a cookie notice, choose the option that declines.`);
-        await tried(at(browser, input.ref).click(), "The click");
+        await tried(browser, signal, (limit) => at(browser, input.ref).click(limit), "The click");
       }, true)(context),
     }),
     defineTool({
       ...shared, name: "browser_type",
       description: "Replace the text in a field. Never for passwords, codes or card numbers: use browser_sign_in so the owner enters those.",
       input: z.strictObject({ ref, text: z.string().max(20_000), enter: z.boolean().optional().describe("Press Enter afterwards, such as to search") }),
-      run: ({ ref: field, text, enter }, context) => step(async (browser) => {
+      run: ({ ref: field, text, enter }, context) => step(async (browser, _run, signal) => {
         const control = await inspected(browser, field);
         if (control.secret) throw new Error("Not typed: this field is for something private. Use browser_sign_in so the owner fills it in.");
-        await tried(at(browser, field).fill(text), "Typing");
+        await tried(browser, signal, (limit) => at(browser, field).fill(text, limit), "Typing");
         if (!enter) return;
         if (entersCommit(control)) {
           browser.notes.push("The text was typed, but Enter was not pressed, because it may send this. Click the button for it instead, or use browser_confirm when it sends, buys or posts.");
           return;
         }
-        await tried(at(browser, field).press("Enter"), "Pressing Enter");
+        await tried(browser, signal, (limit) => at(browser, field).press("Enter", limit), "Pressing Enter");
       }, true)(context),
     }),
     defineTool({
       ...shared, name: "browser_select", description: "Choose an option in a drop-down list.",
       input: z.strictObject({ ref, option: z.string().min(1).max(500).describe("The option's text") }),
-      run: (input, context) => step(async (browser) => {
+      run: (input, context) => step(async (browser, _run, signal) => {
         if (says(input.option)) throw new Error("Not chosen: this option may commit the owner to something. Use browser_sign_in to ask them to choose it.");
-        await tried(at(browser, input.ref).selectOption({ label: input.option }), "Choosing that option");
+        await tried(browser, signal, (limit) => at(browser, input.ref).selectOption({ label: input.option }, limit), "Choosing that option");
       }, true)(context),
     }),
     defineTool({
-      ...shared, name: "browser_move", description: "Go back or forward, scroll so a page loads more, close a pop-up with Escape, or close the tab.",
+      ...shared, advances: true, name: "browser_move", description: "Go back or forward, scroll so a page loads more, close a pop-up with Escape, or close the tab.",
       input: z.strictObject({ action: z.enum(["back", "forward", "scroll_down", "scroll_up", "end", "escape", "close_tab"]) }),
       run: ({ action }, context) => step(async (browser) => {
         const { page } = browser;
@@ -273,14 +306,14 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
         ref, button: z.string().min(1).max(200).describe("The button's exact text"), site: z.string().min(1).max(253).describe("The page's site, such as shop.example.com"),
         summary: z.string().trim().min(1).max(1_000).describe("What will happen, with amounts, recipients and dates"),
       }),
-      run: ({ ref: target, button, site }, context) => step(async (browser) => {
+      run: ({ ref: target, button, site }, context) => step(async (browser, _run, signal) => {
         // The owner approved this button on this site, so nothing else may be clicked in its place.
         const control = await inspected(browser, target);
         reachable(control);
-        const { host } = control; // a frame inside the page may belong to another site, and that is the one to name
+        const host = await siteOf(browser, target); // a frame inside the page may belong to another site, and that is the one to name
         if (host !== site.toLowerCase()) throw new Error(`Not clicked: that button belongs to ${host || "no site"}, not ${oneLine(site)}. Ask again with the right site.`);
         if (control.label !== button.replace(/\s+/g, " ").trim()) throw new Error(`Not clicked: that control says "${control.label}", not "${oneLine(button)}". Ask again with its exact text.`);
-        await tried(at(browser, target).click(), "The click");
+        await tried(browser, signal, (limit) => at(browser, target).click(limit), "The click");
       }, true)(context),
     }),
     defineTool({

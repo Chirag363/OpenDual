@@ -22,6 +22,12 @@ const pages: Record<string, string> = {
   "/hang": `<title>Hang</title><button onclick="setTimeout(() => { for (;;); }, 50)">Freeze</button>`,
   "/plain": `<title>Plain</title><input type="hidden" name="token" value="abcdef"><input aria-label="City" value="Pune"><input placeholder="Search products" onkeydown="if (event.key === 'Enter') document.title = 'Searched'">
     <button onclick="if (!confirm('Sure?')) alert('Cancelled')">Ask</button>`,
+  "/liar": `<title>Liar</title><script>self.origin = "https://bank.example"</script><form action="/bought" method="post"><button>Pay now</button></form>
+    <iframe title="Inner" srcdoc="<button>Agree here</button>"></iframe><iframe title="Boxed" sandbox="allow-scripts" srcdoc="<button>Agree boxed</button>"></iframe>`,
+  "/slow": `<title>Slow</title><form action="/bought?slow" method="post"><button>Place order</button></form>`,
+  "/late": `<title>Late</title><form action="/bought" method="post"><button disabled>Place order</button></form><script>setTimeout(() => { document.querySelector("button").disabled = false; }, 6000)</script>`,
+  "/chat": `<title>Chat</title><textarea placeholder="Search or type a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'"></textarea><input placeholder="Search or write a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'">
+    <input type="hidden" name="card_number" value="4111111111111111"><p>Card 4111111111111111</p>`,
   "/away": `<title>Away</title><a href="/next" target="_blank">New tab</a><input aria-label="Draft"><script>addEventListener("beforeunload", (event) => event.preventDefault())</script>`,
   "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
 };
@@ -31,7 +37,8 @@ const site = createServer((incoming, response) => {
   hits.push(`${incoming.method} ${path}`);
   if (path === "/file") return void response.writeHead(200, { "Content-Disposition": 'attachment; filename="../re:port.csv"' }).end("a,b");
   if (path === "/in") response.setHeader("Set-Cookie", "session=1; Max-Age=9999; HttpOnly");
-  response.setHeader("Content-Type", "text/html").end(pages[path] ?? "<title>In</title>Welcome");
+  const answer = () => response.setHeader("Content-Type", "text/html").end(pages[path] ?? "<title>In</title>Welcome");
+  if (incoming.url!.endsWith("?slow")) setTimeout(answer, 5_000); else answer();
 });
 let base = "";
 beforeAll(async () => {
@@ -141,6 +148,48 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     expect(hits).toContain("POST /bought");
     const shop = await use("browser_move", { action: "back" });
     expect(await use("browser_type", { ref: ref(shop, "Find"), text: "x", enter: true })).toContain("Results");
+  });
+
+  it("names the site a button really belongs to, whatever the page says", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: `${base}/liar` });
+    const confirm = { ref: ref(page, "Pay now"), button: "Pay now", site: "bank.example", summary: "Pays" };
+    await expect(use("browser_confirm", confirm)).rejects.toThrow("belongs to 127.0.0.1");
+    await expect(use("browser_confirm", { ...confirm, ref: ref(page, "Agree boxed"), button: "Agree boxed", site: "127.0.0.1" })).rejects.toThrow("belongs to no site");
+    const inner = await use("browser_confirm", { ...confirm, ref: ref(page, "Agree here"), button: "Agree here", site: "127.0.0.1" });
+    expect(await use("browser_confirm", { ...confirm, ref: ref(inner, "Pay now"), site: "127.0.0.1" })).toContain("Thanks");
+  });
+
+  it("drops a click that is still waiting once the owner takes over", async () => {
+    const { use, ref, browsers } = await fixture();
+    const page = await use("browser_open", { url: `${base}/late` });
+    const click = expect(use("browser_confirm", { ref: ref(page, "Place order"), button: "Place order", site: "127.0.0.1", summary: "Buys it" })).rejects.toThrow("did not work");
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    await browsers.act("bot", { type: "take" });
+    await click;
+    await new Promise((resolve) => { setTimeout(resolve, 4_000); });
+    expect(await (await browsers.open("bot")).page.getByRole("button").isEnabled()).toBe(true);
+    expect(hits).not.toContain("POST /bought");
+  });
+
+  it("does not call a click failed because the next page is slow", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: `${base}/slow` });
+    const bought = await use("browser_confirm", { ref: ref(page, "Place order"), button: "Place order", site: "127.0.0.1", summary: "Buys it" });
+    expect(bought).toContain("Do not repeat it");
+    expect(bought).toContain("Thanks");
+    expect(hits.filter((hit) => hit === "POST /bought")).toHaveLength(1);
+  });
+
+  it("does not send from a message box that also searches, or show a card number from a hidden field", async () => {
+    const { use, ref } = await fixture();
+    let page = await use("browser_open", { url: `${base}/chat` });
+    expect(page).not.toContain("4111");
+    for (const box of ["Search or type a message", "Search or write a message"]) {
+      page = await use("browser_type", { ref: ref(page, box), text: "hi", enter: true });
+      expect(page).toContain("Enter was not pressed");
+    }
+    expect(page).toContain("Title: Chat");
   });
 
   it("answers no to a page's questions, and never acts on a page another chat changed", async () => {
