@@ -12,6 +12,7 @@ import type { Trigger } from "@opendual/core/orchestrator";
 import { DEFAULT_COUNTERPART_ID, settingsSchema, type Run } from "@opendual/protocol";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
+import { BrowserBusy } from "../src/browser.ts";
 import { changedLines, pageLines, pageWatches } from "../src/page-watch.ts";
 import { startScheduler } from "../src/scheduling.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
@@ -20,7 +21,7 @@ const cleanup: Array<() => unknown> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
 const HOUR = 3_600_000;
 
-async function fixture({ browse }: { browse?: string } = {}) {
+async function fixture({ browse }: { browse?: () => string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "opendual-watch-"));
   cleanup.push(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const store = new SqliteStore(join(dir, "host.sqlite"));
@@ -37,15 +38,15 @@ async function fixture({ browse }: { browse?: string } = {}) {
   const watches = pageWatches({
     store, clock, redact: (text) => text, provider: () => provider, settings: () => settingsSchema.parse({ model: "m", effort: "low", policy: DEFAULT_POLICY, owner: { name: "Ada", timeZone: "Asia/Kolkata" } }),
     fetchPage: defineTool({ name: "web_fetch", description: "", actionClass: "external", input: z.object({ url: z.string() }), run: () => { if (!state.page) throw new Error("No answer."); return state.page; } }),
-    ...(browse !== undefined && { browsePage: async () => browse }),
+    ...(browse && { browsePage: async () => browse() }),
     submit: (trigger, queued) => { state.told.push(trigger); queued({ id: "told" } as Run); return { id: "told" } as Run; },
   });
   const signal = new AbortController().signal;
   const watch = (input: object = {}) => watches.tool.run(watches.tool.input.parse({ url: "https://shop.example/tv", name: "TV price", wanted: "The price changes", seen: "₹54,990", ...input }), { signal, runId: "asked" });
   const checks: Promise<void>[] = [];
   /** Lets the scheduler run once, an hour later, and waits for the check. */
-  const later = async () => {
-    state.now += HOUR;
+  const later = async (ms = HOUR) => {
+    state.now += ms;
     startScheduler(store.schedule, clock, () => undefined, () => undefined, (id) => void checks.push(watches.check(id)))();
     await Promise.all(checks);
   };
@@ -77,7 +78,7 @@ it("tells the owner only about the change they asked for, and asks no model whil
 });
 
 it("says why a page can't be read, and tells the owner once after five tries", async () => {
-  const { state, watch, later, only } = await fixture();
+  const { state, asked, watch, later, only } = await fixture();
   await watch();
   state.page = "HTTP 503 from https://shop.example/tv\n\nBusy";
   await later();
@@ -87,7 +88,10 @@ it("says why a page can't be read, and tells the owner once after five tries", a
   expect(state.told[0]!.text).toContain("could not be read several times");
   state.page = "HTTP 200 from https://shop.example/tv\n\nAre you a robot?";
   state.verdict = "BROKEN";
+  const before = asked.length;
   await later();
+  await later();
+  expect(asked).toHaveLength(before + 1); // the same page is not judged twice
   expect(only().watch?.problem).toContain("robot check");
   state.page = "HTTP 200 from https://shop.example/tv\n\nTV\n₹54,990\n10:07";
   await later();
@@ -95,9 +99,39 @@ it("says why a page can't be read, and tells the owner once after five tries", a
   expect(state.told).toHaveLength(1);
 });
 
+it("tells the owner again when the message about a change failed, and not while it is still under way", async () => {
+  const { state, watch, later, store } = await fixture();
+  await watch();
+  state.page = state.page.replace("₹54,990", "₹49,990");
+  state.verdict = "YES";
+  await later();
+  const getRun = store.getRun.bind(store);
+  const ended = (run: object) => { store.getRun = (id) => id === "told" ? run as Run : getRun(id); };
+  ended({ status: "running" });
+  await later();
+  expect(state.told).toHaveLength(1);
+  ended({ status: "finished", outcome: "provider_error" });
+  await later();
+  expect(state.told).toHaveLength(2);
+  expect(state.told[1]!.text).toContain("₹54,990");
+  ended({ status: "finished", outcome: "done" });
+  await later();
+  expect(state.told).toHaveLength(2);
+});
+
+it("leaves a busy browser for the next time, without calling it a problem", async () => {
+  const { watch, later, only } = await fixture({ browse: () => { if (busy) throw new BrowserBusy("Busy."); return "TV now ₹1"; } });
+  let busy = false;
+  await watch({ seen: "₹1" });
+  busy = true;
+  const before = only().watch;
+  await later();
+  expect(only().watch).toEqual(before);
+});
+
 it("refuses a page that does not show the words, and uses the browser when only that shows them", async () => {
   await expect((await fixture()).watch({ seen: "₹1" })).rejects.toThrow("The page does not say \"₹1\"");
-  const app = await fixture({ browse: "TV now ₹1" });
+  const app = await fixture({ browse: () => "TV now ₹1" });
   await app.watch({ seen: "₹1" });
   expect(app.only().watch).toMatchObject({ browser: true });
 });
@@ -108,6 +142,10 @@ it("keeps to every 15 minutes at most, and forgets the page with its automation"
   expect(only().cron).toBe("7-59/15 * * * *");
   expect(store.schedule.update(only().id, { cron: "* * * * *" }, state.now)).toBeUndefined();
   expect(store.schedule.update(only().id, { cron: "0 8 * * *" }, state.now)).toBeDefined();
+  state.page = "";
+  store.schedule.runNow(only().id, state.now);
+  await later(5 * 60_000);
+  expect(only().watch?.problem).toBeUndefined(); // looked at five minutes ago
   store.schedule.setEnabled(only().id, false, state.now);
   state.page = "";
   await later();
@@ -119,8 +157,11 @@ it("keeps to every 15 minutes at most, and forgets the page with its automation"
 
 it("compares what a page says, not how it is laid out", () => {
   expect(pageLines("  a \t b\n\n\nc ")).toBe("a b\nc");
-  expect(changedLines("a\nb", "b\na")).toBeUndefined();
-  expect(changedLines("a\nb", "a\nc")).toEqual({ gone: "b", fresh: "c" });
+  expect(changedLines("a\nb", "a\nb")).toBeUndefined();
+  expect(changedLines("a\nb", "a\nc")).toEqual({ gone: "a\nb", fresh: "a\nc" });
+  // The words were there before, for another size.
+  expect(changedLines("S\nIn stock\nM\nSold out\nL\nSold out", "S\nIn stock\nM\nIn stock\nL\nSold out")?.fresh).toContain("M\nIn stock");
+  expect(changedLines("S\nIn stock\nM\nSold out", "S\nSold out\nM\nIn stock")?.fresh).toContain("M\nIn stock");
 });
 
 it("counts what watching costs toward the bot's tokens", async () => {

@@ -20,10 +20,20 @@ export const MAX_PENDING_REMINDERS = 20;
 export const MEETING_PREP_LEAD_MS = 15 * 60 * 1_000;
 /** Watched pages on the whole host, and the shortest time between two checks of one, to be fair to the sites. */
 export const MAX_WATCHES = 50;
-const MIN_WATCH_GAP_MS = 15 * 60_000;
+export const MIN_WATCH_GAP_MS = 15 * 60_000;
 export type PageWatch = z.infer<typeof pageWatchSchema>;
-/** What a watched page said when it was last looked at, and how many checks in a row could not read it. */
-export interface PageState { text: string; failures: number }
+/** What the host knows of a watched page. */
+export interface PageState {
+  /** What it said when it was last looked at. */
+  text: string;
+  /** Checks in a row that could not read it, and whether the owner heard about them. */
+  failures: number;
+  warned?: boolean;
+  /** An error or sign-in the site showed in place of the page, so the same one is not judged twice. */
+  broken?: string;
+  /** The run that tells the owner about a change, and what the page said before it, in case that run fails. */
+  told?: { run: string; before: string };
+}
 type Recurring = Extract<OwnerRoutine, { kind: "cron" }>;
 /** What kind of scheduled run a run is; reminder and follow-up runs get restricted tools. */
 export type ScheduledRunKind = OwnerRoutine["kind"];
