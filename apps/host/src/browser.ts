@@ -311,13 +311,21 @@ export class Browsers {
     const session = await cast.session;
     try {
       if (!session) throw new Error("The tab closed.");
+      const show = (jpeg: string) => {
+        browser.frame = { seq: browser.frame.seq + 1, jpeg };
+        for (const waiter of browser.frameWaiters) waiter();
+      };
       session.on("Page.screencastFrame", ({ data, sessionId }) => {
         void session.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
-        if (browser.cast !== cast) return;
-        browser.frame = { seq: browser.frame.seq + 1, jpeg: data };
-        for (const waiter of browser.frameWaiters) waiter();
+        if (browser.cast === cast) show(data);
       });
       await session.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: BROWSER_WIDTH, maxHeight: BROWSER_HEIGHT });
+      // A page that sits still sends one picture, which can be from before it was painted. This one is painted.
+      // Not waited for: a stuck page, or one asking a question, never answers. Newer pictures win over it.
+      const { seq } = browser.frame;
+      void session.send("Page.captureScreenshot", { format: "jpeg", quality: 60 }).then(({ data }) => {
+        if (browser.cast === cast && browser.frame.seq <= seq + 1) show(data);
+      }).catch(() => {});
     } catch {
       if (browser.cast === cast) browser.cast = undefined; // the tab closed meanwhile; the next view tries the one now in front
     }

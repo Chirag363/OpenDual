@@ -200,6 +200,20 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     await expect.poll(() => page.title()).toBe("true");
   });
 
+  it("still shows the question when the owner starts watching while a page asks one", async () => {
+    const { use, browsers } = await fixture();
+    await use("browser_open", { url: `${base}/plain` });
+    await browsers.act("bot", { type: "take" });
+    const { page } = await browsers.open("bot");
+    const asked = page.getByRole("button", { name: "Ask" }).click();
+    await expect.poll(async () => (await browsers.state("bot")).question?.kind).toBe("confirm");
+    const started = Date.now();
+    expect((await browsers.view("bot", 0)).question?.message).toBe("Sure?");
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await browsers.act("bot", { type: "release" });
+    await asked;
+  });
+
   it("keeps the owner's browser open when the bot's stuck step ends", async () => {
     const { use, ref, browsers } = await fixture();
     const page = await use("browser_open", { url: `${base}/hang` });
