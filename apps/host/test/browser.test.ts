@@ -10,7 +10,7 @@ import type { Tool } from "@opendual/core/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { guardedProxy } from "../src/browser-proxy.ts";
 import { Browsers, findBrowser, webAddress } from "../src/browser.ts";
-import { commits, entersCommit, type Control } from "../src/browser-controls.ts";
+import { commits, entersCommit, SECRET, type Control } from "../src/browser-controls.ts";
 import { browserTools, withoutValues } from "../src/browser-tools.ts";
 
 const pages: Record<string, string> = {
@@ -101,6 +101,11 @@ it("knows which controls commit the owner", () => {
   expect(entersCommit(control("Say something"))).toBe(true); // a chat box without a form
   expect(entersCommit(control("City", { form: { label: "Find", posts: false } }))).toBe(false);
   expect(entersCommit(control("Amount", { form: { label: "Transfer", posts: false } }))).toBe(true);
+});
+
+it("knows a field for something private in other languages, and keys", () => {
+  for (const name of ["Contraseña", "Senha", "Mot de passe", "Kennwort", "पासवर्ड", "密码", "pwd", "API key", "Secret key", "Access token", "Recovery phrase"]) expect(new RegExp(SECRET, "i").test(name), name).toBe(true);
+  for (const name of ["City", "Keywords", "PIN code", "Search", "Key contact", "كلمة"]) expect(new RegExp(SECRET, "i").test(name), name).toBe(false);
 });
 
 it("refuses private addresses, by number and by name, for pages and tunnels", async () => {
@@ -406,7 +411,14 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     expect(await browsers.readPage("bot", `${base}/next`, signal)).toBe("Next page");
     expect((await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);
     expect(await use("browser_click", { ref: ref(page, "Order history") })).toContain("/next"); // its refs still hold
-    await browsers.act("bot", { type: "take" });
+    // The owner takes over in the middle of one, and keeps the tab they see.
+    const reading = browsers.readPage("bot", `${base}/bought?slow`, signal);
+    await expect.poll(() => hits).toContain("GET /bought");
+    const taken = await browsers.act("bot", { type: "take" });
+    expect(taken.address).toBe(`${base}/next`);
+    expect(taken.tabs).toHaveLength(1);
+    expect(await reading).toBe("Thanks");
+    expect((await browsers.state("bot")).address).toBe(`${base}/next`);
     await expect(browsers.readPage("bot", base, signal)).rejects.toThrow("The owner is using the browser.");
   });
 
