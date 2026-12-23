@@ -427,16 +427,20 @@ export class Browsers {
     for (const other of browser.aside) if (other !== page && !already.has(other)) { browser.aside.delete(other); this.follow(browser, other); browser.page = other; }
     browser.aside.add(page);
     page.on("close", () => browser.aside.delete(page));
-    page.on("popup", (popup) => {
+    const dismiss = (popup: Page) => {
       browser.aside.add(popup);
+      popup.on("popup", dismiss);
       if (browser.page === popup && browser.before) { browser.page = browser.before.page; browser.seenBy = browser.before.seenBy; }
       popup.on("close", () => browser.aside.delete(popup));
       void popup.close().catch(() => {});
-    });
+    };
+    page.on("popup", dismiss);
     page.on("dialog", (dialog) => void dialog.dismiss().catch(() => {}));
     page.on("download", (download) => void download.cancel().catch(() => {}));
     try {
       return await untilAborted(async () => {
+        // One that opens while this tab closes would look like the bot's own.
+        await page.addInitScript(() => { window.open = () => null; });
         const response = await page.goto(address, { waitUntil: "domcontentloaded" });
         if (response && response.status() >= 400) throw new Error(`The site answered with error ${response.status()}.`);
         await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});

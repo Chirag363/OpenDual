@@ -32,7 +32,7 @@ const pages: Record<string, string> = {
   "/late": `<title>Late</title><form action="/bought" method="post"><button disabled>Place order</button></form><script>setTimeout(() => { document.querySelector("button").disabled = false; }, 6000)</script>`,
   "/chat": `<title>Chat</title><textarea placeholder="Search or type a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'"></textarea><input placeholder="Search or write a message" onkeydown="if (event.key === 'Enter') document.title = 'Sent'">
     <input type="hidden" name="card_number" value="4111111111111111"><p>Card 4111111111111111</p>`,
-  "/pops": `<title>Pops</title>Prices<script>window.open("/next")</script>`,
+  "/pops": `<title>Pops</title>Prices<a href="/next" target="_blank"></a><script>document.querySelector("a").click(); setInterval(() => window.open("/next"), 20)</script>`,
   "/away": `<title>Away</title><a href="/next" target="_blank">New tab</a><input aria-label="Draft"><script>addEventListener("beforeunload", (event) => event.preventDefault())</script>`,
   "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
 };
