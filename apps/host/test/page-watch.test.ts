@@ -147,6 +147,8 @@ it("keeps to every 15 minutes at most, and forgets the page with its automation"
   await watch({ every: "15 minutes" });
   expect(only().cron).toBe("7-59/15 * * * *");
   expect(store.schedule.update(only().id, { cron: "* * * * *" }, state.now)).toBeUndefined();
+  expect(store.schedule.update(only().id, { cron: "0,50 * * * *" }, Date.parse("2026-12-23T10:55:00Z"))).toBeUndefined();
+  expect(store.schedule.update(only().id, { cron: "0,50 * * * *" }, Date.parse("2026-12-23T10:05:00Z"))).toBeUndefined();
   expect(store.schedule.update(only().id, { cron: "0 8 * * *" }, state.now)).toBeDefined();
   state.page = "";
   store.schedule.save({ ...only(), dueAt: state.now });

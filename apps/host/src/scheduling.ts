@@ -169,7 +169,12 @@ export class ScheduleStore {
     };
     try {
       edited.dueAt = nextOccurrence(edited, now);
-      if (edited.watch && nextOccurrence(edited, edited.dueAt) - edited.dueAt < MIN_WATCH_GAP_MS) return;
+      // A schedule can have short gaps between long ones, such as at 0 and 50 minutes past the hour.
+      for (let at = edited.dueAt, count = 0; edited.watch && count < 100; count++) {
+        const next = nextOccurrence(edited, at);
+        if (next - at < MIN_WATCH_GAP_MS) return;
+        at = next;
+      }
     } catch {
       // An unparsable schedule or time zone keeps the stored one, like a failed create.
       return;
