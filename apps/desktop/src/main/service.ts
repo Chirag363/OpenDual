@@ -102,7 +102,7 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     async schedule(id: unknown, input: unknown) {
       const routine = createRoutineSchema.parse(input);
       return (await supervisor.client()).request(`/v1/conversations/${idSchema.parse(id)}/routines`, routineSchema,
-        routine.saves ? routine : { ...routine, draftOnly: true });
+        routine.saves || routine.actions ? routine : { ...routine, draftOnly: true });
     },
     async enableRoutine(id: unknown, enabled: unknown) {
       return (await supervisor.client()).request(`/v1/routines/${idSchema.parse(id)}`, routineSchema,
