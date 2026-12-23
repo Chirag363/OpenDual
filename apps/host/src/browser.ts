@@ -59,6 +59,8 @@ export interface OpenBrowser {
   usedAt: number;
   /** The run that last read the page. Another run, or the owner, may have changed it since, so only this one may act on it. */
   seenBy?: string;
+  /** What the bot is doing right now, so the owner takes over after it and not in the middle. */
+  step?: Promise<unknown>;
   /** Messages for the bot's next look: files that arrived, questions a page asked. */
   notes: string[];
   owner?: { since: number; done: Promise<void>; finish: () => void; visited: Set<string> };
@@ -150,7 +152,7 @@ export class Browsers {
         viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
         // Chromium skips a proxy for this computer's own addresses unless told not to.
         proxy: { server: proxy.url, bypass: "<-loopback>" },
-        args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+        args: ["--webrtc-ip-handling-policy=disable_non_proxied_udp"],
       });
     } catch (cause) {
       proxy.close();
@@ -185,7 +187,7 @@ export class Browsers {
     });
     // A question from a page is answered "no": saying yes could confirm something only the owner may.
     page.on("dialog", (dialog) => {
-      browser.notes.push(`The page asked "${dialog.message().slice(0, 300)}" and got the answer no.`);
+      if (browser.notes.length < 20) browser.notes.push(`The page asked "${dialog.message().slice(0, 300)}" and got the answer no.`);
       void dialog.dismiss().catch(() => {});
     });
     page.on("framenavigated", (frame) => {
@@ -199,8 +201,10 @@ export class Browsers {
         if (readdirSync(folder).length >= MAX_FILES) { await download.cancel(); browser.notes.push("A download was refused: the folder is full."); return; }
         const wanted = download.suggestedFilename().replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^\.+/, "").slice(-120) || "download";
         const dot = wanted.lastIndexOf(".");
-        let name = wanted;
-        for (let copy = 2; existsSync(join(folder, name)); copy++) name = dot > 0 ? `${wanted.slice(0, dot)} (${copy})${wanted.slice(dot)}` : `${wanted} (${copy})`;
+        // Windows acts on these when they are opened, or even just shown, so they arrive under a name it does not act on.
+        const active = /\.(?:url|scf|lnk|library-ms|searchconnector-ms|ini|exe|msi|msix|appx|appinstaller|bat|cmd|com|scr|pif|ps1|js|jse|vbs|vbe|wsf|hta|reg|cpl|jar|iso|img|vhdx?)$/i.test(wanted) ? ".download" : "";
+        let name = `${wanted}${active}`;
+        for (let copy = 2; existsSync(join(folder, name)); copy++) name = dot > 0 ? `${wanted.slice(0, dot)} (${copy})${wanted.slice(dot)}${active}` : `${wanted} (${copy})`;
         await download.saveAs(join(folder, name));
         browser.notes.push(`Downloaded "${name}". The owner finds it in the Computer tab.`);
       })().catch(() => { browser.notes.push("A download did not finish."); });
@@ -298,6 +302,7 @@ export class Browsers {
         let finish = () => {};
         const done = new Promise<void>((resolve) => { finish = resolve; });
         browser.owner = { since: Date.now(), done, finish, visited: new Set([hostOf(browser.page.url())].filter((host) => host !== undefined)) };
+        await Promise.race([browser.step, new Promise((resolve) => { setTimeout(resolve, 5_000); })]);
         browser.seenBy = undefined;
       }
       return this.state(bot);

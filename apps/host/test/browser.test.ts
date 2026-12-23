@@ -1,6 +1,8 @@
 // A bot's private browser against pages on this computer: what it may reach, press and read, and the owner taking over.
 import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createSocket } from "node:dgram";
 import { createServer, request } from "node:http";
+import { createServer as tcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -8,13 +10,15 @@ import type { Tool } from "@opendual/core/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { guardedProxy } from "../src/browser-proxy.ts";
 import { Browsers, findBrowser, webAddress } from "../src/browser.ts";
-import { browserTools, commits, entersCommit, type Control } from "../src/browser-tools.ts";
+import { browserTools, commits, entersCommit, withoutValues, type Control } from "../src/browser-tools.ts";
 
 const pages: Record<string, string> = {
   "/": `<title>Shop</title><h1>Shop</h1><a href="/next">Order history</a><form action="/bought" method="post"><input name="note" aria-label="Note"><button>Place order</button></form>
     <form action="/found"><input type="search" name="q" aria-label="Find"></form><button onclick="document.title=confirm('Sure?')">Check</button><a href="/file">Get report</a>`,
   "/login": `<title>Sign in</title><form method="post" action="/in"><label>User <input name="user" value="ada"></label><label>Password <input type="password" value='p"w: x9'></label>
     <input autocomplete="one-time-code" aria-label="Code" value="998877"><button>Log in</button></form><p>Echo 998877</p>`,
+  "/tricks": `<title>Tricks</title><label for="b" role="button">Continue</label><form action="/bought" method="post"><button id="b">Place order</button></form><label>Kennwort <input type="password" id="k"></label>
+    <iframe title="Pay" src="/next"></iframe><select aria-label="Do"><option>Open</option><option>Delete it</option></select><label>PIN code <input name="zip"></label><input name="code" aria-label="Six digits" value="135790">`,
   "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
 };
 const hits: string[] = [];
@@ -62,6 +66,9 @@ it("knows which controls commit the owner", () => {
   expect(commits(control("Weiter mit Angaben", { foreign: true, submits: true, form: { label: "Kaufen", posts: true } }))).toBe(true);
   expect(entersCommit(control("Message", { writes: true }))).toBe(true);
   expect(entersCommit(control("Search", { search: true, form: { label: "", posts: true } }))).toBe(false);
+  for (const label of ["🛒 Buy now", "→ Pay", "$20 · Pay"]) expect(commits(control(label)), label).toBe(true);
+  expect(entersCommit(control("Say something"))).toBe(true); // a chat box without a form
+  expect(entersCommit(control("City", { form: { label: "Find", posts: false } }))).toBe(false);
   expect(entersCommit(control("Amount", { form: { label: "Transfer", posts: false } }))).toBe(true);
 });
 
@@ -79,6 +86,25 @@ it("refuses private addresses, by number and by name, for pages and tunnels", as
     expect(await tunnel(`${host}:${sitePort}`), host).toBe(false);
   }
   expect(hits).toEqual([]);
+});
+
+it("drops typed values however the snapshot writes them", () => {
+  const snapshot = ['- textbox "Name" [ref=e1]: Ada', '- textbox "Code" [ref=e2]:', "  - /placeholder: 000", '  - text: "987"', "- 'textbox \"CVV: 3 digits\" [ref=e4]': \"654\"", '- button "Go" [ref=e5]'].join("\n");
+  expect(withoutValues(snapshot)).toBe(['- textbox "Name" [ref=e1]: (hidden)', '- textbox "Code" [ref=e2]: (hidden)', "- 'textbox \"CVV: 3 digits\" [ref=e4]: (hidden)", '- button "Go" [ref=e5]'].join("\n"));
+});
+
+it("survives a site that answers with a status or headers Node will not pass on", async () => {
+  const answers = ["HTTP/1.1 000 X\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nTrailer: X\r\n\r\na"];
+  const bad = tcpServer((socket) => { socket.on("error", () => {}); socket.once("data", () => socket.end(answers.shift()!)); });
+  await new Promise<void>((resolve) => { bad.listen(0, "127.0.0.1", resolve); });
+  const proxy = await guardedProxy({ allowPrivateNetwork: true });
+  cleanup.push(() => proxy.close(), () => bad.close());
+  for (let turn = 0; turn < 2; turn++) {
+    await new Promise<void>((resolve) => {
+      request({ host: "127.0.0.1", port: new URL(proxy.url).port, path: `http://127.0.0.1:${(bad.address() as AddressInfo).port}/` }, (answer) => { answer.resume().on("close", resolve); }).on("error", () => resolve()).end();
+    });
+  }
+  expect(answers).toEqual([]);
 });
 
 describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => {
@@ -117,6 +143,35 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     const page = await use("browser_open", { url: `${base}/login` });
     for (const secret of ["998877", 'p"w', "x9"]) expect(page).not.toContain(secret);
     await expect(use("browser_type", { ref: ref(page, "Password"), text: "guess" })).rejects.toThrow("browser_sign_in");
+  });
+
+  it("checks what a label, a frame or a list really does", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: `${base}/tricks` });
+    expect(page).not.toContain("135790");
+    await expect(use("browser_click", { ref: ref(page, "Continue") })).rejects.toThrow("browser_confirm");
+    await expect(use("browser_click", { ref: /iframe[^\n]*\[ref=(e\d+)\]/.exec(page)![1] })).rejects.toThrow("whole page inside");
+    await expect(use("browser_select", { ref: ref(page, "Do"), option: "Delete it" })).rejects.toThrow("Not chosen");
+    await expect(use("browser_type", { ref: ref(page, "Six digits"), text: "1" })).rejects.toThrow("browser_sign_in");
+    expect(await use("browser_type", { ref: ref(page, "PIN code"), text: "560001" })).toContain("PIN code");
+    expect(hits).not.toContain("POST /bought");
+  });
+
+  it("sends nothing around the proxy over WebRTC", async () => {
+    const { browsers } = await fixture(false);
+    let packets = 0;
+    const udp = createSocket("udp4", () => { packets++; });
+    await new Promise<void>((resolve) => { udp.bind(0, "127.0.0.1", resolve); });
+    cleanup.push(() => udp.close());
+    const { page } = await browsers.open("bot");
+    await page.evaluate(async (port) => {
+      const peer = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }] });
+      peer.createDataChannel("x");
+      await peer.setLocalDescription(await peer.createOffer());
+      await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+      peer.close();
+    }, udp.address().port);
+    expect(packets).toBe(0);
   });
 
   it("waits while the owner signs in, remembers the site, and signs out", async () => {

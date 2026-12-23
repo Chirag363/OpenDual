@@ -3,6 +3,7 @@ import { lookup, type LookupAddress, type LookupOptions } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
+import { networkInterfaces } from "node:os";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
 
@@ -21,12 +22,22 @@ const privateV6 = new BlockList();
 for (const [network, prefix] of [
   // ::/96 and ::ffff:0:0/96 embed IPv4 addresses; the NAT64 prefixes and 2002::/16 can tunnel to them. Public pages need none.
   ["::", 96], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+  ["::ffff:0:0:0", 96], ["2001::", 32], ["fec0::", 10],
 ] as const) privateV6.addSubnet(network, prefix, "ipv6");
+
+/** This computer's own public addresses, and for IPv6 its whole network, where every device at home has a public address. */
+function isOwnNetwork(address: string, family: "ipv4" | "ipv6"): boolean {
+  const own = new BlockList();
+  for (const item of Object.values(networkInterfaces()).flat()) {
+    if (item?.family.toLowerCase() === family) own.addSubnet(item.address.split("%")[0]!, family === "ipv4" ? 32 : 64, family);
+  }
+  return own.check(address, family);
+}
 
 export function isPrivateAddress(address: string): boolean {
   const family = isIP(address);
-  if (family === 4) return privateV4.check(address, "ipv4");
-  if (family === 6) return privateV6.check(address, "ipv6");
+  if (family === 4) return privateV4.check(address, "ipv4") || isOwnNetwork(address, "ipv4");
+  if (family === 6) return privateV6.check(address, "ipv6") || isOwnNetwork(address, "ipv6");
   return true;
 }
 

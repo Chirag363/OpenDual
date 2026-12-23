@@ -27,9 +27,15 @@ export async function guardedProxy({ allowPrivateNetwork = false } = {}): Promis
       const outgoing = request({
         host: target(url), port: url.port || 80, path: `${url.pathname}${url.search}`, method: incoming.method, headers, agent: false, ...(lookup && { lookup }),
       }, (answer) => {
-        response.writeHead(answer.statusCode ?? 502, answer.headers);
-        answer.pipe(response);
         answer.on("error", () => response.destroy());
+        // A site can answer with a status or headers Node will not write. That ends its request, not the host.
+        try {
+          response.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.pipe(response);
+        } catch {
+          answer.destroy();
+          response.destroy();
+        }
       });
       outgoing.on("error", refuse);
       response.on("close", () => outgoing.destroy());
