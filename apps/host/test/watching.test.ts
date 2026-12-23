@@ -139,6 +139,17 @@ it("asks the owner before work an email started changes or sends anything, and n
   expect(ran).toEqual(["read", "write", "read", "write", "external"]);
 });
 
+it("still finds mail that came in while a run waited days for the owner", async () => {
+  const runTool = vi.fn<RunAppTool>(async () => ({ messages: [{ messageId: "m1", sender: "s", subject: "x", messageText: "" }] }));
+  const app = await setup({ email: true }, runTool);
+  await app.watcher.check();
+  const since = app.at();
+  await app.watcher.check();
+  app.advance(3 * 86_400_000);
+  await app.watcher.check();
+  expect(runTool).toHaveBeenLastCalledWith("GMAIL_FETCH_EMAILS", expect.objectContaining({ query: `in:inbox category:primary after:${since / 1000}` }));
+});
+
 it("starts one email run at a time, and only so many a day", async () => {
   let count = 0;
   const runTool = vi.fn<RunAppTool>(async () => ({ messages: [{ messageId: `m${++count}`, sender: "s", subject: "x", messageText: "" }] }));

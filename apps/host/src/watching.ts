@@ -160,7 +160,8 @@ export function watchApps(options: WatchOptions) {
     const runs = (state.runs ?? []).filter((time) => time > at - DAY_MS);
     if ((last && last.status !== "finished") || runs.length >= EMAIL_RUNS_PER_DAY) return;
     if (store.blocked(DEFAULT_COUNTERPART_ID) || store.schedule.limit(null)) return;
-    const after = Math.floor(Math.max(state.since, at - 2 * DAY_MS) / 1000);
+    // A week, since mail waits while the last run asks the owner, which can take a day for each question.
+    const after = Math.floor(Math.max(state.since, at - 7 * DAY_MS) / 1000);
     const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
       query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,
     }));
