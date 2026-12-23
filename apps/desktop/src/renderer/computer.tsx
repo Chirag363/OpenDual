@@ -51,6 +51,14 @@ function Screen({ name, frame, control, act }: { name: string; frame: string; co
   const view = useRef<HTMLDivElement>(null);
   const input = useInput(useCallback((events: BrowserInput[]) => act({ type: "input", events }), [act]));
   useEffect(() => { if (control) view.current?.focus(); }, [control]);
+  const press = useRef({ at: 0, x: 0, y: 0, clicks: 0 });
+  /** Counts quick presses in one place, as a double click is two of them. */
+  const clicks = (event: { timeStamp: number; clientX: number; clientY: number }) => {
+    const { at: before, x, y, clicks: count } = press.current;
+    const again = event.timeStamp - before < 500 && Math.hypot(event.clientX - x, event.clientY - y) < 5;
+    press.current = { at: event.timeStamp, x: event.clientX, y: event.clientY, clicks: again ? count % 3 + 1 : 1 };
+    return press.current.clicks;
+  };
   const at = (event: { clientX: number; clientY: number }) => {
     const box = view.current!.getBoundingClientRect();
     const within = (value: number, size: number) => Math.min(size, Math.max(0, value * size));
@@ -59,9 +67,10 @@ function Screen({ name, frame, control, act }: { name: string; frame: string; co
   const image = <img src={`data:image/jpeg;base64,${frame}`} alt={control ? "" : `What ${name}'s browser shows now`} draggable={false} />;
   if (!control) return <div className="screen">{image}</div>;
   return <div className="screen screen-live" ref={view} tabIndex={0} role="application" aria-label={`${name}'s browser. Press Escape to leave it.`}
-    onPointerDown={(event: PointerEvent) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); input({ kind: "down", ...at(event) }); }}
+    onPointerDown={(event: PointerEvent) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); input({ kind: "down", ...at(event), clicks: clicks(event) }); }}
     onPointerMove={(event: PointerEvent) => input({ kind: "move", ...at(event) })}
-    onPointerUp={(event: PointerEvent) => { if (!event.button) input({ kind: "up", ...at(event) }); }}
+    onPointerUp={(event: PointerEvent) => { if (!event.button) input({ kind: "up", ...at(event), clicks: press.current.clicks || 1 }); }}
+    onPointerCancel={(event: PointerEvent) => input({ kind: "up", ...at(event) })}
     onWheel={(event: WheelEvent) => input({ kind: "wheel", ...at(event), dx: Math.max(-5_000, Math.min(5_000, event.deltaX)), dy: Math.max(-5_000, Math.min(5_000, event.deltaY)) })}
     onPaste={(event: ClipboardEvent) => { const text = event.clipboardData.getData("text/plain").slice(0, 10_000); if (text) input({ kind: "text", text }); }}
     onKeyDown={(event: KeyboardEvent) => {
@@ -190,6 +199,18 @@ export function Computer({ api, profile, enlarged, enlarge, paused, server, stop
   </div>;
 }
 
+/** What the page asks in a box of its own, which the picture does not show. */
+function Question({ name, question, answer }: { name: string; question: NonNullable<BrowserState["question"]>; answer: (accept: boolean, text?: string) => void }) {
+  const [text, setText] = useState(question.value);
+  const prompt = question.kind === "prompt";
+  return <form className="browser-question" role="alertdialog" aria-label={`${name || "The page"} asks`} onSubmit={(event) => { event.preventDefault(); answer(true, prompt ? text : undefined); }}>
+    <p><strong>{name || "The page"} {question.kind === "alert" ? "says" : "asks"}</strong>{question.message}</p>
+    {prompt && <input autoFocus aria-label="Your answer" value={text} maxLength={4_000} onChange={(event) => setText(event.target.value)} />}
+    {question.kind !== "alert" && <button type="button" className="button button-line" onClick={() => answer(false)}>Cancel</button>}
+    <button className="button button-primary" autoFocus={!prompt}>OK</button>
+  </form>;
+}
+
 /** The browser across the window, with its tabs and address. */
 function Large({ name, state, frame, busy, error, canTake, act, send, take, release, close }: {
   name: string; state: BrowserState; frame: string; busy: boolean; error: string; canTake: boolean;
@@ -219,6 +240,7 @@ function Large({ name, state, frame, busy, error, canTake, act, send, take, rele
         : canTake && <button type="button" className="button button-primary" disabled={busy} onClick={() => void take()}>Take control</button>}
     </form>
     {error && <p role="alert" className="inline-error">{error}</p>}
+    {state.question && <Question key={state.question.message} name={siteName(state.address)} question={state.question} answer={(accept, text) => void act({ type: "answer", accept, ...(text !== undefined && { text }) })} />}
     <div className="browser-page">{state.open && frame ? <Screen name={name} frame={frame} control={owner} act={send} /> : <p className="panel-note">{state.open ? "Opening" : "The browser is closed"}</p>}</div>
   </dialog>;
 }

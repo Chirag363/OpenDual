@@ -1135,6 +1135,8 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .browser-address { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-block: 1px solid var(--line); }
 .browser-address input { flex: 1; margin-inline: 4px; }
 .browser-control { flex: none; margin-inline: 8px; color: var(--text-2); font-size: 13px; }
+.browser-question { display: flex; align-items: center; gap: 8px; margin: 12px 12px 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+.browser-question p { display: flex; flex-direction: column; flex: 1; min-width: 0; max-height: 120px; margin: 0; overflow: auto; font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The page keeps its shape in whatever room is left. */
 .browser-page { container-type: size; display: grid; place-items: center; flex: 1; min-height: 0; margin: 12px; }
 .browser-page .screen { width: min(100cqw, 160cqh); }

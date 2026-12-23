@@ -13,7 +13,7 @@ import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { RequestError } from "./request-error.ts";
 import { Browsers, type BrowserOptions } from "./browser.ts";
-import { browserTools } from "./browser-tools.ts";
+import { browserTools, isBrowserTool } from "./browser-tools.ts";
 import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
@@ -239,7 +239,9 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     store, settings: () => settings(), provider: (current) => modelProvider(current),
     redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
   }) : undefined;
-  const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), given.browser) : undefined;
+  const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), {
+    ...given.browser, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
+  }) : undefined;
   const browser = browsers?.path === undefined ? undefined : browserTools(browsers, (runId) => {
     const run = runId && store.getRun(runId);
     const profile = run && store.getCounterpart(counterpartOf(run.conversationId));

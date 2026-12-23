@@ -7,6 +7,8 @@ import { webAddress, type Browsers, type OpenBrowser } from "./browser.ts";
 
 /** Room for the page in one result, under the harness's own limit with the lines around it. */
 const PAGE_CHARS = 17_000;
+/** A click takes a moment to start loading something. Until then the page still counts as finished. */
+const SETTLE_MS = 300;
 const WAIT_MS = 24 * 60 * 60_000;
 
 /**
@@ -120,10 +122,15 @@ export const isBrowserTool = ({ name }: Pick<Tool, "name">): boolean => /^browse
 const oneLine = (text: string) => text.replace(/[\p{C}\p{Z}]+/gu, " ").trim().slice(0, 300);
 
 async function look(browser: OpenBrowser, runId: string, from = 0): Promise<string> {
-  const { page } = browser;
-  await page.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => {});
-  await page.waitForLoadState("networkidle", { timeout: 1_500 }).catch(() => {});
-  const text = await pageText(page);
+  let page: Page;
+  let text = "";
+  do { // a click can open a new tab, or close this one, a moment later
+    page = browser.page;
+    await new Promise((resolve) => { setTimeout(resolve, SETTLE_MS); });
+    await page.waitForLoadState("domcontentloaded", { timeout: 5_000 }).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 1_500 }).catch(() => {});
+    try { text = await pageText(page); } catch (error) { if (page === browser.page) throw error; }
+  } while (page !== browser.page);
   browser.seenBy = runId;
   browser.usedAt = Date.now();
   const tabs = browser.context.pages();
@@ -152,12 +159,10 @@ export function browserTools(browsers: Browsers, botOf: (runId: string | undefin
           browser = await browsers.open(bot);
         } while (browser.owner); // taken while it opened
         browser.usedAt = Date.now();
-        const doing = (async () => {
+        return browsers.bounded(browser, signal, async () => {
           if (acts && browser.seenBy !== runId) return `Nothing was done: the page may have changed since you last read it. This is how it is now.\n${await look(browser, runId!)}`;
           return await work(browser, runId!) ?? look(browser, runId!);
-        })();
-        browser.step = doing.catch(() => {});
-        return doing;
+        });
       });
     };
   const at = (browser: OpenBrowser, ref: string): Locator => browser.page.locator(`aria-ref=${ref}`);

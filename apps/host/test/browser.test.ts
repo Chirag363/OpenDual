@@ -19,6 +19,8 @@ const pages: Record<string, string> = {
     <input autocomplete="one-time-code" aria-label="Code" value="998877"><button>Log in</button></form><p>Echo 998877</p>`,
   "/tricks": `<title>Tricks</title><label for="b" role="button">Continue</label><form action="/bought" method="post"><button id="b">Place order</button></form><label>Kennwort <input type="password" id="k"></label>
     <iframe title="Pay" src="/next"></iframe><select aria-label="Do"><option>Open</option><option>Delete it</option></select><label>PIN code <input name="zip"></label><input name="code" aria-label="Six digits" value="135790">`,
+  "/hang": `<title>Hang</title><button onclick="setTimeout(() => { for (;;); }, 50)">Freeze</button>`,
+  "/away": `<title>Away</title><a href="/next" target="_blank">New tab</a><input aria-label="Draft"><script>addEventListener("beforeunload", (event) => event.preventDefault())</script>`,
   "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
 };
 const hits: string[] = [];
@@ -44,7 +46,7 @@ async function fixture(allowPrivateNetwork = true) {
   const browsers = new Browsers(root, { allowPrivateNetwork });
   cleanup.push(() => browsers.closeAll());
   const tools = new Map(browserTools(browsers, () => "bot").map((tool): [string, Tool] => [tool.name, tool]));
-  const use = async (name: string, input: unknown, runId = "run") => tools.get(name)!.run(input, { signal: AbortSignal.timeout(30_000), runId });
+  const use = async (name: string, input: unknown, runId = "run", signal = AbortSignal.timeout(30_000)) => tools.get(name)!.run(input, { signal: signal, runId });
   const ref = (page: string, label: string) => new RegExp(`"${label}"[^\\n]*\\[ref=((?:f\\d+)?e\\d+)\\]`).exec(page)?.[1] ?? expect.fail(`no ${label} in ${page}`);
   return { root, browsers, use, ref };
 }
@@ -155,6 +157,55 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     await expect(use("browser_type", { ref: ref(page, "Six digits"), text: "1" })).rejects.toThrow("browser_sign_in");
     expect(await use("browser_type", { ref: ref(page, "PIN code"), text: "560001" })).toContain("PIN code");
     expect(hits).not.toContain("POST /bought");
+  });
+
+  it("follows a link to its new tab, and leaves a page with unsaved changes", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: `${base}/away` });
+    const typed = await use("browser_type", { ref: ref(page, "Draft"), text: "unsaved" });
+    const next = await use("browser_click", { ref: ref(typed, "New tab") });
+    expect(next).toContain("Next page");
+    expect(next).toContain("1 (this one)");
+    await use("browser_look", { tab: 0 });
+    expect(await use("browser_open", { url: `${base}/next` })).toContain("Next page");
+  });
+
+  it("frees the browser after a stop on a page that hangs", async () => {
+    const { use, ref, browsers } = await fixture();
+    const page = await use("browser_open", { url: `${base}/hang` });
+    const stop = new AbortController();
+    const stuck = use("browser_click", { ref: ref(page, "Freeze") }, "run", stop.signal);
+    setTimeout(() => stop.abort(), 1_500);
+    await expect(stuck).rejects.toThrow("stopped answering");
+    expect(await use("browser_open", { url: `${base}/next` })).toContain("Next page");
+    expect(await browsers.act("bot", { type: "clear" })).toMatchObject({ open: false });
+  });
+
+  it("lets the bot's step end before the owner has control, and the owner answer a page's question", async () => {
+    const { use, browsers } = await fixture();
+    await use("browser_open", { url: base });
+    const step = use("browser_open", { url: `${base}/next` });
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    await browsers.act("bot", { type: "take" });
+    expect((await browsers.open("bot")).seenBy).toBeUndefined();
+    expect(await step).toContain("Next page");
+    await browsers.act("bot", { type: "go", address: base });
+    const { page } = await browsers.open("bot");
+    const asked = page.getByRole("button", { name: "Check" }).click();
+    await expect.poll(async () => (await browsers.state("bot")).question).toEqual({ kind: "confirm", message: "Sure?", value: "" });
+    expect((await browsers.act("bot", { type: "answer", accept: true })).question).toBeUndefined();
+    await asked;
+    await expect.poll(() => page.title()).toBe("true");
+  });
+
+  it("reopens at once after closing, never more than one at a time", async () => {
+    const { use, browsers } = await fixture();
+    await use("browser_open", { url: base });
+    const closing = browsers.close("bot");
+    expect(await use("browser_open", { url: `${base}/next` })).toContain("Next page");
+    await closing;
+    await Promise.all([browsers.view("bot", 0), browsers.view("bot", 0)]);
+    expect((await browsers.state("bot")).open).toBe(true);
   });
 
   it("sends nothing around the proxy over WebRTC", async () => {
