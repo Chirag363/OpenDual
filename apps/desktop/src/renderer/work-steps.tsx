@@ -70,6 +70,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   browser_type: () => "Typed on a page",
   browser_select: () => "Chose from a list on a page",
   browser_move: () => "Moved around a page",
+  browser_file: (_path, input) => `Read ${words(String((input as { name?: unknown } | null)?.name ?? "a file"))} from its downloads`,
   browser_confirm: (_path, input) => `Pressed “${words(String((input as { button?: unknown } | null)?.button ?? "a button"))}”`,
   browser_sign_in: () => "Asked you to use its browser",
   find_app_actions: () => "Looked up what it can do in an app",

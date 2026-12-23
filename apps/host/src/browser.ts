@@ -260,7 +260,7 @@ export class Browsers {
         let name = `${wanted}${active}`;
         for (let copy = 2; existsSync(join(folder, name)); copy++) name = dot > 0 ? `${wanted.slice(0, dot)} (${copy})${wanted.slice(dot)}${active}` : `${wanted} (${copy})`;
         await download.saveAs(join(folder, name));
-        browser.notes.push(`Downloaded "${name}". The owner finds it in the Computer tab.`);
+        browser.notes.push(`Downloaded "${name}". Read it with browser_file; the owner finds it in the Computer tab.`);
       })().catch(() => { browser.notes.push("A download did not finish."); });
     });
   }
