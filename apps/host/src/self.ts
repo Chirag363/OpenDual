@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { decide } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
+import { computerOf, DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import { accountNames, type AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
 import { nativeSettings, type Grantable } from "./counterpart-run.ts";
@@ -86,6 +86,15 @@ export function selfKnowledge(options: SelfOptions) {
     return `Project folder: ${name}, ${writes ? "read and write" : "read only"}.${lost}`;
   }
 
+  function browserLine(profile: CounterpartProfile): string {
+    if (!grantable?.browser) return "Browser: this computer has none you can use. The owner can install Google Chrome or Microsoft Edge.";
+    const mode = computerOf(profile);
+    if (mode === "off") return "Browser: off. The owner can turn it on in your Computer tab.";
+    return `Browser: you have a private one, which the owner can watch and take over in your Computer tab. ${mode === "browser"
+      ? "The owner wants you to use it for any website, even when a connected app could do the job."
+      : "Use a connected app, web search or web_fetch when one of them can do the job, and the browser for sites that need clicking, forms or a sign-in."}`;
+  }
+
   function automationsLine(profile: CounterpartProfile, settings: Settings): string {
     const mine = (conversation: { counterpartId?: string } | undefined) => (conversation?.counterpartId ?? DEFAULT_COUNTERPART_ID) === profile.id;
     const routines = store.schedule.overview(options.now()).filter(({ conversation }) => mine(conversation)).map(({ routine }) => routine);
@@ -121,7 +130,7 @@ export function selfKnowledge(options: SelfOptions) {
     void refresh();
     const main = profile.id === DEFAULT_COUNTERPART_ID;
     return [
-      versionLine, modelLine(settings), appsLine(profile, outside.connections), folderLine(profile, settings),
+      versionLine, modelLine(settings), appsLine(profile, outside.connections), folderLine(profile, settings), browserLine(profile),
       automationsLine(profile, settings), main ? phoneLine(outside.phone) : undefined,
     ].filter((line) => line !== undefined);
   }
@@ -164,7 +173,7 @@ export function selfKnowledge(options: SelfOptions) {
       // The one without an id is OpenDual's own way to the default Dual's apps.
       lines.push(`${id ? `MCP server ${name}` : "App tools"}: did not load when OpenDual started. Restarting the host in Settings → Status tries again.`);
     }
-    lines.push(automationsLine(profile, settings));
+    lines.push(browserLine(profile), automationsLine(profile, settings));
 
     if (main && options.phone) {
       try {

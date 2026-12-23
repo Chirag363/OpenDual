@@ -163,6 +163,8 @@ export const counterpartProfileSchema = z.strictObject({
   servers: z.array(serverGrantSchema).max(50).refine(unique<ServerGrant>((item) => item.name), "Grant each server once.").optional(),
   /** May search the web and open public pages, under the owner's approval rules. */
   web: z.boolean().optional(),
+  /** Its private browser. "auto" uses it when nothing simpler will do, "browser" for any website. Unset is off, except for the default Dual. */
+  computer: z.enum(["auto", "browser", "off"]).optional(),
   mode: z.enum(["copilot", "supervised", "autonomous"]),
   status: z.enum(["active", "archived"]),
   /** Paused by the owner: nothing starts until they resume it. */
@@ -174,6 +176,8 @@ export const counterpartProfileSchema = z.strictObject({
   traits: traitsSchema.optional(),
 });
 export type CounterpartProfile = z.infer<typeof counterpartProfileSchema>;
+/** Whether and how a counterpart uses its browser. The default Dual uses everything unless the owner turned it off. */
+export const computerOf = ({ id, computer }: Pick<CounterpartProfile, "id" | "computer">) => computer ?? (id === DEFAULT_COUNTERPART_ID ? "auto" : "off");
 
 export const counterpartTemplatesSchema = z.array(counterpartTemplateSchema);
 export const counterpartProfilesSchema = z.array(counterpartProfileSchema);
@@ -188,6 +192,7 @@ const grants = {
   apps: counterpartProfileSchema.shape.apps,
   servers: counterpartProfileSchema.shape.servers,
   web: counterpartProfileSchema.shape.web,
+  computer: counterpartProfileSchema.shape.computer,
 };
 
 /** What the host could let a counterpart use, with roughly how many tokens each adds to every request. */

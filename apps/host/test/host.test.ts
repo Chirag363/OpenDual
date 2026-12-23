@@ -349,7 +349,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
     call({ name: "read_from_app", input: { account, action: "GMAIL_FETCH_EMAILS" } }), say("Read"),
     call(send), say("Sent"), call(send), say("I can't send any more."),
   ]);
-  const app = await fixture({ provider }, dataDir);
+  const app = await fixture({ provider, browser: false }, dataDir);
   const abilities = await app.json("/v1/abilities", abilitiesSchema);
   expect(abilities.servers.map(({ name, reads }) => [name, reads])).toEqual([["notes", 1], ["other", 0]]);
   expect(abilities.apps!.write).toBeGreaterThan(abilities.apps!.read);
@@ -640,7 +640,7 @@ it("carries on with an unfinished request after a restart, then runs the queue",
   store.close();
 
   const provider = scriptedProvider([say("Finished it"), say("Resumed")]);
-  const app = await fixture({ provider }, dataDir);
+  const app = await fixture({ provider, browser: false }, dataDir);
   await app.stream(conversationId).until(finished(queued.id));
   expect(await app.json(`/v1/runs/${running.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "done", resumes: 1 });
   expect(await app.json(`/v1/conversations/${conversationId}/approvals`, approvalsSchema))
@@ -736,7 +736,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   // The failed start released the data directory, so a fixed config starts.
   writeFileSync(join(dataDir, "tools.json"), JSON.stringify({ workspace: "files" }));
   const provider = scriptedProvider([call({ name: "list_files", input: {} }), say("Listed.")]);
-  const app = await fixture({ provider }, dataDir);
+  const app = await fixture({ provider, browser: false }, dataDir);
   const conversation = await app.create();
   const run = await app.send(conversation.id, "What is in my workspace?");
   await app.stream(conversation.id).until(finished(run.id));

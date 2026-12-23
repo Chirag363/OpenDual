@@ -2,6 +2,7 @@ import { attachmentSchema } from "./attachments.ts";
 import { appGrantSchema, activitySchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./attachments.ts";
+export * from "./browser.ts";
 export * from "./counterparts.ts";
 export * from "./dual.ts";
 export * from "./grants.ts";

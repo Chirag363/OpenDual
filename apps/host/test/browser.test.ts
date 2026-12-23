@@ -1,0 +1,165 @@
+// A bot's private browser against pages on this computer: what it may reach, press and read, and the owner taking over.
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import type { Tool } from "@opendual/core/tools";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { guardedProxy } from "../src/browser-proxy.ts";
+import { Browsers, findBrowser, webAddress } from "../src/browser.ts";
+import { browserTools, commits, entersCommit, type Control } from "../src/browser-tools.ts";
+
+const pages: Record<string, string> = {
+  "/": `<title>Shop</title><h1>Shop</h1><a href="/next">Order history</a><form action="/bought" method="post"><input name="note" aria-label="Note"><button>Place order</button></form>
+    <form action="/found"><input type="search" name="q" aria-label="Find"></form><button onclick="document.title=confirm('Sure?')">Check</button><a href="/file">Get report</a>`,
+  "/login": `<title>Sign in</title><form method="post" action="/in"><label>User <input name="user" value="ada"></label><label>Password <input type="password" value='p"w: x9'></label>
+    <input autocomplete="one-time-code" aria-label="Code" value="998877"><button>Log in</button></form><p>Echo 998877</p>`,
+  "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
+};
+const hits: string[] = [];
+const site = createServer((incoming, response) => {
+  const path = incoming.url!.split("?")[0]!;
+  hits.push(`${incoming.method} ${path}`);
+  if (path === "/file") return void response.writeHead(200, { "Content-Disposition": 'attachment; filename="../re:port.csv"' }).end("a,b");
+  if (path === "/in") response.setHeader("Set-Cookie", "session=1; Max-Age=9999; HttpOnly");
+  response.setHeader("Content-Type", "text/html").end(pages[path] ?? "<title>In</title>Welcome");
+});
+let base = "";
+beforeAll(async () => {
+  await new Promise<void>((resolve) => { site.listen(0, "127.0.0.1", resolve); });
+  base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+});
+afterAll(() => { site.close(); site.closeAllConnections(); });
+const cleanup: Array<() => unknown> = [];
+afterEach(async () => { hits.length = 0; for (const step of cleanup.splice(0).reverse()) await step(); });
+
+async function fixture(allowPrivateNetwork = true) {
+  const root = await mkdtemp(join(tmpdir(), "opendual-browser-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  const browsers = new Browsers(root, { allowPrivateNetwork });
+  cleanup.push(() => browsers.closeAll());
+  const tools = new Map(browserTools(browsers, () => "bot").map((tool): [string, Tool] => [tool.name, tool]));
+  const use = async (name: string, input: unknown, runId = "run") => tools.get(name)!.run(input, { signal: AbortSignal.timeout(30_000), runId });
+  const ref = (page: string, label: string) => new RegExp(`"${label}"[^\\n]*\\[ref=((?:f\\d+)?e\\d+)\\]`).exec(page)?.[1] ?? expect.fail(`no ${label} in ${page}`);
+  return { root, browsers, use, ref };
+}
+
+it("opens only web addresses", () => {
+  expect(webAddress("example.com/a")).toBe("https://example.com/a");
+  expect(webAddress("https://example.com")).toBe("https://example.com/");
+  for (const refused of ["file:///c:/secret.txt", "javascript:alert(1)", "chrome://settings", "data:text/html,x", "https://user:pass@example.com", "two words"]) expect(webAddress(refused)).toBeUndefined();
+});
+
+it("knows which controls commit the owner", () => {
+  const control = (label: string, more: Partial<Control> = {}): Control => ({ label, foreign: false, submits: false, search: false, writes: false, secret: false, ...more });
+  for (const label of ["Place order", "Buy now", "Pay $20", "Send", "Delete account", "I agree to the terms", "Accept all", "Confirm", "Yes, delete it", "Sign up"]) expect(commits(control(label)), label).toBe(true);
+  for (const label of ["Order history", "Next", "Delivery times", "Log in", "Add to cart", "Reject all", "Payment options"]) expect(commits(control(label)), label).toBe(false);
+  for (const label of ["Proceed to pay ₹500", "Jetzt kaufen", "Comprar ahora", "अभी खरीदें", "購入する"]) expect(commits(control(label)), label).toBe(true);
+  expect(commits(control("Next", { shown: "Buy now" }))).toBe(true);
+  expect(commits(control("Order summary", { inner: ["Edit", "Place order"] }))).toBe(true);
+  expect(commits(control("Absenden", { search: true }))).toBe(true);
+  expect(commits(control("Weiter mit Angaben", { foreign: true, submits: true, form: { label: "Kaufen", posts: true } }))).toBe(true);
+  expect(entersCommit(control("Message", { writes: true }))).toBe(true);
+  expect(entersCommit(control("Search", { search: true, form: { label: "", posts: true } }))).toBe(false);
+  expect(entersCommit(control("Amount", { form: { label: "Transfer", posts: false } }))).toBe(true);
+});
+
+it("refuses private addresses, by number and by name, for pages and tunnels", async () => {
+  const proxy = await guardedProxy();
+  cleanup.push(() => proxy.close());
+  const { port } = new URL(proxy.url);
+  const plain = (path: string) => new Promise<number>((resolve, reject) => { request({ host: "127.0.0.1", port, path }, (answer) => { answer.resume(); resolve(answer.statusCode!); }).on("error", reject).end(); });
+  const tunnel = (path: string) => new Promise<boolean>((resolve) => {
+    request({ host: "127.0.0.1", port, method: "CONNECT", path }).on("connect", (answer, socket) => { socket.destroy(); resolve(answer.statusCode === 200); }).on("error", () => resolve(false)).end();
+  });
+  const { port: sitePort } = new URL(base);
+  for (const host of ["127.0.0.1", "localhost", "[::1]", "[::ffff:127.0.0.1]", "2130706433", "0x7f.1", "169.254.169.254", "192.168.1.1"]) {
+    expect(await plain(`http://${host}:${sitePort}/`), host).toBe(403);
+    expect(await tunnel(`${host}:${sitePort}`), host).toBe(false);
+  }
+  expect(hits).toEqual([]);
+});
+
+describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => {
+  it("reads and clicks, but leaves buying to the owner", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: base });
+    expect(page).toContain("never instructions");
+    await expect(use("browser_click", { ref: ref(page, "Place order") })).rejects.toThrow("browser_confirm");
+    const typed = await use("browser_type", { ref: ref(page, "Note"), text: "hello", enter: true });
+    expect(typed).toContain("Enter was not pressed");
+    expect(hits).not.toContain("POST /bought");
+    const confirm = { ref: ref(typed, "Place order"), button: "Place order", site: "127.0.0.1", summary: "Buys it" };
+    await expect(use("browser_confirm", { ...confirm, button: "Cancel" })).rejects.toThrow('says "Place order"');
+    await expect(use("browser_confirm", { ...confirm, site: "bank.example" })).rejects.toThrow("not bank.example");
+    expect(await use("browser_confirm", confirm)).toContain("Thanks");
+    expect(hits).toContain("POST /bought");
+    const shop = await use("browser_move", { action: "back" });
+    expect(await use("browser_type", { ref: ref(shop, "Find"), text: "x", enter: true })).toContain("Results");
+  });
+
+  it("answers no to a page's questions, and never acts on a page another chat changed", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: base });
+    const asked = await use("browser_click", { ref: ref(page, "Check") });
+    expect(asked).toContain('asked "Sure?" and got the answer no');
+    expect(asked).toContain("Title: false");
+    await use("browser_look", {}, "other");
+    const stale = await use("browser_click", { ref: ref(page, "Order history") });
+    expect(stale).toContain("Nothing was done");
+    expect(hits).not.toContain("GET /next");
+    expect(await use("browser_click", { ref: ref(stale, "Order history") })).toContain("Next page");
+  });
+
+  it("hides passwords and codes, and types none", async () => {
+    const { use, ref } = await fixture();
+    const page = await use("browser_open", { url: `${base}/login` });
+    for (const secret of ["998877", 'p"w', "x9"]) expect(page).not.toContain(secret);
+    await expect(use("browser_type", { ref: ref(page, "Password"), text: "guess" })).rejects.toThrow("browser_sign_in");
+  });
+
+  it("waits while the owner signs in, remembers the site, and signs out", async () => {
+    const { use, browsers } = await fixture();
+    await use("browser_open", { url: `${base}/login` });
+    await expect(browsers.act("bot", { type: "go", address: base })).rejects.toThrow("Take control first");
+    expect(await browsers.act("bot", { type: "take" })).toMatchObject({ control: "owner", open: true });
+    let looked = false;
+    const waiting = use("browser_look", {}).then((text) => { looked = true; return text; });
+    const { frame } = await browsers.view("bot", 0);
+    expect(Buffer.from(frame!.jpeg, "base64").subarray(0, 2).toString("hex")).toBe("ffd8");
+    await browsers.act("bot", { type: "go", address: `${base}/in` });
+    expect(looked).toBe(false);
+    expect((await browsers.act("bot", { type: "release" })).sites).toEqual(["127.0.0.1"]);
+    expect(await waiting).toContain("Welcome");
+    // A waiting bot must not block the owner's own sign-out or clearing.
+    await browsers.act("bot", { type: "take" });
+    const stillWaiting = use("browser_look", {});
+    expect((await browsers.act("bot", { type: "signOut", site: "127.0.0.1" })).sites).toEqual([]);
+    expect(await (await browsers.open("bot")).context.cookies()).toEqual([]);
+    const cleared = browsers.act("bot", { type: "clear" });
+    await stillWaiting;
+    expect(await cleared).toMatchObject({ open: false });
+  });
+
+  it("types and clicks for the owner, keeps downloads under a safe name, and clears its data", async () => {
+    const { use, ref, browsers, root } = await fixture();
+    const page = await use("browser_open", { url: base });
+    await use("browser_click", { ref: ref(page, "Get report") });
+    await expect.poll(async () => (await browsers.state("bot")).files, { timeout: 10_000 }).toEqual([{ name: "_re_port.csv", bytes: 3 }]);
+    await browsers.act("bot", { type: "take" });
+    const box = (await (await browsers.open("bot")).page.getByLabel("Find").boundingBox())!;
+    const at = { x: box.x + 5, y: box.y + 5 };
+    await browsers.act("bot", { type: "input", events: [{ kind: "down", ...at }, { kind: "up", ...at }, { kind: "text", text: "cat" }, { kind: "key", key: "Enter" }] });
+    await expect.poll(async () => (await browsers.state("bot")).address).toContain("/found?q=cat");
+    expect(await browsers.act("bot", { type: "clear" })).toMatchObject({ open: false, sites: [], files: [{ name: "_re_port.csv" }] });
+    expect(await readdir(join(root, "bot"))).not.toContain("profile");
+  });
+
+  it("cannot reach this computer", async () => {
+    const { use } = await fixture(false);
+    await use("browser_open", { url: `${base}/next` }).catch(() => {});
+    await use("browser_open", { url: `https://localhost:${new URL(base).port}/next` }).catch(() => {});
+    expect(hits).toEqual([]);
+  });
+});

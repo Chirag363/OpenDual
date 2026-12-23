@@ -63,6 +63,11 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
   if (approval.tool === "remember") return `${who} wants to remember a fact`;
   if (approval.tool === "forget") return `${who} wants to forget a fact`;
   if (approval.tool === "act_in_app" || approval.tool === "read_from_app") return `${who} wants to ${appAction(approval.input)}`;
+  if (approval.tool === "browser_confirm" || approval.tool === "browser_sign_in") {
+    const { button, site } = approval.input as { button?: unknown; site?: unknown };
+    const place = typeof site === "string" ? visible(site) : "a website";
+    return approval.tool === "browser_confirm" ? `${who} wants to press “${typeof button === "string" ? visible(button) : "a button"}” on ${place}` : `${who} needs you on ${place}`;
+  }
   if (approval.tool === "web_search") return `${who} wants to search the web`;
   if (approval.tool === "web_fetch") return `${who} wants to open a page on ${siteOf(approval.input)}`;
   if (approval.tool === PROPOSE_COUNTERPART) {
@@ -99,6 +104,8 @@ export function approvalPreview(approval: Approval): { kind: "diff" | "text" | "
       ...(index ? ["", ""] : []), ...visible(find).split("\n").map((line) => `- ${line}`), ...visible(replace).split("\n").map((line) => `+ ${line}`)]);
     return { kind: "diff", lines: [`+++ ${visible(input!.path as string)}`, ...lines.slice(0, PREVIEW_LINES)], more: Math.max(0, lines.length - PREVIEW_LINES) };
   }
+  const said = approval.tool === "browser_confirm" ? (input as { summary?: unknown } | null)?.summary : approval.tool === "browser_sign_in" ? (input as { reason?: unknown } | null)?.reason : undefined;
+  if (typeof said === "string") return { kind: "text", lines: visible(said).split("\n"), more: 0 };
   const proposal = approval.tool === PROPOSE_COUNTERPART ? counterpartProposalSchema.safeParse(approval.input).data : undefined;
   if (proposal) {
     const lines = [

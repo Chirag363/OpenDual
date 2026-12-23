@@ -14,7 +14,8 @@ await Promise.all([
     platform: "node",
     format: "cjs",
     target: "node24",
-    external: ["electron"],
+    // playwright-core reads its own files at run time, so it ships whole in node_modules.
+    external: ["electron", "playwright-core"],
     outExtension: { ".js": ".cjs" },
     outdir: resolve(output, "shell"),
   }),

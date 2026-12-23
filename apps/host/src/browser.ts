@@ -1,0 +1,390 @@
+// Each bot's private browser: one of the browsers already on this computer, run without a window on a profile of its
+// own. The bot works in it through browser-tools.ts; the owner watches it and can take over from the Computer tab.
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { BROWSER_HEIGHT, BROWSER_WIDTH, type BrowserAction, type BrowserInput, type BrowserState, type BrowserView } from "@opendual/protocol";
+import type { BrowserContext, CDPSession, Page } from "playwright-core";
+import { guardedProxy, type GuardedProxy } from "./browser-proxy.ts";
+import { RequestError } from "./request-error.ts";
+
+const IDLE_MS = 30 * 60_000;
+/** An owner who walked away gives control back, so the bot does not wait for good. */
+const AWAY_MS = 10 * 60_000;
+const UNWATCHED_MS = 5_000;
+/** How long a request for a new picture waits for the page to change. */
+const FRAME_WAIT_MS = 1_000;
+const MAX_OPEN = 4;
+const MAX_TABS = 10;
+const MAX_FILES = 200;
+
+export interface BrowserOptions {
+  /** The browser program. Without one, the first known browser on this computer. */
+  path?: string;
+  /** For tests, whose pages are on this computer. */
+  allowPrivateNetwork?: boolean;
+}
+
+/** A browser OpenDual can drive, or undefined when this computer has none. */
+export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
+  const programs = [env.PROGRAMFILES, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((folder) => folder !== undefined);
+  const windows = ["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe", "BraveSoftware/Brave-Browser/Application/brave.exe"];
+  const known = platform === "win32" ? windows.flatMap((path) => programs.map((folder) => join(folder, path)))
+    : platform === "darwin" ? ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"].map((name) => `/Applications/${name}.app/Contents/MacOS/${name}`)
+      : ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge"].map((name) => `/usr/bin/${name}`);
+  return [env.OPENDUAL_BROWSER_PATH, ...known].find((path) => path && existsSync(path));
+}
+
+/** The browser gets what a program needs to start, never the keys in the host's environment. */
+function browserEnvironment(): Record<string, string> {
+  const needed = /^(?:path|systemroot|systemdrive|windir|comspec|temp|tmp|tmpdir|home|homedrive|homepath|userprofile|username|user|appdata|localappdata|programdata|programfiles.*|commonprogram.*|number_of_processors|processor_.*|os|lang|lc_.*|tz|xdg_.*|display|wayland_display|dbus_session_bus_address)$/i;
+  return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => needed.test(entry[0]) && entry[1] !== undefined));
+}
+
+/** The address as http or https, or undefined for anything else: files, scripts and the browser's own pages stay closed. */
+export function webAddress(text: string): string | undefined {
+  const guess = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : /^[^\s/]+\.[^\s/]+(?:[/?#:].*)?$|^localhost\b/i.test(text) ? `https://${text}` : undefined;
+  if (!guess || !URL.canParse(guess)) return undefined;
+  const url = new URL(guess);
+  return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password ? url.href : undefined;
+}
+
+const hostOf = (address: string) => URL.canParse(address) && /^https?:/.test(address) ? new URL(address).hostname : undefined;
+
+export interface OpenBrowser {
+  bot: string;
+  context: BrowserContext;
+  page: Page;
+  proxy: GuardedProxy;
+  usedAt: number;
+  /** The run that last read the page. Another run, or the owner, may have changed it since, so only this one may act on it. */
+  seenBy?: string;
+  /** Messages for the bot's next look: files that arrived, questions a page asked. */
+  notes: string[];
+  owner?: { since: number; done: Promise<void>; finish: () => void; visited: Set<string> };
+  cast?: { page: Page; session: CDPSession };
+  watchedAt: number;
+  frame: { seq: number; jpeg: string };
+  frameWaiters: Set<() => void>;
+}
+
+export class Browsers {
+  readonly path: string | undefined;
+  private readonly root: string;
+  private readonly allowPrivateNetwork: boolean;
+  private readonly opened = new Map<string, Promise<OpenBrowser>>();
+  private readonly live = new Map<string, OpenBrowser>();
+  private readonly queues = new Map<string, Promise<unknown>>();
+  private readonly working = new Set<string>();
+  private readonly timer: ReturnType<typeof setInterval>;
+  private closed = false;
+
+  constructor(root: string, options: BrowserOptions = {}) {
+    this.root = root;
+    this.path = options.path ?? findBrowser();
+    this.allowPrivateNetwork = options.allowPrivateNetwork ?? false;
+    this.timer = setInterval(() => this.tidy(), 2_000);
+    this.timer.unref();
+  }
+
+  private folder(bot: string, name: "profile" | "files"): string { return join(this.root, bot, name); }
+  private sitesFile(bot: string): string { return join(this.root, bot, "sites.json"); }
+
+  private savedSites(bot: string): string[] {
+    try {
+      const value: unknown = JSON.parse(readFileSync(this.sitesFile(bot), "utf8"));
+      return Array.isArray(value) ? value.filter((site) => typeof site === "string") : [];
+    } catch {
+      return []; // nothing saved yet
+    }
+  }
+
+  private saveSites(bot: string, sites: string[]): void {
+    mkdirSync(join(this.root, bot), { recursive: true });
+    writeFileSync(this.sitesFile(bot), JSON.stringify([...new Set(sites)].sort()), { mode: 0o600 });
+  }
+
+  /** One thing at a time in each browser, in the order asked. */
+  serial<T>(bot: string, work: () => Promise<T>): Promise<T> {
+    const next = (this.queues.get(bot) ?? Promise.resolve()).then(async () => {
+      this.working.add(bot);
+      try { return await work(); } finally { this.working.delete(bot); }
+    });
+    this.queues.set(bot, next.catch(() => {}));
+    return next;
+  }
+
+  /** Waits while the owner has control. */
+  async ownerDone(bot: string, signal: AbortSignal): Promise<void> {
+    for (let owner = this.live.get(bot)?.owner; owner; owner = this.live.get(bot)?.owner) {
+      signal.throwIfAborted();
+      await Promise.race([owner.done, new Promise((_, reject) => { signal.addEventListener("abort", () => reject(new Error("Stopped.")), { once: true }); })]);
+    }
+  }
+
+  open(bot: string): Promise<OpenBrowser> {
+    const running = this.opened.get(bot);
+    if (running) return running;
+    const opening = this.launch(bot);
+    this.opened.set(bot, opening);
+    opening.catch(() => { if (this.opened.get(bot) === opening) this.opened.delete(bot); });
+    return opening;
+  }
+
+  private async launch(bot: string): Promise<OpenBrowser> {
+    if (this.closed) throw new Error("OpenDual is closing.");
+    if (!this.path) throw new Error("This computer has no browser OpenDual can use. The owner can install Google Chrome or Microsoft Edge.");
+    if (this.opened.size >= MAX_OPEN) {
+      const idle = [...this.live.values()].filter((item) => !item.owner && !this.working.has(item.bot)).sort((left, right) => left.usedAt - right.usedAt)[0];
+      if (!idle) throw new Error(`${MAX_OPEN} browsers are already in use. Try again when one is free.`);
+      await this.close(idle.bot);
+    }
+    const { chromium } = await import("playwright-core");
+    const proxy = await guardedProxy({ allowPrivateNetwork: this.allowPrivateNetwork });
+    let context: BrowserContext;
+    try {
+      const profile = this.folder(bot, "profile");
+      mkdirSync(profile, { recursive: true });
+      context = await chromium.launchPersistentContext(profile, {
+        executablePath: this.path, headless: true, chromiumSandbox: true, env: browserEnvironment(),
+        viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
+        // Chromium skips a proxy for this computer's own addresses unless told not to.
+        proxy: { server: proxy.url, bypass: "<-loopback>" },
+        args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+      });
+    } catch (cause) {
+      proxy.close();
+      throw new Error("The browser could not start. The owner can check that Chrome or Edge opens on this computer.", { cause });
+    }
+    context.setDefaultTimeout(10_000);
+    context.setDefaultNavigationTimeout(30_000);
+    const page = context.pages()[0] ?? await context.newPage();
+    const browser: OpenBrowser = {
+      bot, context, page, proxy, usedAt: Date.now(), notes: [], watchedAt: 0, frame: { seq: 0, jpeg: "" }, frameWaiters: new Set(),
+    };
+    context.pages().forEach((item) => this.follow(browser, item));
+    context.on("page", (item) => {
+      this.follow(browser, item);
+      if (context.pages().length > MAX_TABS) { void item.close().catch(() => {}); return; }
+      browser.page = item; // a page opened by a click is where the work goes on
+    });
+    context.on("close", () => {
+      proxy.close();
+      browser.owner?.finish();
+      if (this.live.get(bot) === browser) { this.live.delete(bot); this.opened.delete(bot); }
+    });
+    this.live.set(bot, browser);
+    if (this.closed) { await context.close(); throw new Error("OpenDual is closing."); }
+    return browser;
+  }
+
+  private follow(browser: OpenBrowser, page: Page): void {
+    page.on("close", () => {
+      if (browser.page === page) browser.page = browser.context.pages().findLast((item) => !item.isClosed()) ?? page;
+      browser.seenBy = undefined;
+    });
+    // A question from a page is answered "no": saying yes could confirm something only the owner may.
+    page.on("dialog", (dialog) => {
+      browser.notes.push(`The page asked "${dialog.message().slice(0, 300)}" and got the answer no.`);
+      void dialog.dismiss().catch(() => {});
+    });
+    page.on("framenavigated", (frame) => {
+      const host = frame === page.mainFrame() ? hostOf(frame.url()) : undefined;
+      if (host) browser.owner?.visited.add(host);
+    });
+    page.on("download", (download) => {
+      void (async () => {
+        const folder = this.folder(browser.bot, "files");
+        mkdirSync(folder, { recursive: true });
+        if (readdirSync(folder).length >= MAX_FILES) { await download.cancel(); browser.notes.push("A download was refused: the folder is full."); return; }
+        const wanted = download.suggestedFilename().replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^\.+/, "").slice(-120) || "download";
+        const dot = wanted.lastIndexOf(".");
+        let name = wanted;
+        for (let copy = 2; existsSync(join(folder, name)); copy++) name = dot > 0 ? `${wanted.slice(0, dot)} (${copy})${wanted.slice(dot)}` : `${wanted} (${copy})`;
+        await download.saveAs(join(folder, name));
+        browser.notes.push(`Downloaded "${name}". The owner finds it in the Computer tab.`);
+      })().catch(() => { browser.notes.push("A download did not finish."); });
+    });
+  }
+
+  filesFolder(bot: string): string { return this.folder(bot, "files"); }
+
+  async state(bot: string): Promise<BrowserState> {
+    const browser = this.live.get(bot);
+    let files: BrowserState["files"] = [];
+    try {
+      const folder = this.folder(bot, "files");
+      files = readdirSync(folder).map((name) => ({ name, bytes: statSync(join(folder, name)).size }));
+    } catch { /* nothing was downloaded yet */ }
+    const base = { available: this.path !== undefined, sites: this.savedSites(bot), files };
+    if (!browser) return { ...base, open: false, control: "bot", address: "", tabs: [] };
+    const tabs = await Promise.all(browser.context.pages().map(async (page) => ({
+      title: (await Promise.race([page.title().catch(() => ""), new Promise<string>((resolve) => { setTimeout(resolve, 500, ""); })])).slice(0, 200) || hostOf(page.url()) || "New tab",
+      active: page === browser.page,
+    })));
+    const address = browser.page.url();
+    return { ...base, open: true, control: browser.owner ? "owner" : "bot", address: address === "about:blank" ? "" : address, tabs };
+  }
+
+  /** The state and, once the page looks different from picture `after`, a new picture. Never opens a closed browser. */
+  async view(bot: string, after: number): Promise<BrowserView> {
+    const browser = this.live.get(bot);
+    if (!browser) return this.state(bot);
+    browser.watchedAt = Date.now();
+    await this.cast(browser);
+    if (browser.frame.seq === after || !browser.frame.jpeg) {
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(timer); browser.frameWaiters.delete(done); resolve(); };
+        const timer = setTimeout(done, FRAME_WAIT_MS);
+        browser.frameWaiters.add(done);
+      });
+    }
+    const { frame } = browser;
+    return { ...await this.state(bot), ...(frame.jpeg && frame.seq !== after && { frame: { ...frame } }) };
+  }
+
+  private async cast(browser: OpenBrowser): Promise<void> {
+    const { page } = browser;
+    if (browser.cast?.page === page) return;
+    const previous = browser.cast;
+    try {
+      const session = await browser.context.newCDPSession(page);
+      browser.cast = { page, session };
+      session.on("Page.screencastFrame", ({ data, sessionId }) => {
+        void session.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+        if (browser.cast?.session !== session) return;
+        browser.frame = { seq: browser.frame.seq + 1, jpeg: data };
+        for (const waiter of browser.frameWaiters) waiter();
+      });
+      await session.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: BROWSER_WIDTH, maxHeight: BROWSER_HEIGHT });
+    } catch {
+      browser.cast = undefined; // the tab closed meanwhile; the next view tries the one now in front
+    }
+    void previous?.session.detach().catch(() => {});
+  }
+
+  private uncast(browser: OpenBrowser): void {
+    void browser.cast?.session.detach().catch(() => {});
+    browser.cast = undefined;
+  }
+
+  /** What the owner does from the Computer tab. Anything on the page needs control first, so they and the bot never act at once. */
+  async act(bot: string, action: BrowserAction): Promise<BrowserState> {
+    if (action.type === "clear") {
+      // A bot waiting for the owner holds the queue, so control goes back before anything joins it.
+      const browser = this.live.get(bot);
+      if (browser) await this.release(browser);
+      await this.serial(bot, async () => {
+        await this.close(bot);
+        await rm(this.folder(bot, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        this.saveSites(bot, []);
+      });
+      return this.state(bot);
+    }
+    if (action.type === "signOut") {
+      const held = this.live.get(bot);
+      if (held?.owner) await this.signOut(held, action.site); // the bot is waiting, so nothing else is under way
+      else await this.serial(bot, async () => this.signOut(await this.open(bot), action.site));
+      return this.state(bot);
+    }
+    if (action.type === "release") {
+      const browser = this.live.get(bot);
+      if (browser) await this.release(browser);
+      return this.state(bot);
+    }
+    if (action.type === "take") {
+      const browser = await this.open(bot).catch((error: unknown) => { throw new RequestError(409, error instanceof Error ? error.message : "The browser could not start."); });
+      if (!browser.owner) {
+        let finish = () => {};
+        const done = new Promise<void>((resolve) => { finish = resolve; });
+        browser.owner = { since: Date.now(), done, finish, visited: new Set([hostOf(browser.page.url())].filter((host) => host !== undefined)) };
+        browser.seenBy = undefined;
+      }
+      return this.state(bot);
+    }
+    const browser = this.live.get(bot);
+    if (!browser?.owner) throw new RequestError(409, "Take control first.");
+    browser.owner.since = browser.usedAt = Date.now();
+    const { page } = browser;
+    const quiet = () => {}; // a page that is slow or down shows as such in the picture
+    switch (action.type) {
+      case "go": {
+        const address = webAddress(action.address) ?? `https://duckduckgo.com/?q=${encodeURIComponent(action.address)}`;
+        await page.goto(address, { waitUntil: "commit" }).catch(quiet);
+        break;
+      }
+      case "back": await page.goBack({ waitUntil: "commit" }).catch(quiet); break;
+      case "forward": await page.goForward({ waitUntil: "commit" }).catch(quiet); break;
+      case "reload": await page.reload({ waitUntil: "commit" }).catch(quiet); break;
+      case "newTab": await browser.context.newPage(); break;
+      case "selectTab": browser.page = browser.context.pages()[action.tab] ?? page; await browser.page.bringToFront(); break;
+      case "closeTab": {
+        if (browser.context.pages().length === 1) await browser.context.newPage(); // the browser closes with its last tab
+        await browser.context.pages()[action.tab]?.close();
+        break;
+      }
+      case "input": for (const event of action.events) await input(page, event); break;
+    }
+    return this.state(bot);
+  }
+
+  async release(browser: OpenBrowser): Promise<void> {
+    const { owner } = browser;
+    if (!owner) return;
+    const kept: string[] = [];
+    for (const host of new Set([...this.savedSites(browser.bot), ...owner.visited])) {
+      const cookies = await browser.context.cookies([`https://${host}`, `http://${host}`]).catch(() => []);
+      if (cookies.length) kept.push(host);
+    }
+    this.saveSites(browser.bot, kept);
+    browser.owner = undefined;
+    browser.seenBy = undefined;
+    browser.usedAt = Date.now();
+    owner.finish();
+  }
+
+  private async signOut(browser: OpenBrowser, site: string): Promise<void> {
+    for (const { name, domain, path } of await browser.context.cookies([`https://${site}`, `http://${site}`])) {
+      await browser.context.clearCookies({ name, domain, path });
+    }
+    const session = await browser.context.newCDPSession(browser.page);
+    for (const origin of [`https://${site}`, `http://${site}`]) await session.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" });
+    await session.detach();
+    this.saveSites(browser.bot, this.savedSites(browser.bot).filter((item) => item !== site));
+    browser.seenBy = undefined;
+  }
+
+  private tidy(): void {
+    const now = Date.now();
+    for (const browser of this.live.values()) {
+      if (browser.cast && now - browser.watchedAt > UNWATCHED_MS) this.uncast(browser);
+      if (browser.owner && now - browser.owner.since > AWAY_MS) void this.release(browser);
+      if (!browser.owner && !this.working.has(browser.bot) && now - Math.max(browser.usedAt, browser.watchedAt) > IDLE_MS) void this.close(browser.bot);
+    }
+  }
+
+  /** Closes one browser. Its sign-ins stay on disk. */
+  async close(bot: string): Promise<void> {
+    const browser = await this.opened.get(bot)?.catch(() => undefined);
+    if (!browser) return;
+    await this.release(browser);
+    await browser.context.close().catch(() => {});
+  }
+
+  async closeAll(): Promise<void> {
+    this.closed = true;
+    clearInterval(this.timer);
+    await Promise.all([...this.opened.keys()].map((bot) => this.close(bot)));
+  }
+}
+
+async function input(page: Page, event: BrowserInput): Promise<void> {
+  switch (event.kind) {
+    case "move": return page.mouse.move(event.x, event.y);
+    case "down": await page.mouse.move(event.x, event.y); return page.mouse.down();
+    case "up": await page.mouse.move(event.x, event.y); return page.mouse.up();
+    case "wheel": await page.mouse.move(event.x, event.y); return page.mouse.wheel(event.dx, event.dy);
+    case "text": return event.text.length === 1 ? page.keyboard.type(event.text) : page.keyboard.insertText(event.text); // one key at a time reaches code boxes that listen for keys
+    case "key": return page.keyboard.press(event.key).catch(() => { /* a key this browser does not know */ });
+  }
+}
