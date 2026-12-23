@@ -3,7 +3,9 @@
 export interface McpPreset {
   /** The name it is saved under. */
   name: string;
-  title: string; about: string; url: string;
+  title: string; about: string;
+  /** Missing for a server the owner runs: they enter its address. */
+  url?: string;
   /** The file in logos, when it is not `name`. */
   logo?: string;
   token: "none" | "optional" | "required";
@@ -11,6 +13,7 @@ export interface McpPreset {
 }
 
 export const mcpPresets: McpPreset[] = [
+  { name: "openmeet", title: "OpenMeet", about: "Join Google Meet and Zoom calls", token: "required", tokenUrl: "https://github.com/Chirag363/OpenMeet/blob/main/integrations/opendual/README.md" },
   { name: "exa", title: "Exa", about: "Search the web and read pages", url: "https://mcp.exa.ai/mcp", token: "none" },
   { name: "firecrawl", title: "Firecrawl", about: "Read whole websites", url: "https://mcp.firecrawl.dev/v2/mcp", token: "optional", tokenUrl: "https://www.firecrawl.dev/app/api-keys" },
   { name: "jina", title: "Jina", about: "Read pages and search papers", url: "https://mcp.jina.ai/v1", token: "optional", tokenUrl: "https://jina.ai/api-dashboard" },
@@ -38,8 +41,11 @@ export const mcpPresets: McpPreset[] = [
 
 export const presetLogo = ({ name, logo }: McpPreset) => logo ?? name;
 
-/** The preset an added server came from: by address, so a server of the owner's own with the same name gets no borrowed logo. */
-export const presetOf = (target: string) => mcpPresets.find(({ url }) => url === target);
+/**
+ * The preset an added server came from: by address, so a server of the owner's own with the same name gets no borrowed
+ * logo. Only one that the owner runs, whose address can be anything, goes by its name.
+ */
+export const presetOf = (target: string, server?: string) => mcpPresets.find(({ url, name }) => url ? url === target : name === server);
 
 export function findServers(query: string): McpPreset[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
