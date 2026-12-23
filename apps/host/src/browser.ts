@@ -335,6 +335,34 @@ export class Browsers {
     }
   }
 
+  /** What a page says, read in a tab of its own that closes again. The page the bot is on stays as it was. */
+  async readPage(bot: string, address: string, signal: AbortSignal): Promise<string> {
+    return this.serial(bot, async () => {
+      const running = this.live.has(bot);
+      const browser = await this.open(bot);
+      if (browser.owner) throw new Error("The owner is using the browser.");
+      const { page: before, seenBy } = browser;
+      try {
+        return await this.bounded(browser, signal, async () => {
+          const page = await browser.context.newPage();
+          try {
+            const response = await page.goto(address, { waitUntil: "domcontentloaded" });
+            if (response && response.status() >= 400) throw new Error(`The site answered with error ${response.status()}.`);
+            await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+            return await page.locator("body").innerText();
+          } catch (error) {
+            throw new Error(error instanceof Error && error.message.startsWith("The site") ? error.message : "The page could not be opened.");
+          } finally {
+            await page.close().catch(() => {});
+          }
+        });
+      } finally {
+        if (!running && !browser.owner) await this.close(bot);
+        else if (!before.isClosed()) { browser.page = before; browser.seenBy = browser.owner ? undefined : seenBy; }
+      }
+    });
+  }
+
   private uncast(browser: OpenBrowser): void {
     void browser.cast?.session.then((session) => session?.detach()).catch(() => {});
     browser.cast = undefined;

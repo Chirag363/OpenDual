@@ -396,6 +396,19 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     expect(await readdir(join(root, "bot"))).not.toContain("profile");
   });
 
+  it("reads a page on the side without disturbing the one the bot is on", async () => {
+    const { use, browsers, ref } = await fixture();
+    const signal = AbortSignal.timeout(20_000);
+    expect(await browsers.readPage("bot", `${base}/next`, signal)).toBe("Next page");
+    expect((await browsers.state("bot")).open).toBe(false); // it was only opened for this
+    const page = await use("browser_open", { url: base });
+    expect(await browsers.readPage("bot", `${base}/next`, signal)).toBe("Next page");
+    expect((await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);
+    expect(await use("browser_click", { ref: ref(page, "Order history") })).toContain("/next"); // its refs still hold
+    await browsers.act("bot", { type: "take" });
+    await expect(browsers.readPage("bot", base, signal)).rejects.toThrow("The owner is using the browser.");
+  });
+
   it("cannot reach this computer", async () => {
     const { use } = await fixture(false);
     await use("browser_open", { url: `${base}/next` }).catch(() => {});
