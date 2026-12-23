@@ -15,8 +15,10 @@ const JPEG_QUALITY = 0.85;
 const TEXT_EXTENSIONS = [
   ".txt", ".md", ".markdown", ".csv", ".json", ".log", ".ts", ".tsx", ".js", ".jsx", ".py", ".html", ".css", ".yml", ".yaml", ".xml", ".sql", ".sh",
 ] as const;
-/** What the text file picker offers: the known extensions, and any other file the system calls text. */
-export const TEXT_ACCEPT = [...TEXT_EXTENSIONS, "text/*"].join(",");
+const DOCUMENT_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".pptx"];
+export const MAX_DOCUMENT_FILE_BYTES = 32 * 1024 * 1024;
+/** What the file picker offers: documents, the known text extensions, and any other file the system calls text. */
+export const TEXT_ACCEPT = [...DOCUMENT_EXTENSIONS, ...TEXT_EXTENSIONS, "text/*"].join(",");
 export const IMAGE_ACCEPT = attachmentImageMediaTypes.join(",");
 
 const nameOf = (file: File) => file.name.replace(/\p{C}/gu, "").trim().slice(0, 200) || "That file";
@@ -34,13 +36,29 @@ export function formatChars(chars: number): string {
   return `${(chars / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Reads a PDF or Office file as text. `cut` says that only its start fits a message. */
+async function readDocumentAttachment(file: File, name: string, read: (name: string, bytes: ArrayBuffer) => Promise<string>): Promise<{ attachment: Attachment; cut: boolean }> {
+  if (file.size > MAX_DOCUMENT_FILE_BYTES) throw new Error(`${name} is too large. Attach a document under ${formatChars(MAX_DOCUMENT_FILE_BYTES)}.`);
+  const text = (await read(name, await file.arrayBuffer())).trim();
+  if (!text) throw new Error(`${name} has no text in it.`);
+  const cut = text.length > MAX_TEXT_ATTACHMENT_CHARS;
+  const note = "\n[cut: the document goes on, but only this much fits a message. The owner can put the file in the project folder, where all of it can be read.]";
+  return { attachment: { kind: "text", name, mediaType: "text/plain", text: cut ? text.slice(0, MAX_TEXT_ATTACHMENT_CHARS - note.length) + note : text }, cut };
+}
+
+/** Reads a file the owner picked, whether it is a document or text. */
+export async function readFileAttachment(file: File, read: (name: string, bytes: ArrayBuffer) => Promise<string>): Promise<{ attachment: Attachment; cut: boolean }> {
+  if (DOCUMENT_EXTENSIONS.includes(extensionOf(file.name))) return readDocumentAttachment(file, nameOf(file), read);
+  return { attachment: await readTextAttachment(file), cut: false };
+}
+
 /**
  * Reads a text file as it will be sent. A file that is not text, or is not valid UTF-8, is refused with a plain
  * reason rather than sent as mojibake.
  */
 export async function readTextAttachment(file: File): Promise<Attachment> {
   const name = nameOf(file);
-  if (!isTextFile(file)) throw new Error(`${name} is not a text file. Attach a text file such as .txt, .md, .csv or .json.`);
+  if (!isTextFile(file)) throw new Error(`${name} cannot be attached. Attach a PDF, Word, Excel, PowerPoint or text file.`);
   if (file.size === 0) throw new Error(`${name} is empty.`);
   // One character is at most four UTF-8 bytes, so a bigger file cannot fit the limit whatever it holds.
   if (file.size > MAX_TEXT_ATTACHMENT_CHARS * 4) throw new Error(`${name} is too large. Attach a text file under ${formatChars(MAX_TEXT_ATTACHMENT_CHARS)}.`);

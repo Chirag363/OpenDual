@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { MAX_ATTACHMENTS, MAX_ATTACHMENTS_TOTAL_CHARS, MAX_IMAGE_DATA_CHARS, MAX_TEXT_ATTACHMENT_CHARS, type Attachment } from "@opendual/protocol";
+import { attachmentSchema, MAX_ATTACHMENTS, MAX_ATTACHMENTS_TOTAL_CHARS, MAX_IMAGE_DATA_CHARS, MAX_TEXT_ATTACHMENT_CHARS, type Attachment } from "@opendual/protocol";
 import { AttachMenuItems, AttachmentChips, attachChoices, chooseAttachment, MessageAttachments, TextAttachment, withoutAttachment } from "../src/renderer/app.tsx";
 import {
-  attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, IMAGE_LONG_EDGE, readImageAttachment, readTextAttachment, TEXT_ACCEPT,
+  attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, IMAGE_LONG_EDGE, readFileAttachment, readImageAttachment, readTextAttachment, TEXT_ACCEPT,
 } from "../src/renderer/attachments.ts";
 import type { AvatarRenderer } from "../src/renderer/avatar-upload.ts";
 
@@ -15,7 +15,7 @@ it("offers both kinds of attachment, and each starts its own picker", () => {
   const picked: string[] = [];
   const html = renderToStaticMarkup(<AttachMenuItems pick={(kind) => picked.push(kind)} />);
   expect(attachChoices.map(({ kind }) => kind)).toEqual(["text", "image"]);
-  expect(html).toContain("Text files");
+  expect(html).toContain("Files");
   expect(html).toContain("Pictures");
   expect(html.match(/role="menuitem"/g)).toHaveLength(2);
   expect(html).not.toContain("disabled");
@@ -36,7 +36,7 @@ it("reads a text file as it will be sent, and refuses what is not text or is too
     .toEqual({ kind: "text", name: "data.csv", mediaType: "text/plain", text: "a,b\n1,2\n" });
 
   await expect(readTextAttachment(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "logo.png", { type: "image/png" })))
-    .rejects.toThrow("logo.png is not a text file.");
+    .rejects.toThrow("logo.png cannot be attached.");
   await expect(readTextAttachment(new File([new Uint8Array([0x68, 0x69, 0x00, 0x01])], "notes.txt", { type: "text/plain" })))
     .rejects.toThrow("notes.txt is not a text file.");
   await expect(readTextAttachment(new File([new Uint8Array([0xc3, 0x28])], "broken.txt", { type: "text/plain" })))
@@ -44,6 +44,17 @@ it("reads a text file as it will be sent, and refuses what is not text or is too
   await expect(readTextAttachment(new File(["   "], "blank.txt", { type: "text/plain" }))).rejects.toThrow("blank.txt has no text in it.");
   await expect(readTextAttachment(new File(["x".repeat(MAX_TEXT_ATTACHMENT_CHARS + 1)], "long.txt", { type: "text/plain" })))
     .rejects.toThrow("long.txt is too large.");
+});
+
+it("reads a document as text, and says when only its start fits", async () => {
+  const file = new File(["%PDF"], "Contract.PDF", { type: "application/pdf" });
+  expect(await readFileAttachment(file, async (name, bytes) => `${name} ${bytes.byteLength}`))
+    .toEqual({ attachment: { kind: "text", name: "Contract.PDF", mediaType: "text/plain", text: "Contract.PDF 4" }, cut: false });
+  const long = await readFileAttachment(file, async () => "x".repeat(MAX_TEXT_ATTACHMENT_CHARS + 1));
+  expect(long.cut).toBe(true);
+  expect(attachmentSchema.safeParse(long.attachment).success).toBe(true);
+  await expect(readFileAttachment(file, async () => " ")).rejects.toThrow("Contract.PDF has no text in it.");
+  expect(TEXT_ACCEPT).toContain(".docx");
 });
 
 it("shrinks a picture to the longest edge the host takes, and refuses anything else", async () => {

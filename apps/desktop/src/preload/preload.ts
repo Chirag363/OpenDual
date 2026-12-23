@@ -89,6 +89,7 @@ const api: DesktopApi = {
   openDataFolder: () => ipcRenderer.invoke(channels.openDataFolder),
   browser: (id, after) => ipcRenderer.invoke(channels.browser, id, after),
   browserAct: (id, action) => ipcRenderer.invoke(channels.browserAct, id, action),
+  readDocument: (name, bytes) => ipcRenderer.invoke(channels.readDocument, name, bytes),
   openDownloads: (id) => ipcRenderer.invoke(channels.openDownloads, id),
   copyDiagnostics: () => ipcRenderer.invoke(channels.copyDiagnostics),
   onEvent: (listener) => subscribe(channels.event, listener),

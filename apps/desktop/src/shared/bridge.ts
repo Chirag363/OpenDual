@@ -46,6 +46,8 @@ export interface DesktopApi {
   stop(id: string): Promise<Run>;
   /** `choice` answers a proposed Dual: its name, role and what it may use. */
   decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice): Promise<Approval>;
+  /** The text of a PDF, Word, Excel or PowerPoint file the owner picked for a message. */
+  readDocument(name: string, bytes: ArrayBuffer): Promise<string>;
   openLink(url: string): Promise<void>;
   copyMessage(text: string): Promise<void>;
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */
@@ -213,6 +215,7 @@ export const channels = {
   browser: "opendual:browser",
   browserAct: "opendual:browser-act",
   openDownloads: "opendual:open-downloads",
+  readDocument: "opendual:read-document",
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
   reportBadAnswer: "opendual:report-bad-answer",

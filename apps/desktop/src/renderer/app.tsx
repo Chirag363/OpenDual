@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
 import { attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
+import { errorText } from "../shared/model-setup.ts";
 import { ApprovalCard } from "./approval.tsx";
-import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readImageAttachment, readTextAttachment, TEXT_ACCEPT } from "./attachments.ts";
+import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readFileAttachment, readImageAttachment, TEXT_ACCEPT } from "./attachments.ts";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
@@ -268,12 +269,15 @@ export function App({ api }: { api: DesktopApi }) {
     setAttachProblem("");
     setAttaching(true);
     try {
-      const attachment = kind === "text" ? await readTextAttachment(file) : await readImageAttachment(file);
+      const { attachment, cut } = kind === "text" ? await readFileAttachment(file, api.readDocument) : { attachment: await readImageAttachment(file), cut: false };
       const refusal = attachmentRefusal(attachments, attachment);
       if (refusal) setAttachProblem(refusal);
-      else setAttachments((current) => [...current, attachment]);
+      else {
+        setAttachments((current) => [...current, attachment]);
+        if (cut) setAttachProblem(`${attachment.name} is long, so only its first part fits a message. For all of it, put the file in the project folder and ask about it there.`);
+      }
     } catch (error) {
-      setAttachProblem(error instanceof Error ? error.message : "That file could not be attached.");
+      setAttachProblem(errorText(error, "That file could not be attached."));
     } finally {
       setAttaching(false);
       if (textPicker.current) textPicker.current.value = "";
@@ -575,7 +579,7 @@ export function App({ api }: { api: DesktopApi }) {
             <div className="composer-toolbar">
               <div className="composer-tools">
                 <AttachMenu pick={(kind) => chooseAttachment(kind, openPicker)} busy={attaching} />
-                <input ref={textPicker} className="attach-file-input" type="file" accept={TEXT_ACCEPT} aria-label="Choose a text file"
+                <input ref={textPicker} className="attach-file-input" type="file" accept={TEXT_ACCEPT} aria-label="Choose a file"
                   onChange={(event) => void attach("text", event.target.files?.[0])} />
                 <input ref={imagePicker} className="attach-file-input" type="file" accept={IMAGE_ACCEPT} aria-label="Choose a picture"
                   onChange={(event) => void attach("image", event.target.files?.[0])} />
@@ -624,7 +628,7 @@ export function App({ api }: { api: DesktopApi }) {
 export type AttachKind = "text" | "image";
 /** The two choices, in one place so the menu and its test cannot drift apart. */
 export const attachChoices = [
-  { kind: "text", label: "Text files", icon: FilePlus2 },
+  { kind: "text", label: "Files", icon: FilePlus2 },
   { kind: "image", label: "Pictures", icon: ImagePlus },
 ] as const;
 /** A menu choice starts its picker through this one call, so a choice can never open the wrong one. */
