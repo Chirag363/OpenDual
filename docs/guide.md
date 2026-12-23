@@ -71,6 +71,7 @@ Your Dual has a private browser of its own for sites that need clicking, forms o
 Open a bot's panel and choose **Computer** to watch it. There you can:
 
 - Choose **Take control** to use the browser yourself, and **Hand back** when you are done. The bot waits meanwhile, and gets control back after 10 minutes without you.
+- Choose **Teach a task**, do the task once yourself, and choose **Done**. OpenDual writes down what you clicked, chose and typed, never passwords or codes. Check the steps, give the task a name and a time, and the bot repeats it. **Try it now** runs it once right away. Dragging and scrolling are not written down, so add those in words.
 - Choose when to use it: **Auto** uses connected apps first, **Browser** uses it for any website, **Off** turns it off. It is on for your Dual and off for your other bots until you turn it on.
 - Sign out of a site, see what it downloaded, or choose **Clear browser data**.
 
