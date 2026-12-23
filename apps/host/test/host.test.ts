@@ -6,6 +6,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { INTERRUPTED_CALL } from "@opendual/core/loop";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
@@ -21,7 +22,6 @@ import { SELF_TOOLS } from "../src/self.ts";
 import { readToken } from "../src/config.ts";
 import { startHost, type HostOptions, type OpenDualHost } from "../src/host.ts";
 import { HISTORY_CHARS } from "../src/memory.ts";
-import { INTERRUPTED_NOTE } from "../src/run-manager.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
 
 const asOwner = (event: object) => ({ presence: { kind: "desktop", name: "Test", can: ["text", "owner"] }, event });
@@ -248,7 +248,7 @@ it("limits scoped requests to granted workspace files and removes access on revo
   const write = (path: string) => call({ name: "write_file", input: { path, content: "Reviewed" } });
   const provider = scriptedProvider([
     say("Ready"), call({ name: "read_file", input: { path: "diff.txt" } }), say("Read"),
-    write("review.txt"), say("Saved"), write("cancelled.txt"),
+    write("review.txt"), say("Saved"), write("cancelled.txt"), say("I can't save any more."),
   ]);
   const app = await fixture({ provider, system: "Personal secret" });
   const id = randomUUID();
@@ -347,7 +347,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
     // A read grant cannot send, including through the read tool.
     call(send), call({ name: "read_from_app", input: { account, action: "GMAIL_SEND_EMAIL" } }),
     call({ name: "read_from_app", input: { account, action: "GMAIL_FETCH_EMAILS" } }), say("Read"),
-    call(send), say("Sent"), call(send),
+    call(send), say("Sent"), call(send), say("I can't send any more."),
   ]);
   const app = await fixture({ provider }, dataDir);
   const abilities = await app.json("/v1/abilities", abilitiesSchema);
@@ -617,7 +617,7 @@ it("stops a running tool without waiting for approval", async () => {
   expect(await app.json(`/v1/conversations/${conversation.id}/approvals`, approvalsSchema)).toEqual([]);
 });
 
-it("recovers a stored queue without running an interrupted action again", async () => {
+it("carries on with an unfinished request after a restart, then runs the queue", async () => {
   const dataDir = await directory();
   const store = new SqliteStore(join(dataDir, "host.sqlite"));
   const conversationId = randomUUID();
@@ -639,21 +639,20 @@ it("recovers a stored queue without running an interrupted action again", async 
   });
   store.close();
 
-  const provider = scriptedProvider([say("Resumed")]);
+  const provider = scriptedProvider([say("Finished it"), say("Resumed")]);
   const app = await fixture({ provider }, dataDir);
   await app.stream(conversationId).until(finished(queued.id));
-  expect(await app.json(`/v1/runs/${running.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "interrupted" });
+  expect(await app.json(`/v1/runs/${running.id}`, runSchema)).toMatchObject({ status: "finished", outcome: "done", resumes: 1 });
   expect(await app.json(`/v1/conversations/${conversationId}/approvals`, approvalsSchema))
     .toMatchObject([{ id: approval.id, status: "cancelled" }]);
-  // The interrupted request stays visible to the model, closed by a note, so it is neither lost nor resumed.
-  expect(provider.requests.map((req) => req.messages)).toEqual([[
+  expect(provider.requests.map((req) => req.messages)).toEqual([[{ role: "user", content: "Unfinished request" }], [
     { role: "user", content: "Unfinished request" },
-    { role: "assistant", content: INTERRUPTED_NOTE },
+    { role: "assistant", content: [{ type: "text", text: "Finished it", citations: null }] },
     { role: "user", content: "Queued request" },
   ]]);
   expect(await app.json(`/v1/conversations/${conversationId}/messages`, messagesSchema)).toMatchObject([
     { runId: running.id, role: "user", text: "Unfinished request" },
-    { runId: running.id, role: "assistant", text: INTERRUPTED_NOTE },
+    { runId: running.id, role: "assistant", text: "Finished it" },
     { runId: queued.id, role: "user", text: "Queued request" },
     { runId: queued.id, role: "assistant", text: "Resumed" },
   ]);
@@ -713,18 +712,18 @@ it("closes a tool call left open by a crash before the next request", async () =
   store.close();
 
   const { tool, run: save } = testTool();
-  const provider = scriptedProvider([say("It may not have.")]);
+  const provider = scriptedProvider([say("Checked: it was not saved."), say("It may not have.")]);
   const app = await fixture({ tools: [tool], provider }, dataDir);
   await app.stream(conversationId).until(finished(queued.id));
   expect(save).not.toHaveBeenCalled();
-  expect(provider.requests[0]?.messages).toEqual([
+  expect(provider.requests[1]?.messages).toEqual([
     { role: "user", content: "Save a value." },
     { role: "assistant", content: [toolCall] },
     { role: "user", content: [{
       type: "tool_result", tool_use_id: "toolu_crash", is_error: true,
-      content: "Interrupted: OpenDual stopped before this tool reported a result. It may or may not have run.",
+      content: INTERRUPTED_CALL,
     }] },
-    { role: "assistant", content: INTERRUPTED_NOTE },
+    { role: "assistant", content: [{ type: "text", text: "Checked: it was not saved.", citations: null }] },
     { role: "user", content: "Did it save?" },
   ]);
 });

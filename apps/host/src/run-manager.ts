@@ -39,8 +39,8 @@ interface RunManagerOptions {
   embedder?: () => Embedder | undefined;
 }
 
-/** Inside the ten minutes a run may take. */
-const OWNER_ANSWER_MS = 8 * 60_000;
+/** A task waits this long for an answer only the owner can give, so one asked in the evening can be answered in the morning. */
+const OWNER_ANSWER_MS = 24 * 60 * 60_000;
 
 export function runManager(options: RunManagerOptions): Orchestrator {
   const { store } = options;

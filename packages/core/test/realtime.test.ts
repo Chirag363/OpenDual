@@ -80,7 +80,8 @@ it("closes both lanes after a restart, and drops real-time turns that were still
   await app.orchestrator.close();
   expect(realtime.started).toEqual([]);
   for (const lane of lanes) expect(app.runs.get(`${lane}-running`)?.outcome).toBe("interrupted");
-  expect(app.runs.get("normal-queued")?.outcome).toBe("stopped");
+  // A task under way when the host closes waits for the next start.
+  expect(app.runs.get("normal-queued")).toMatchObject({ status: "running", outcome: null });
 });
 
 it("stops an interrupted stream and hands the next real-time run a valid transcript", async () => {

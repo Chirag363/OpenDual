@@ -3,11 +3,16 @@
 // crash. Storage, time, ids and memory are adapters the host passes in, so this stays portable.
 import type { Approval, ApprovalDecision, Attachment, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import { firstPlainText, messageContent } from "./attachments.ts";
-import type { HistoryRequest, RunResult } from "./loop.ts";
+import { INTERRUPTED_CALL, type HistoryRequest, type RunResult } from "./loop.ts";
 import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { Tool } from "./tools.ts";
-import { DEFAULT_LIMITS, type EventSink, type MessageParam, type Provider } from "./types.ts";
+import type { EventSink, MessageParam, Provider, ToolResultBlock } from "./types.ts";
+
+/** A task left longer than this is not taken up by itself: the owner may no longer want it. */
+const RESUME_WITHIN_MS = 24 * 60 * 60_000;
+/** A task that keeps being cut off may be what stops the host, so it is not taken up forever. */
+const MAX_RESUMES = 10;
 
 /** What the model and the owner read for a request the host could not finish. */
 export const INTERRUPTED_NOTE =
@@ -133,11 +138,20 @@ interface ActiveRun {
   id: string;
   controller: AbortController;
   done: Promise<void>;
+  /** The owner stopped it, so a restart must not take it up again. */
+  stopped?: boolean;
 }
 
 interface WaitingApproval {
   signal: AbortSignal;
   settle: (approved: boolean) => void;
+}
+
+/** A result for each tool call a message leaves unanswered, so the conversation stays valid. */
+function openCalls(message: MessageParam): ToolResultBlock[] {
+  if (message.role !== "assistant" || !Array.isArray(message.content)) return [];
+  return message.content.flatMap((block) => block.type === "tool_use"
+    ? [{ type: "tool_result" as const, tool_use_id: block.id, is_error: true, content: INTERRUPTED_CALL }] : []);
 }
 
 const laneKey = (conversationId: string, lane: Lane) => `${conversationId}:${lane}`;
@@ -160,13 +174,13 @@ export class Orchestrator {
   }
 
   /**
-   * Closes runs a previous host left running, then starts what is still queued. Queued real-time turns are closed
-   * too: a live reply that arrives after a restart is no longer live.
+   * Takes up the tasks a previous host left running, then starts what is still queued. Real-time turns are closed: a
+   * live reply that arrives after a restart is no longer live.
    */
   start(): void {
     const unfinished = this.store.unfinishedRuns();
     for (const run of unfinished) {
-      if (run.status === "running" || run.lane === "realtime") this.finish(run, "interrupted");
+      if (run.lane === "realtime" || (run.status === "running" && !this.resume(run))) this.finish(run, "interrupted");
     }
     const kicked = new Set<string>();
     for (const { conversationId, lane } of unfinished) {
@@ -177,6 +191,31 @@ export class Orchestrator {
     }
   }
 
+  /** Puts a run that was cut off back in its queue, with every step it finished. False when it should end instead. */
+  private resume(run: Run): boolean {
+    const own = this.store.listMessages(run.conversationId).filter((stored) => stored.runId === run.id);
+    const last = own.at(-1);
+    if (!last || chooseRunner(run) !== "agent" || (run.resumes ?? 0) >= MAX_RESUMES || this.now() - last.createdAt > RESUME_WITHIN_MS) return false;
+    const open = openCalls(last.message);
+    if (last.message.role === "assistant" && !open.length) {
+      // Its reply was saved, and only the note that it finished was not.
+      if (!firstPlainText(last.message.content)) return false;
+      this.finish(run, "done");
+      return true;
+    }
+    const at = this.now();
+    const queued: Run = { ...run, status: "queued", resumes: (run.resumes ?? 0) + 1 };
+    const events = this.store.transaction(() => {
+      const changes = this.cancelApprovals(run, at);
+      if (open.length) this.store.appendMessage(run.id, at, { role: "user", content: open });
+      this.store.saveRun(queued);
+      return [...changes, this.append(run, { type: "run.updated", run: queued }, at)];
+    });
+    for (const event of events) this.options.publish(event);
+    return true;
+  }
+
+  /** Stops work without ending it: tasks under way stay marked as running, so the next start takes them up. */
   async close(): Promise<void> {
     this.closing = true;
     const active = [...this.active.values()];
@@ -231,7 +270,10 @@ export class Orchestrator {
       if (current?.status === "queued") this.finish(current, "stopped");
     }
     const active = this.active.get(laneKey(run.conversationId, run.lane));
-    if (active?.id === run.id) active.controller.abort();
+    if (active?.id === run.id) {
+      active.stopped = true;
+      active.controller.abort();
+    }
   }
 
   /**
@@ -265,11 +307,13 @@ export class Orchestrator {
   private async execute(queued: Run, controller: AbortController): Promise<void> {
     // A queued run can be stopped before its scheduled task starts.
     if (this.store.getRun(queued.id)?.status !== "queued") return;
+    /** The host is closing, and the owner did not stop this run: it is taken up at the next start. */
+    const left = () => this.closing && chooseRunner(queued) === "agent" && !this.active.get(laneKey(queued.conversationId, queued.lane))?.stopped;
     if (controller.signal.aborted) {
-      this.finish(queued, "stopped");
+      if (!left()) this.finish(queued, "stopped");
       return;
     }
-    const run: Run = { ...queued, status: "running", startedAt: this.now() };
+    const run: Run = { ...queued, status: "running", startedAt: queued.startedAt ?? this.now() };
     let scope;
     let chosen: Settings;
     try {
@@ -350,7 +394,7 @@ export class Orchestrator {
       return;
     }
     if (writeFailed) this.finish(run, "host_error", "The host could not save the run log.");
-    else this.finish(run, result.outcome, result.error);
+    else if (result.outcome !== "stopped" || !left()) this.finish(run, result.outcome, result.error);
   }
 
   private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController, workspace?: string): Promise<boolean> {
@@ -364,8 +408,7 @@ export class Orchestrator {
       id: this.options.newId(), runId: run.id, conversationId: run.conversationId,
       tool: request.tool, actionClass: request.actionClass, input: request.input,
       status: "pending", createdAt: at, resolvedAt: null,
-      // The run's own deadline ends the wait too, so the owner is never shown more time than there is.
-      expiresAt: Math.min(at + timeout, (run.startedAt ?? at) + DEFAULT_LIMITS.deadlineMs),
+      expiresAt: at + timeout,
     };
     return new Promise((resolve) => {
       const settle = (approved: boolean) => {
@@ -411,12 +454,7 @@ export class Orchestrator {
     const at = this.now();
     const finished: Run = { ...run, status: "finished", finishedAt: at, outcome, error: error ?? null };
     const events = this.store.transaction(() => {
-      const changes: StreamEvent[] = [];
-      for (const pending of this.store.pendingApprovals(run.id)) {
-        const approval: Approval = { ...pending, status: "cancelled", resolvedAt: at };
-        this.store.saveApproval(approval);
-        changes.push(this.append(run, { type: "approval.updated", approval }, at));
-      }
+      const changes = this.cancelApprovals(run, at);
       if (outcome === "interrupted" || outcome === "host_error") {
         for (const message of this.recoveryMessages(run)) this.store.appendMessage(run.id, at, message);
       }
@@ -425,6 +463,15 @@ export class Orchestrator {
       return changes;
     });
     for (const event of events) this.options.publish(event);
+  }
+
+  /** Closes the questions a run was waiting on. Call it inside a transaction. */
+  private cancelApprovals(run: Run, at: number): StreamEvent[] {
+    return this.store.pendingApprovals(run.id).map((pending) => {
+      const approval: Approval = { ...pending, status: "cancelled", resolvedAt: at };
+      this.store.saveApproval(approval);
+      return this.append(run, { type: "approval.updated", approval }, at);
+    });
   }
 
   /**
@@ -437,12 +484,9 @@ export class Orchestrator {
     const last = own.at(-1)?.message;
     const repairs: MessageParam[] = [];
     if (last?.role === "assistant") {
-      const calls = typeof last.content === "string" ? [] : last.content.filter((block) => block.type === "tool_use");
-      if (!calls.length) return repairs; // It already ended with a reply.
-      repairs.push({ role: "user", content: calls.map((call) => ({
-        type: "tool_result" as const, tool_use_id: call.id, is_error: true,
-        content: "Interrupted: OpenDual stopped before this tool reported a result. It may or may not have run.",
-      })) });
+      const open = openCalls(last);
+      if (!open.length) return repairs; // It already ended with a reply.
+      repairs.push({ role: "user", content: open });
     }
     repairs.push({ role: "assistant", content: INTERRUPTED_NOTE });
     return repairs;
