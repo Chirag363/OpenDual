@@ -4,7 +4,7 @@
 import type { Approval, ApprovalDecision, Attachment, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
 import { firstPlainText, messageContent } from "./attachments.ts";
 import { INTERRUPTED_CALL, type HistoryRequest, type RunResult } from "./loop.ts";
-import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";
+import { handOffPolicy, type Answer, type ApprovalRequest, type Policy } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { Tool } from "./tools.ts";
 import { TASK_PAUSED, type EventSink, type MessageParam, type Provider, type RunEvent, type ToolResultBlock } from "./types.ts";
@@ -377,8 +377,9 @@ export class Orchestrator {
       }
     };
     // Work nobody asked for in this conversation (a hand-off, or an app event that carries someone else's text) asks
-    // the owner before anything beyond a read.
-    const unasked = run.origin.type === "hand_off" || run.origin.type === "connector";
+    // the owner before anything beyond a read. So does a run the host resolved with that policy.
+    const { askBeyondRead }: Policy = chosen.policy;
+    const unasked = run.origin.type === "hand_off" || run.origin.type === "connector" || askBeyondRead === true;
     const settings = unasked ? { ...chosen, policy: handOffPolicy(chosen.policy) } : chosen;
     let result: RunResult;
     try {

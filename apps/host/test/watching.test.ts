@@ -105,19 +105,18 @@ it("starts a run for email that arrives after the watch is on, each batch in its
   expect(app.triggers[1]!.conversationId).not.toBe(trigger!.conversationId);
 });
 
-it("asks the owner before work an email started changes or sends anything, and not in their own chat", async () => {
+it("asks the owner before anything in a chat an email started changes or sends, and not in their other chats", async () => {
   const { store, settings } = await setup({ email: true }, async () => ({}));
   const ran: string[] = [];
   const tools = (["read", "write", "external"] as const).map((actionClass) => defineTool({
     name: `${actionClass}_it`, description: "d", actionClass, input: z.object({}), run: () => { ran.push(actionClass); return "ok"; },
   }));
   const steps = () => [...tools.map(({ name }) => call({ name, input: {} })), say("Done")];
-  const provider = scriptedProvider([...steps(), ...steps()]);
-  const manager = runManager({ store, settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools, publish: () => {}, provider: () => provider });
+  const provider = scriptedProvider([...steps(), ...steps(), ...steps(), ...steps()]);
+  const manager = runManager({ store, standingGrant: () => "folder", settings: () => settings, prompt: () => [{ id: "identity", label: "Who it is", text: "Test" }], tools, publish: () => {}, provider: () => provider });
   cleanup.unshift(() => manager.close());
-  const start = (origin: Trigger["origin"], text: string) => {
-    const conversationId = crypto.randomUUID();
-    store.createConversation({ id: conversationId, title: "Chat", createdAt: 0 });
+  const start = (origin: Trigger["origin"], text: string, conversationId: string = crypto.randomUUID()) => {
+    if (!store.getConversation(conversationId)) store.createConversation({ id: conversationId, title: "Chat", createdAt: 0 });
     return manager.submit({ conversationId, origin, text })!;
   };
   const asked = (run: Run) => store.listEvents(run.conversationId, 0, 1_000).flatMap(({ data }) => data.type === "approval.updated" ? [data.approval] : []);
@@ -137,6 +136,19 @@ it("asks the owner before work an email started changes or sends anything, and n
   await vi.waitFor(() => expect(store.getRun(typed.id)).toMatchObject({ status: "finished", outcome: "done" }));
   expect(asked(typed)).toEqual([]);
   expect(ran).toEqual(["read", "write", "read", "write", "external"]);
+
+  // The email is still in its chat, so what runs there keeps asking: the owner's reply, and an automation they add.
+  const routine = store.schedule.createRoutine(email.conversationId, { cron: "0 8 * * *", timeZone: "UTC", prompt: "Do it", actions: true }, 0)!;
+  for (const origin of [{ type: "message" }, { type: "schedule", kind: "cron", routineId: routine.id, actions: true }] as const) {
+    ran.length = 0;
+    const later = start(origin, "Thanks", email.conversationId);
+    for (const tool of ["write_it", "external_it"]) {
+      await vi.waitFor(() => expect(asked(later).at(-1)).toMatchObject({ tool, status: "pending" }));
+      manager.answer(asked(later).at(-1)!, "reject");
+    }
+    await vi.waitFor(() => expect(store.getRun(later.id)).toMatchObject({ status: "finished", outcome: "done" }));
+    expect(ran).toEqual(["read"]);
+  }
 });
 
 it("still finds mail that came in while a run waited days for the owner", async () => {

@@ -42,9 +42,9 @@ export function decide(policy: Policy, tool: string, actionClass: ActionClass, a
 }
 
 /**
- * The policy for work a live turn handed off. Whatever the owner allows, every action that changes something asks
- * first: the task was written by a fast model from spoken words, which may quote other people. Reads follow the
- * owner's policy, and denials still hold.
+ * The policy for work a live turn handed off, and for a chat an email started. Whatever the owner allows, every action
+ * that changes something asks first: a fast model wrote the task from spoken words, which may quote other people, or
+ * a stranger's email is in view. Reads follow the owner's policy, and denials still hold.
  */
 export const handOffPolicy = (policy: Policy): Policy => ({ ...policy, askBeyondRead: true });
 

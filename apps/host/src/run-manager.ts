@@ -2,6 +2,7 @@
 // memory) and the wiring that joins them. Every orchestration decision lives in the orchestrator.
 import { randomUUID } from "node:crypto";
 import { Orchestrator, type Memory, type OrchestratorOptions } from "@opendual/core/orchestrator";
+import { handOffPolicy } from "@opendual/core/policy";
 import { agentRunner } from "@opendual/core/runners/agent";
 import { realtimeRunner } from "@opendual/core/runners/realtime";
 import { scheduledRunner } from "@opendual/core/runners/scheduled";
@@ -71,6 +72,11 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const found = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
+      // What a stranger wrote stays in the history of a chat their email started, so a reply or an automation there may
+      // follow it too. An app routine's event is left out of later runs, so the chat it is in stays as it is.
+      if (store.listRuns(run.conversationId).some(({ origin }) => origin.type === "connector" && !origin.routineId)) {
+        found.settings = { ...found.settings, policy: handOffPolicy(found.settings.policy) };
+      }
       const profile = store.getCounterpart(found.id);
       const usable = offered(found.settings, (run.origin.type === "message" || run.origin.type === "schedule") && profile !== undefined && computerOf(profile) !== "off");
       const scope = { ...found, tools: found.tools?.filter(usable) };
