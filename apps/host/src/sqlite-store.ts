@@ -184,9 +184,9 @@ export class SqliteStore implements Store {
     `).all(limit).map((row) => ({ run: JSON.parse(String(row.run)) as Run, conversation: JSON.parse(String(row.conversation)) as Conversation }));
   }
 
-  /** Tokens spent by a background summary or learning call, a web search or a watched page, counted against the Dual's daily limit. */
+  /** Tokens spent by a background summary or learning call, a web search, a watched page or a research helper, counted against the Dual's daily limit. */
   recordBackgroundUsage(entry: {
-    counterpartId: string; provider: string; model: string; kind: "summary" | "learning" | "search" | "watch";
+    counterpartId: string; provider: string; model: string; kind: "summary" | "learning" | "search" | "watch" | "research";
     inputTokens: number; outputTokens: number; createdAt: number;
   }): void {
     this.db.prepare(`
