@@ -162,6 +162,19 @@ it("still finds mail that came in while a run waited days for the owner", async 
   expect(runTool).toHaveBeenLastCalledWith("GMAIL_FETCH_EMAILS", expect.objectContaining({ query: `in:inbox category:primary after:${since / 1000}` }));
 });
 
+it("starts work on an email once, however much mail comes in while it stays in the inbox", async () => {
+  let batch = 0;
+  const kept = { messageId: "kept", sender: "s", subject: "kept", messageText: "" };
+  const app = await setup({ email: true }, async () => ({ messages: [...Array.from({ length: 9 }, (_, index) => ({ ...kept, messageId: `${batch}-${index}`, subject: "x" })), kept] }));
+  await app.watcher.check();
+  for (; batch < 6 * EMAIL_RUNS_PER_DAY; batch++) {
+    app.advance(86_400_000 / EMAIL_RUNS_PER_DAY);
+    await app.watcher.check();
+  }
+  expect(app.triggers).toHaveLength(6 * EMAIL_RUNS_PER_DAY);
+  expect(app.triggers.filter(({ text }) => text.includes("kept"))).toHaveLength(1);
+});
+
 it("starts one email run at a time, and only so many a day", async () => {
   let count = 0;
   const runTool = vi.fn<RunAppTool>(async () => ({ messages: [{ messageId: `m${++count}`, sender: "s", subject: "x", messageText: "" }] }));
