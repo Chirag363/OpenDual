@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { decide } from "@opendual/core/policy";
 import { toolSpec, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, traitLines, type Abilities, type Conversation, type CounterpartProfile, type Dual, type Settings } from "@opendual/protocol";
+import { computerOf, DEFAULT_COUNTERPART_ID, traitLines, type Abilities, type Conversation, type CounterpartProfile, type Dual, type Settings } from "@opendual/protocol";
 import { grantedAppTools, type AppCatalog } from "@opendual/tools/apps";
 import type { LoadedServer } from "@opendual/tools";
 import { timeTool } from "./assistant.ts";
@@ -36,6 +36,8 @@ export interface Grantable {
   workspace?: FileWorkspace;
   /** Opening a page and, where the model can, searching: one switch for the owner. */
   web?: readonly Tool[];
+  /** Its private browser, when this computer has one to run. */
+  browser?: readonly Tool[];
   servers?: readonly LoadedServer[];
   /** Servers that are set up but offered no tools. */
   missing?: readonly Pick<LoadedServer, "name" | "id">[];
@@ -43,7 +45,7 @@ export interface Grantable {
 }
 
 /** The tools a profile's grants open up. What changes something always asks; reads and web pages follow the owner's rules. */
-function grantedTools(profile: CounterpartProfile, { workspace, web, servers = [], apps }: Grantable): Tool[] {
+function grantedTools(profile: CounterpartProfile, { workspace, web, browser, servers = [], apps }: Grantable): Tool[] {
   const tools: Tool[] = [];
   const folder = profile.workspace;
   if (workspace && folder?.root === workspace.root) {
@@ -53,6 +55,7 @@ function grantedTools(profile: CounterpartProfile, { workspace, web, servers = [
     }
   }
   if (web && profile.web) tools.push(...web);
+  if (browser && computerOf(profile) !== "off") tools.push(...browser);
   for (const { name, id } of profile.servers ?? []) {
     const server = servers.find((item) => item.name === name && item.id === id);
     for (const tool of server?.tools ?? []) tools.push({ ...tool, alwaysAsk: tool.alwaysAsk || tool.actionClass !== "read" });

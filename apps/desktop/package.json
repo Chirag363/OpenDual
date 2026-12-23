@@ -67,5 +67,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": false
     }
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
   }
 }

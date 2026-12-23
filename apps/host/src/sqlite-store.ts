@@ -1,11 +1,12 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
+import { firstPlainText } from "@opendual/core/attachments";
 import type { Store, StoredMessage } from "@opendual/core/store";
 import type { MessageParam } from "@opendual/core/types";
 import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings, StreamEvent } from "@opendual/protocol";
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
-import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, type CounterpartProfile, type Dual } from "@opendual/protocol";
+import { CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
 import { WatchStore } from "./watching.ts";
@@ -195,17 +196,19 @@ export class SqliteStore implements Store {
   }
 
   /** The owner's messages to a counterpart since a time, and the tokens all of its runs and background jobs took. */
-  // ponytail: reads every event of those runs; asked for only when a profile opens. Total tokens on the run if it gets slow.
+  // A run can last for days, so tokens count when they were spent. The model_responses index keeps this quick.
   usage(counterpartId: string, since: number): { messages: number; inputTokens: number; outputTokens: number } {
     const row = this.db.prepare(`
       WITH mine AS (
-        SELECT runs.id, json_extract(runs.body, '$.origin.type') AS origin FROM runs JOIN conversations ON conversations.id = runs.conversation_id
-        WHERE conversations.counterpart_id = ? AND json_extract(runs.body, '$.createdAt') >= ?
+        SELECT runs.id, json_extract(runs.body, '$.createdAt') AS created, json_extract(runs.body, '$.origin.type') AS origin
+        FROM runs JOIN conversations ON conversations.id = runs.conversation_id
+        WHERE conversations.counterpart_id = ?1 AND COALESCE(json_extract(runs.body, '$.finishedAt'), ?2) >= ?2
       )
-      SELECT (SELECT COUNT(*) FROM mine WHERE COALESCE(origin, 'message') IN ('message', 'speech')) AS messages,
+      SELECT (SELECT COUNT(*) FROM mine WHERE created >= ?2 AND COALESCE(origin, 'message') IN ('message', 'speech')) AS messages,
         COALESCE(SUM(json_extract(events.body, '$.data.event.inputTokens')), 0) AS input,
         COALESCE(SUM(json_extract(events.body, '$.data.event.outputTokens')), 0) AS output
       FROM events JOIN mine ON mine.id = events.run_id WHERE json_extract(events.body, '$.data.event.type') = 'model.response'
+        AND json_extract(events.body, '$.at') >= ?2
     `).get(counterpartId, since)!;
     const background = this.db.prepare(`
       SELECT COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output
@@ -267,12 +270,12 @@ export class SqliteStore implements Store {
           COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
           json_extract(events.body, '$.data.event.inputTokens') AS input, json_extract(events.body, '$.data.event.outputTokens') AS output
         FROM runs CROSS JOIN events ON events.run_id = runs.id JOIN conversations ON conversations.id = events.conversation_id
-        WHERE json_extract(events.body, '$.data.event.type') = 'model.response' AND json_extract(runs.body, '$.createdAt') >= ?
+        WHERE json_extract(events.body, '$.data.event.type') = 'model.response' AND COALESCE(json_extract(runs.body, '$.finishedAt'), ?1) >= ?1
         UNION ALL
         SELECT date(created_at / 1000, 'unixepoch', 'localtime'), counterpart_id, provider, model, input_tokens, output_tokens
-        FROM background_usage WHERE created_at >= ?
-      ) GROUP BY 1, 2, 3, 4 HAVING day >= ? ORDER BY 1, 2, 3, 4
-    `).all(now - (days + 1) * 86_400_000, now - (days + 1) * 86_400_000, list[0]!);
+        FROM background_usage WHERE created_at >= ?1
+      ) GROUP BY 1, 2, 3, 4 HAVING day >= ?2 ORDER BY 1, 2, 3, 4
+    `).all(now - (days + 1) * 86_400_000, list[0]!);
     return { days: list, rows: rows.map((row) => ({
       day: String(row.day), counterpartId: String(row.counterpart), provider: String(row.provider), model: String(row.model),
       inputTokens: Number(row.input), outputTokens: Number(row.output),
@@ -308,6 +311,28 @@ export class SqliteStore implements Store {
       SELECT 1 FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.rowid < current.rowid AND r.status != 'finished' LIMIT 1
     `).get(runId) !== undefined;
+  }
+
+  /** The message that began a run, after the requests it goes on with when the owner only told it to continue. */
+  requestsBehind(runId: string): StoredMessage[] {
+    const first = this.db.prepare("SELECT id, run_id, created_at, body FROM messages WHERE run_id = ? ORDER BY id LIMIT 1");
+    const before = this.db.prepare(`
+      SELECT r.id, COALESCE(json_extract(r.body, '$.origin.type'), 'message') AS origin
+      FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
+      WHERE r.rowid < current.rowid AND r.lane = 'normal' ORDER BY r.rowid DESC LIMIT 1
+    `);
+    const found: StoredMessage[] = [];
+    for (let id: string | undefined = runId; id;) {
+      const row = first.get(id);
+      if (!row) break;
+      const request = storedMessage(row);
+      found.unshift(request);
+      if (firstPlainText(request.message.content) !== CONTINUE_TEXT) break;
+      const earlier: Row | undefined = before.get(id);
+      // Never what someone else wrote.
+      id = earlier && (earlier.origin === "message" || earlier.origin === "schedule") ? String(earlier.id) : undefined;
+    }
+    return found;
   }
 
   /** Runs in the same conversation queued after this one. */
@@ -362,6 +387,13 @@ export class SqliteStore implements Store {
 
   pendingApprovals(runId: string): Approval[] {
     return this.db.prepare("SELECT body FROM approvals WHERE run_id = ? AND status = 'pending'").all(runId).map(decode<Approval>);
+  }
+
+  /** Every question the owner has not answered yet, with the chat it is in. */
+  openApprovals(): Array<{ conversationId: string; tool: string }> {
+    return this.db.prepare(`
+      SELECT r.conversation_id AS conversationId, json_extract(a.body, '$.tool') AS tool FROM approvals a JOIN runs r ON r.id = a.run_id WHERE a.status = 'pending'
+    `).all().map(({ conversationId, tool }) => ({ conversationId: String(conversationId), tool: String(tool) }));
   }
 
   saveApproval(approval: Approval): void {

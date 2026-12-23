@@ -12,6 +12,8 @@ import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
 import { RequestError } from "./request-error.ts";
+import { Browsers, type BrowserOptions } from "./browser.ts";
+import { browserTools, isBrowserTool } from "./browser-tools.ts";
 import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
@@ -25,7 +27,7 @@ import { nameConnection, runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
   createGrantSchema, moveAppAccessSchema, nameAppAccountSchema, revokeGrantSchema, createCounterpartSchema, updateCounterpartSchema, dualSchema, setupDualSchema, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART,
-  settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema,
+  settingsSchema, updateConversationSchema, memoryChangeSchema, ownerProfileSchema, browserActionSchema, computerOf,
   type Activity, type ModelOption, type Settings, type SettingsInput, type StreamEvent, type TranscriptMessage,
 } from "@opendual/protocol";
 import { controlRequestSchema, type ControlMethod } from "@opendual/protocol/controls";
@@ -86,6 +88,8 @@ export interface HostOptions {
   phone?: () => Promise<PhoneFacts>;
   /** Eval hosts never touch a real connected app, even when this process has a key. */
   allowRealApps?: boolean;
+  /** The browser bots use, instead of one found on this computer (tests). `false` for none. */
+  browser?: BrowserOptions | false;
   /** Replaces finding the owner's Codex, and its folder with an existing ChatGPT sign-in (tests and live evals). */
   codex?: { command?: CodexCommand; env?: NodeJS.ProcessEnv; home?: string };
 }
@@ -257,7 +261,19 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     store, settings: () => settings(), provider: (current) => modelProvider(current),
     redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
   }) : undefined;
-  const options: typeof given = search ? { ...given, tools: [...given.tools, search], grantable: { ...given.grantable, web: [...given.grantable?.web ?? [], search] } } : given;
+  const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), {
+    ...given.browser, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
+  }) : undefined;
+  const browser = browsers?.path === undefined ? undefined : browserTools(browsers, (runId) => {
+    const run = runId && store.getRun(runId);
+    const profile = run && store.getCounterpart(counterpartOf(run.conversationId));
+    if (!profile || computerOf(profile) === "off") throw new Error("The browser is off for you. The owner can turn it on in your Computer tab.");
+    return profile.id;
+  });
+  const options: typeof given = given.grantable ? {
+    ...given, tools: [...given.tools, ...search ? [search] : [], ...browser ?? []],
+    grantable: { ...given.grantable, ...(search && { web: [...given.grantable.web ?? [], search] }), ...(browser && { browser }) },
+  } : given;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
   const auth = Buffer.from(`Bearer ${token}`);
@@ -678,6 +694,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           // Pausing or archiving stops everything, queued work included. Another edit stops what started under the old profile.
           const halted = store.held(id) !== undefined;
           if (halted || id !== DEFAULT_COUNTERPART_ID) stopRuns(id, halted);
+          if (computerOf(updated) === "off") void browsers?.close(id);
           return respond(response, 200, updated);
         }
       }
@@ -705,6 +722,16 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         throw new RequestError(409, error instanceof Error ? error.message : "The prompt could not be built.");
       }
       return respond(response, 200, sections.map((section) => ({ ...section, chars: section.text.length })));
+    }
+    if (collection === "browser" && action === undefined && id && idSchema.safeParse(id).success) {
+      found(store.getCounterpart(id));
+      if (!browsers) return respond(response, 200, { available: false, open: false, control: "bot", address: "", tabs: [], sites: [], files: [] });
+      if (method === "GET") return respond(response, 200, await browsers.view(id, validate(cursorSchema, Number(url.searchParams.get("after") ?? "0"))));
+      if (method === "POST") {
+        const input = await readJson(request, browserActionSchema);
+        if (input.type === "take" && computerOf(activeCounterpart(id)) === "off") throw new RequestError(409, "Turn the browser on first.");
+        return respond(response, 200, await browsers.act(id, input));
+      }
     }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
     if (collection === "evals" && id === undefined && method === "GET") return respond(response, 200, readEvalRuns(join(options.dataDir, "evals.sqlite")));
@@ -1013,6 +1040,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     summarizer?.close();
     learner?.close();
     await Promise.all([manager.close(), options.meetings.stop()]);
+    await browsers?.closeAll();
     closeCodex();
     throw error;
   }
@@ -1032,6 +1060,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       wsServer.close();
       try {
         await Promise.all([stopped, manager.close(), watches.stop(), options.meetings.stop()]);
+        await browsers?.closeAll();
       } finally {
         closeCodex();
         await release();

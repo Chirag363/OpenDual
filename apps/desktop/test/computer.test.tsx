@@ -1,0 +1,24 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import { browserInputSchema, type Approval } from "@opendual/protocol";
+import { ApprovalCard } from "../src/renderer/approval.tsx";
+import { keyOf } from "../src/renderer/computer.tsx";
+
+const press = (key: string, held: Partial<Parameters<typeof keyOf>[0]> = {}) => keyOf({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, altGraph: false, ...held });
+
+it("sends typed letters as text and the rest as keys, and keeps Escape and paste", () => {
+  expect(press("a")).toEqual({ kind: "text", text: "a" });
+  expect(press("@", { ctrlKey: true, altKey: true, altGraph: true })).toEqual({ kind: "text", text: "@" });
+  expect(press("a", { ctrlKey: true })).toEqual({ kind: "key", key: "Control+a" });
+  expect(press("Tab", { shiftKey: true })).toEqual({ kind: "key", key: "Shift+Tab" });
+  expect(press(" ", { ctrlKey: true })).toEqual({ kind: "key", key: "Control+Space" });
+  for (const kept of ["Escape", "Shift", "Dead", "Process"]) expect(press(kept)).toBeUndefined();
+  expect(press("v", { ctrlKey: true })).toBeUndefined();
+  for (const event of [press("ArrowDown"), press("+", { ctrlKey: true }), press("F5"), press("é"), press("Enter")]) expect(browserInputSchema.safeParse(event).success).toBe(true);
+});
+
+it("offers the browser on a card that needs the owner there", () => {
+  const approval = { id: "a", tool: "browser_sign_in", actionClass: "external", input: { site: "mail.example", reason: "Sign in to your mail" }, status: "pending", expiresAt: Date.now() + 60_000 } as unknown as Approval;
+  const html = renderToStaticMarkup(<ApprovalCard approval={approval} who="Dev" decide={async () => {}} browse={async () => {}} />);
+  for (const text of ["Dev needs you on mail.example", "Sign in to your mail", ">Open browser<", ">Done<"]) expect(html).toContain(text);
+});

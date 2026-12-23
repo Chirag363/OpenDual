@@ -1,6 +1,6 @@
 // Meetings, through OpenMeet (https://github.com/Chirag363/OpenMeet): an MCP server that puts one bot in a Google Meet or
 // Zoom call and lets agents speak through it. The host does the listening, outside any model run, because a run that sits
-// waiting for questions ends at its repeat and time limits within a minute or two. Each question becomes a live turn in
+// waiting for questions ends at its repeat limit within a minute or two. Each question becomes a live turn in
 // the meeting's own chat, and its reply goes back to be said aloud. Work the turn hands off reports back the same way,
 // and when the meeting ends the Dual writes notes from the transcript.
 import { randomUUID } from "node:crypto";

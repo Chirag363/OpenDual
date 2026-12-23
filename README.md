@@ -33,11 +33,11 @@
 |---|---|
 | 💬 **Chat that gets things done** | A desktop app and a terminal client. Replies stream in, and a run timeline shows every tool call, decision and outcome. |
 | 🧑‍💼 **One Dual, bots for each part of your work** | Say what you do, such as senior engineer, founder or sales. Your Dual takes on your standards and voice, and its bots each do one job: a code reviewer, a status reporter, an inbox sorter. |
-| ✋ **You choose what each bot can use** | A new bot that works with files, or whose job you describe yourself, can read and save in the one folder you choose. Apps and the web stay off until you turn them on. It uses what it has without asking again, and its activity shows everything it did. |
+| ✋ **You choose what each bot can use** | A new bot that works with files, or whose job you describe yourself, can read and save in the one folder you choose. Apps, the web and a browser stay off until you turn them on. It uses what it has without asking again, and its activity shows everything it did. |
 | 🎙️ **Takes part in meetings** | Through [OpenMeet](https://github.com/Chirag363/OpenMeet), which you run yourself, your Dual joins Google Meet and Zoom calls. It answers aloud when someone says its name, and writes notes when the call ends. You choose whether it asks you before it speaks. [How to set it up](docs/guide.md#join-meetings) |
 | 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
-| 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web search through your own model when it has one, web pages by address, a desktop shell tool, and any MCP server you add in Settings. |
+| 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web search through your own model when it has one, web pages by address, a private browser you can watch and take over, a desktop shell tool, and any MCP server you add in Settings. |
 | 📱 **Your phone, paired** | An Android app reaches your desktop over an end-to-end encrypted channel after a QR pairing. You can set up your Dual, chat with any of your bots, and see who is working or waiting for you. |
 | 🔌 **Any model** | Claude, OpenAI, a dozen OpenAI-compatible services, local models through Ollama or LM Studio, or **your ChatGPT subscription**. |
 | 🧪 **Evals** | Scripted scenarios cover every guard and policy outcome. A real run can be turned into a redacted regression test. |

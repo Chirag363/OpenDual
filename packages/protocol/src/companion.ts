@@ -46,6 +46,7 @@ export const companionCounterpartsSchema = z.object({
     color: counterpartProfileSchema.shape.color.catch(undefined),
     avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
     areaId: idSchema.nullish(),
+    paused: z.boolean().optional(),
   })),
   activity: activitySchema,
   /** The owner's Dual and its areas: null until it is set up, absent on a computer from before there was one. */

@@ -3,6 +3,7 @@ import { lookup, type LookupAddress, type LookupOptions } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
+import { networkInterfaces } from "node:os";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
 
@@ -21,19 +22,32 @@ const privateV6 = new BlockList();
 for (const [network, prefix] of [
   // ::/96 and ::ffff:0:0/96 embed IPv4 addresses; the NAT64 prefixes and 2002::/16 can tunnel to them. Public pages need none.
   ["::", 96], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+  ["::ffff:0:0:0", 96], ["2001::", 32], ["fec0::", 10],
 ] as const) privateV6.addSubnet(network, prefix, "ipv6");
+
+/** This computer's own public addresses, and for IPv6 its whole network, where every device at home has a public address. */
+let own = { until: 0, ipv4: new BlockList(), ipv6: new BlockList() };
+function isOwnNetwork(address: string, family: "ipv4" | "ipv6"): boolean {
+  if (Date.now() > own.until) { // reading them takes several milliseconds, and a page asks many times
+    own = { until: Date.now() + 10_000, ipv4: new BlockList(), ipv6: new BlockList() };
+    for (const item of Object.values(networkInterfaces()).flat()) {
+      if (item) own[item.family === "IPv4" ? "ipv4" : "ipv6"].addSubnet(item.address.split("%")[0]!, item.family === "IPv4" ? 32 : 64, item.family === "IPv4" ? "ipv4" : "ipv6");
+    }
+  }
+  return own[family].check(address, family);
+}
 
 export function isPrivateAddress(address: string): boolean {
   const family = isIP(address);
-  if (family === 4) return privateV4.check(address, "ipv4");
-  if (family === 6) return privateV6.check(address, "ipv6");
+  if (family === 4) return privateV4.check(address, "ipv4") || isOwnNetwork(address, "ipv4");
+  if (family === 6) return privateV6.check(address, "ipv6") || isOwnNetwork(address, "ipv6");
   return true;
 }
 
 type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
 
 /** Checks every address at connect time, so a name that changes its answer between calls cannot slip through. */
-function publicLookup(hostname: string, options: LookupOptions, callback: LookupCallback): void {
+export function publicLookup(hostname: string, options: LookupOptions, callback: LookupCallback): void {
   lookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error, []);
     if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {

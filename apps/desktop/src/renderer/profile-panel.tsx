@@ -1,17 +1,18 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import { Archive, Pencil, Plug, RotateCcw, X } from "lucide-react";
+import { Archive, Maximize2, Minimize2, Pencil, Plug, RotateCcw, X } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Conversation, type CounterpartProfile, type Dual, type SavedFact, type Settings, type UpdateCounterpart, type Usage } from "@opendual/protocol";
 import type { Thread } from "@opendual/conversation";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { Audit } from "./audit.tsx";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
+import { Computer } from "./computer.tsx";
 import { colorOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
-export type Tab = "profile" | "abilities" | "activity" | "memory";
+export type Tab = "profile" | "abilities" | "computer" | "activity" | "memory";
 const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
   if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
@@ -24,7 +25,7 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return id === "default" ? "ChatGPT" : id;
 }
 
-export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
+export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat, full, setFull, widen, server }: {
   api: DesktopApi;
   dual: Dual | null | undefined;
   openDual: () => void;
@@ -48,6 +49,12 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
   paused: boolean;
   openApps: () => void;
   openChat: (conversationId: string) => void;
+  /** The panel covers the chat. */
+  full: boolean;
+  setFull: (full: boolean) => void;
+  widen: (wide: boolean) => void;
+  /** The window shows a server, whose files this computer cannot open. */
+  server: boolean;
 }) {
   const [facts, setFacts] = useState<SavedFact[]>();
   const [problem, setProblem] = useState("");
@@ -95,10 +102,12 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
       <header className="panel-tabs">
         <div role="tablist" aria-label="Panel">
-          {(["profile", "abilities", "activity", "memory"] as const).map((name) => (
+          {(["profile", "abilities", "computer", "activity", "memory"] as const).map((name) => (
             <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name[0]!.toUpperCase() + name.slice(1)}</button>
           ))}
         </div>
+        <button type="button" className="icon-button" aria-label={full ? "Shrink panel" : "Expand panel"} title={full ? "Shrink panel" : "Expand panel"} aria-pressed={full} onClick={() => setFull(!full)}>
+          {full ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}</button>
         <button type="button" className="icon-button" aria-label="Close panel" onClick={close}><X aria-hidden="true" /></button>
       </header>
 
@@ -173,6 +182,9 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
           <button type="button" className="button button-line" onClick={openApps}>Connect apps</button>
         </>}
       </div>}
+
+      {tab === "computer" && profile && <Computer api={api} profile={profile} widen={widen} paused={paused} server={server} problem={problem}
+        stops={working && scoped} disabled={granting || profile.status === "archived"} change={(computer) => void save({ computer }, "Could not change this.")} />}
 
       {tab === "activity" && <>
         <div className="panel-switch" role="group" aria-label="What to show">

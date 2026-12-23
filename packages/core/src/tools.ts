@@ -23,6 +23,10 @@ export interface Tool<I = unknown> {
    * the owner can answer: neither `autoApprove` nor a standing permission skips the question.
    */
   alwaysAsk?: boolean | "owner";
+  /** The same call is often made again on purpose, such as a test command after each fix. */
+  repeatable?: boolean;
+  /** The same call moves on each time, such as a "Next" button, so it may go on for as long as each answer is one not seen before. */
+  advances?: boolean;
   /** How long one call may take, when the usual limit is too short for it. */
   timeoutMs?: number;
   run(input: I, context: ToolContext): Promise<string> | string;

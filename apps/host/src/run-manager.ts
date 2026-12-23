@@ -7,7 +7,7 @@ import { realtimeRunner } from "@opendual/core/runners/realtime";
 import { scheduledRunner } from "@opendual/core/runners/scheduled";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
-import { DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART, type Settings, type StreamEvent } from "@opendual/protocol";
+import { computerOf, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART, type Settings, type StreamEvent } from "@opendual/protocol";
 import { SELF_TOOLS } from "./self.ts";
 import { draftBlock } from "./app-routines.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
@@ -16,6 +16,7 @@ import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
 import { checkReply } from "./reply-checks.ts";
+import { isBrowserTool } from "./browser-tools.ts";
 import { canSearch, WEB_SEARCH } from "./web-search.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
@@ -40,8 +41,8 @@ interface RunManagerOptions {
   embedder?: () => Embedder | undefined;
 }
 
-/** Inside the ten minutes a run may take. */
-const OWNER_ANSWER_MS = 8 * 60_000;
+/** A task waits this long for an answer only the owner can give, so one asked in the evening can be answered in the morning. */
+const OWNER_ANSWER_MS = 24 * 60 * 60_000;
 
 export function runManager(options: RunManagerOptions): Orchestrator {
   const { store } = options;
@@ -58,15 +59,19 @@ export function runManager(options: RunManagerOptions): Orchestrator {
     prepareMeeting: (conversationId, meeting, signal) => prepareMeeting(store.memory, options.embedder?.(), conversationId, meeting, signal, clock.now()),
     meetingPrep: (conversationId) => meetingPrepText(store.memory, conversationId, clock.now()),
   };
-  /** A run is offered web search only when its model can do it. */
-  const offered = (settings: Settings) => {
+  /**
+   * A run is offered web search only when its model can do it, and the browser only for the owner's own message or
+   * schedule: what an email or meeting says must not steer a browser that is signed in as the owner.
+   */
+  const offered = (settings: Settings, browses: boolean) => {
     const search = canSearch(options.provider, settings);
-    return (tool: Tool) => search || tool.name !== WEB_SEARCH;
+    return (tool: Tool) => (search || tool.name !== WEB_SEARCH) && (browses || !isBrowserTool(tool));
   };
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const found = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
-      const usable = offered(found.settings);
+      const profile = store.getCounterpart(found.id);
+      const usable = offered(found.settings, (run.origin.type === "message" || run.origin.type === "schedule") && profile !== undefined && computerOf(profile) !== "off");
       const scope = { ...found, tools: found.tools?.filter(usable) };
       const defaults = options.tools.filter(usable);
       if (run.origin.type === "connector" && run.origin.routineId) {

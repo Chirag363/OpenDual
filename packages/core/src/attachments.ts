@@ -132,3 +132,13 @@ export function withoutImages(message: MessageParam): MessageParam {
   });
   return { ...message, content } as MessageParam;
 }
+
+/** What an image costs the history budget: enough to notice, far less than the base64 a single image carries. */
+const IMAGE_CHARS = 6_000;
+
+/** Roughly how much of the history budget a message takes, counting an image as a fixed size, not its data. */
+export function historyChars(messages: readonly MessageParam[]): number {
+  return messages.reduce((total, message) => total + (typeof message.content === "string" ? message.content.length
+    : (message.content ?? []).reduce((sum, block) => sum + (block.type === "text" ? block.text.length
+      : block.type === "image" ? IMAGE_CHARS : JSON.stringify(block).length), 0)), 0);
+}

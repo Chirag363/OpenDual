@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, approvalPreview, approvalTitle, automatedRequest, describeEvent, emptyThread, mergeThread, proposalFacts, receiveEvent, recordApproval, recordRun, words, type Thread,
+  approvalInput, approvalPreview, approvalTitle, automatedRequest, canContinue, CONTINUE_TEXT, describeEvent, emptyThread, endingText, mergeThread, proposalFacts, receiveEvent, recordApproval, recordRun, timeLeft, words, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -185,6 +185,21 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
     }
   }
 
+  async function resume() {
+    if (sending) return;
+    setSending(true);
+    setProblem("");
+    try {
+      const run = await client.call({ op: "send", conversationId: id, text: CONTINUE_TEXT, attachments: [] });
+      setThread((state) => recordRun(state, run));
+    } catch (error) {
+      setProblem(explain(error, "continue the task"));
+      if (error instanceof CompanionError && error.outcomeUnknown) await load();
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function stop(run: Run) {
     try {
       const updated = await client.call({ op: "stop", runId: run.id });
@@ -254,7 +269,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
-          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} />}
+          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide}
+            resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
           {attaching ? (
@@ -378,7 +394,11 @@ function UserAttachments({ attachments }: { attachments: readonly Attachment[] }
 }
 
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
-function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void> }) {
+function Turn({ run, thread, name, decide, resume, resuming }: {
+  run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void>;
+  /** Tells it to go on with unfinished work. */
+  resume?: () => void; resuming: boolean;
+}) {
   const { tokens } = useTheme();
   const messages = thread.messages.filter((message) => message.runId === run.id);
   const saved = messages.filter(({ role }) => role === "assistant");
@@ -416,8 +436,9 @@ function Turn({ run, thread, name, decide }: { run: Run; thread: Thread; name: s
       {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
       {run.status === "running" && !partial && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
-        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{words(run.outcome ?? "Finished")}{run.error ? ` · ${run.error}` : ""}</Text>
+        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{endingText(run.outcome)}{run.error ? ` · ${run.error}` : ""}</Text>
       )}
+      {resume && <Button label="Continue" variant="secondary" disabled={resuming} onPress={resume} />}
     </View>
   );
 }
@@ -497,7 +518,7 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
       )}
       {pending && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? `Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Expiring"}</Text>
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? `Expires in ${timeLeft(seconds)}` : "Expiring"}</Text>
           <Button label="Decline" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
           <Button label="Approve" disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
         </View>
