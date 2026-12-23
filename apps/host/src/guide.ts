@@ -36,7 +36,11 @@ Open its panel to change its name, area and job, its **Abilities**, its model or
 
 After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.
 
-Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. They work with text files; PDF, Word and Excel files can't be read yet. Hidden files, installed packages and build folders are left out of a search.` },
+Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. Hidden files, installed packages and build folders are left out of a search.
+
+Bots read PDF, Word, Excel and PowerPoint files too, in the folder, in a message you attach them to on your computer, on the web, and in what their browser downloads. They read the text, not the pictures, so a scanned PDF can't be read yet.
+
+Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.` },
   { id: "web", title: "Search the web", text: `Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.
 
 Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
