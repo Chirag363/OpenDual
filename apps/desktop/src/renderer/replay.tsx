@@ -59,7 +59,7 @@ export function Replay({ api, runId, name, dismiss }: { api: DesktopApi; runId: 
   }, [playing, steps, waiting, index]);
   return <Frame wide title={`What ${name} did in its browser`} dismiss={dismiss} footer={<button type="button" className="button button-primary" onClick={dismiss}>Close</button>}>
     {error ? <p role="alert" className="inline-error">{error}</p> : !steps ? <SkeletonRows rows={4} label="Loading the replay" />
-      : !steps.length ? <p>The pictures of this task are no longer kept. OpenDual keeps the last 20 tasks of each bot.</p>
+      : !steps.length ? <p>There are no pictures of this task. Either nothing changed on a page, or it is older than the last 20 tasks of this bot.</p>
         : <ReplayView steps={steps} index={index} jpeg={jpeg} playing={playing} play={setPlaying} go={(next) => { setPlaying(false); setIndex(next); }} />}
   </Frame>;
 }
