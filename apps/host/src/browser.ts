@@ -1,6 +1,6 @@
 // Each bot's private browser: one of the browsers already on this computer, run without a window on a profile of its
 // own. The bot works in it through browser-tools.ts; the owner watches it and can take over from the Computer tab.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { BROWSER_HEIGHT, BROWSER_WIDTH, type BrowserAction, type BrowserInput, type BrowserState, type BrowserView } from "@opendual/protocol";
@@ -101,7 +101,7 @@ export class Browsers {
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly working = new Set<string>();
   /** What the owner is showing, or showed, each bot. */
-  private readonly lessons = new Map<string, Lesson>();
+  private readonly lessons = new Map<string, Lesson | undefined>();
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
 
@@ -126,6 +126,30 @@ export class Browsers {
       return []; // nothing saved yet
     }
   }
+  private lessonFile(bot: string): string { return join(this.root, bot, "lesson.json"); }
+
+  /** What the owner showed the bot. Finished steps are also on disk, so they outlast the host until they are saved or thrown away. */
+  private lessonOf(bot: string): Lesson | undefined {
+    if (!this.lessons.has(bot)) {
+      let steps: unknown;
+      try { steps = JSON.parse(readFileSync(this.lessonFile(bot), "utf8")); } catch { /* nothing was shown */ }
+      this.lessons.set(bot, Array.isArray(steps) ? Lesson.shown(steps.filter((step) => typeof step === "string")) : undefined);
+    }
+    return this.lessons.get(bot);
+  }
+
+  private keepLesson(bot: string, lesson: Lesson): void {
+    try {
+      mkdirSync(join(this.root, bot), { recursive: true });
+      writeFileSync(this.lessonFile(bot), JSON.stringify(lesson.steps), { mode: 0o600 });
+    } catch { /* still there until the host stops */ }
+  }
+
+  private forgetLesson(bot: string): void {
+    this.lessons.set(bot, undefined);
+    rmSync(this.lessonFile(bot), { force: true });
+  }
+
 
   private saveSites(bot: string, sites: string[]): void {
     mkdirSync(join(this.root, bot), { recursive: true });
@@ -241,6 +265,8 @@ export class Browsers {
     page.on("close", () => {
       if (browser.page === page) browser.page = browser.context.pages().findLast((item) => !item.isClosed()) ?? page;
       if (browser.dialog?.page() === page) browser.dialog = undefined;
+      const lesson = this.lessons.get(bot);
+      if (lesson?.recording) { lesson.recording = false; this.keepLesson(bot, lesson); }
       browser.seenBy = undefined;
     });
     // The bot's answer to a question is always no: yes could confirm something only the owner may. The owner answers for themselves.
@@ -284,7 +310,7 @@ export class Browsers {
       const folder = this.folder(bot, "files");
       files = readdirSync(folder).map((name) => ({ name, bytes: statSync(join(folder, name)).size }));
     } catch { /* nothing was downloaded yet */ }
-    const lesson = this.lessons.get(bot);
+    const lesson = this.lessonOf(bot);
     const base = { available: this.path !== undefined, sites: this.savedSites(bot), files, ...(lesson && { lesson: { recording: lesson.recording, steps: lesson.steps } }) };
     if (!browser) return { ...base, open: false, control: "bot", address: "", tabs: [] };
     const tabs = await Promise.all(browser.context.pages().map(async (page) => ({
@@ -380,7 +406,7 @@ export class Browsers {
   /** What the owner does from the Computer tab. Anything on the page needs control first, so they and the bot never act at once. */
   async act(bot: string, action: BrowserAction): Promise<BrowserState> {
     if (action.type === "clear") {
-      this.lessons.delete(bot);
+      this.forgetLesson(bot);
       // Closing first ends whatever the bot is doing or waiting for, which holds the queue.
       await this.close(bot);
       await this.serial(bot, async () => {
@@ -398,7 +424,7 @@ export class Browsers {
       return this.state(bot);
     }
     if (action.type === "forget") {
-      this.lessons.delete(bot);
+      this.forgetLesson(bot);
       return this.state(bot);
     }
     if (action.type === "release") {
@@ -479,7 +505,7 @@ export class Browsers {
     const { owner } = browser;
     if (!owner) return;
     const lesson = this.lessons.get(browser.bot);
-    if (lesson?.recording) await lesson.finish(browser.page);
+    if (lesson?.recording) { await lesson.finish(browser.page); this.keepLesson(browser.bot, lesson); }
     const kept: string[] = [];
     for (const host of new Set([...this.savedSites(browser.bot), ...owner.visited])) {
       const cookies = await browser.context.cookies([`https://${host}`, `http://${host}`]).catch(() => []);

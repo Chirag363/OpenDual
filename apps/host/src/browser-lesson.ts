@@ -51,9 +51,11 @@ async function lookAt(page: Page, at?: { x: number; y: number }) {
   const looking = (async () => {
     const element = await innermost(page.mainFrame(), at);
     if (!element) return undefined;
-    const { label, secret } = await element.evaluate(inspect, SECRET);
-    const placeholder = label ? "" : await element.evaluate((item) => item.getAttribute("placeholder") ?? "");
-    return { label: (label || placeholder).slice(0, 100), secret, ...await element.evaluate(kindOf, secret) };
+    const { label: told, shown, secret } = await element.evaluate(inspect, SECRET);
+    const what = await element.evaluate(kindOf, secret);
+    // What the owner saw comes first: a page can give a screen reader other words, which they would not know they saved.
+    const label = (what.kind === "control" && shown) || told || await element.evaluate((item) => item.getAttribute("placeholder") ?? "");
+    return { ...what, label: label.slice(0, 100), secret };
   })().catch(() => undefined); // the page went on to another one meanwhile
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, LOOK_MS, undefined); });
@@ -69,6 +71,14 @@ export class Lesson {
 
   constructor(address: string) {
     if (/^https?:/.test(address)) this.add({ text: `Open ${address}` });
+  }
+
+  /** One that was shown before, such as before the host started again. */
+  static shown(steps: readonly string[]): Lesson {
+    const lesson = new Lesson("");
+    for (const text of steps) lesson.add({ text });
+    lesson.recording = false;
+    return lesson;
   }
 
   get steps(): string[] { return this.done.map(({ text }) => text); }
@@ -132,7 +142,7 @@ export class Lesson {
     if (action.type !== "answer") await this.settle(page); // a page with a question open does not answer
     if (action.type === "go") this.add({ text: `Open ${to.address}` });
     else if (action.type === "back") this.add({ text: "Go back" });
-    else if (action.type === "selectTab" && to.tab !== undefined) this.add({ text: `Go to the tab ${quoted(to.tab)}` });
+    else if (action.type === "selectTab" && to.tab !== undefined) this.add({ text: `Go to the tab ${quoted(to.tab.slice(0, 100))}` });
     else if (action.type === "answer" && action.accept && to.question) this.add({ text: `When the page asks ${quoted(to.question.slice(0, 200))}, ask me` });
   }
 
