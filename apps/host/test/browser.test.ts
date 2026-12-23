@@ -1,5 +1,5 @@
 // A bot's private browser against pages on this computer: what it may reach, press and read, and the owner taking over.
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createSocket } from "node:dgram";
 import { createServer, request } from "node:http";
 import { createServer as tcpServer } from "node:net";
@@ -52,6 +52,20 @@ async function fixture(allowPrivateNetwork = true) {
   const ref = (page: string, label: string) => new RegExp(`"${label}"[^\\n]*\\[ref=((?:f\\d+)?e\\d+)\\]`).exec(page)?.[1] ?? expect.fail(`no ${label} in ${page}`);
   return { root, browsers, use, ref };
 }
+
+it("uses Brave when it is there, then Chrome", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "opendual-browsers-"));
+  const add = async (path: string) => { await mkdir(join(folder, path, ".."), { recursive: true }); await writeFile(join(folder, path), ""); };
+  try {
+    expect(findBrowser({ LOCALAPPDATA: folder }, "win32")).toBeUndefined();
+    await add("Google/Chrome/Application/chrome.exe");
+    expect(findBrowser({ LOCALAPPDATA: folder }, "win32")).toContain("chrome.exe");
+    await add("BraveSoftware/Brave-Browser/Application/brave.exe");
+    expect(findBrowser({ LOCALAPPDATA: folder }, "win32")).toContain("brave.exe");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 it("opens only web addresses", () => {
   expect(webAddress("example.com/a")).toBe("https://example.com/a");

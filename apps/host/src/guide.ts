@@ -42,7 +42,7 @@ Ask for a file by what is in it, for example "find where the refund rule is writ
 Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
 
 Only the question is sent for a search, not your chat.` },
-  { id: "browser", title: "Your bots' browser", text: `Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
+  { id: "browser", title: "Your bots' browser", text: `Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Brave, Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
 
 Open a bot's panel and choose **Computer** to watch it. There you can:
 

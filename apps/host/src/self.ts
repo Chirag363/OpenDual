@@ -87,7 +87,7 @@ export function selfKnowledge(options: SelfOptions) {
   }
 
   function browserLine(profile: CounterpartProfile): string {
-    if (!grantable?.browser) return "Browser: this computer has none you can use. The owner can install Google Chrome or Microsoft Edge.";
+    if (!grantable?.browser) return "Browser: this computer has none you can use. The owner can install Brave, Google Chrome or Microsoft Edge.";
     const mode = computerOf(profile);
     if (mode === "off") return "Browser: off. The owner can turn it on in your Computer tab.";
     return `Browser: you have a private one, which the owner can watch and take over in your Computer tab. ${mode === "browser"

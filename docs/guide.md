@@ -60,7 +60,7 @@ Only the question is sent for a search, not your chat.
 
 ## Your bots' browser
 
-Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
+Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Brave, Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
 
 Open a bot's panel and choose **Computer** to watch it. There you can:
 
