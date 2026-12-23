@@ -5,6 +5,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { BROWSER_HEIGHT, BROWSER_WIDTH, type BrowserAction, type BrowserInput, type BrowserState, type BrowserView } from "@opendual/protocol";
 import type { BrowserContext, CDPSession, Dialog, Page } from "playwright-core";
+import { Lesson } from "./browser-lesson.ts";
 import { guardedProxy, type GuardedProxy } from "./browser-proxy.ts";
 import { RequestError } from "./request-error.ts";
 
@@ -95,6 +96,8 @@ export class Browsers {
   private readonly live = new Map<string, OpenBrowser>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly working = new Set<string>();
+  /** What the owner is showing, or showed, each bot. */
+  private readonly lessons = new Map<string, Lesson>();
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
 
@@ -276,7 +279,8 @@ export class Browsers {
       const folder = this.folder(bot, "files");
       files = readdirSync(folder).map((name) => ({ name, bytes: statSync(join(folder, name)).size }));
     } catch { /* nothing was downloaded yet */ }
-    const base = { available: this.path !== undefined, sites: this.savedSites(bot), files };
+    const lesson = this.lessons.get(bot);
+    const base = { available: this.path !== undefined, sites: this.savedSites(bot), files, ...(lesson && { lesson: { recording: lesson.recording, steps: lesson.steps } }) };
     if (!browser) return { ...base, open: false, control: "bot", address: "", tabs: [] };
     const tabs = await Promise.all(browser.context.pages().map(async (page) => ({
       title: (await Promise.race([page.title().catch(() => ""), new Promise<string>((resolve) => { setTimeout(resolve, 500, ""); })])).slice(0, 200) || hostOf(page.url()) || "New tab",
@@ -371,6 +375,7 @@ export class Browsers {
   /** What the owner does from the Computer tab. Anything on the page needs control first, so they and the bot never act at once. */
   async act(bot: string, action: BrowserAction): Promise<BrowserState> {
     if (action.type === "clear") {
+      this.lessons.delete(bot);
       // Closing first ends whatever the bot is doing or waiting for, which holds the queue.
       await this.close(bot);
       await this.serial(bot, async () => {
@@ -386,12 +391,16 @@ export class Browsers {
       else await this.serial(bot, async () => this.signOut(await this.open(bot), action.site));
       return this.state(bot);
     }
+    if (action.type === "forget") {
+      this.lessons.delete(bot);
+      return this.state(bot);
+    }
     if (action.type === "release") {
       const browser = this.live.get(bot);
       if (browser) await this.release(browser);
       return this.state(bot);
     }
-    if (action.type === "take") {
+    if (action.type === "take" || action.type === "teach") {
       const browser = await this.open(bot).catch((error: unknown) => { throw new RequestError(409, error instanceof Error ? error.message : "The browser could not start."); });
       if (!browser.owner) {
         let finish = () => {};
@@ -406,6 +415,7 @@ export class Browsers {
         }
         browser.seenBy = undefined;
       }
+      if (action.type === "teach" && browser.owner) this.lessons.set(bot, new Lesson(browser.page.url()));
       return this.state(bot);
     }
     const browser = this.live.get(bot);
@@ -424,13 +434,15 @@ export class Browsers {
 
   private async drive(browser: OpenBrowser, action: BrowserAction): Promise<void> {
     const { page, owner } = browser;
+    const lesson = this.lessons.get(browser.bot);
+    const goal = action.type === "go" ? webAddress(action.address) ?? `https://duckduckgo.com/?q=${encodeURIComponent(action.address)}` : "";
+    if (lesson?.recording && action.type !== "input") {
+      const tab = action.type === "selectTab" ? browser.context.pages()[action.tab] : undefined;
+      await lesson.act(page, action, { address: goal, tab: await tab?.title().catch(() => ""), question: browser.dialog?.message() });
+    }
     const quiet = () => {}; // a page that is slow or down shows as such in the picture
     switch (action.type) {
-      case "go": {
-        const address = webAddress(action.address) ?? `https://duckduckgo.com/?q=${encodeURIComponent(action.address)}`;
-        await page.goto(address, { waitUntil: "commit" }).catch(quiet);
-        break;
-      }
+      case "go": await page.goto(goal, { waitUntil: "commit" }).catch(quiet); break;
       case "back": await page.goBack({ waitUntil: "commit" }).catch(quiet); break;
       case "forward": await page.goForward({ waitUntil: "commit" }).catch(quiet); break;
       case "reload": await page.reload({ waitUntil: "commit" }).catch(quiet); break;
@@ -443,6 +455,7 @@ export class Browsers {
       }
       case "input":
         for (const event of action.events) {
+          await lesson?.input(page, event);
           if (browser.owner !== owner) return; // handed back while a slow page held these up
           await input(page, event);
         }
@@ -459,6 +472,8 @@ export class Browsers {
   async release(browser: OpenBrowser): Promise<void> {
     const { owner } = browser;
     if (!owner) return;
+    const lesson = this.lessons.get(browser.bot);
+    if (lesson?.recording) await lesson.finish(browser.page);
     const kept: string[] = [];
     for (const host of new Set([...this.savedSites(browser.bot), ...owner.visited])) {
       const cookies = await browser.context.cookies([`https://${host}`, `http://${host}`]).catch(() => []);

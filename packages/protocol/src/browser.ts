@@ -24,6 +24,8 @@ export const browserActionSchema = z.discriminatedUnion("type", [
   /** Opens the browser if it is closed, and holds the bot back until `release`. */
   z.strictObject({ type: z.literal("take") }),
   z.strictObject({ type: z.literal("release") }),
+  /** Takes control and writes down what the owner does, until `release`. The steps stay until `forget`. */
+  z.strictObject({ type: z.enum(["teach", "forget"]) }),
   z.strictObject({ type: z.literal("go"), address: z.string().trim().min(1).max(4_000) }),
   z.strictObject({ type: z.enum(["back", "forward", "reload", "newTab"]) }),
   z.strictObject({ type: z.enum(["selectTab", "closeTab"]), tab: z.int().min(0).max(100) }),
@@ -46,6 +48,8 @@ export const browserStateSchema = z.object({
   tabs: z.array(z.object({ title: z.string(), active: z.boolean() })),
   /** A question from the page, which waits for the owner while they have control. */
   question: z.object({ site: z.string(), kind: z.enum(["alert", "confirm", "prompt"]), message: z.string(), value: z.string() }).optional(),
+  /** The steps the owner showed the bot, while they are shown and until they are saved or thrown away. */
+  lesson: z.object({ recording: z.boolean(), steps: z.array(z.string()) }).optional(),
   /** Sites the owner used while they had control that still hold a sign-in or other cookies. */
   sites: z.array(z.string()),
   files: z.array(z.object({ name: z.string(), bytes: z.number() })),

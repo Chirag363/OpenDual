@@ -714,7 +714,7 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
       if (method === "GET") return respond(response, 200, await browsers.view(id, validate(cursorSchema, Number(url.searchParams.get("after") ?? "0"))));
       if (method === "POST") {
         const input = await readJson(request, browserActionSchema);
-        if (input.type === "take" && computerOf(activeCounterpart(id)) === "off") throw new RequestError(409, "Turn the browser on first.");
+        if ((input.type === "take" || input.type === "teach") && computerOf(activeCounterpart(id)) === "off") throw new RequestError(409, "Turn the browser on first.");
         return respond(response, 200, await browsers.act(id, input));
       }
     }
