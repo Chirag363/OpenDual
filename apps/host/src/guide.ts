@@ -20,6 +20,8 @@ If an account stops working, click the app and choose **Sign in again**. The bot
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
 
+To hear about a change on a web page, ask for that: "tell me when this price goes under ₹50,000", with the address. OpenDual checks the page every hour, or as often as every 15 minutes, and writes in the chat only when what you asked about changes. While the page stays the same, a check uses no tokens. It works on pages anyone can open, and on pages that bot's browser is signed in to. If a page can't be read, the automation says why, and after five tries in a row the bot tells you.
+
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
 For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.` },
