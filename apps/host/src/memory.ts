@@ -376,7 +376,7 @@ export class MemoryStore {
       const task = this.runSummary(throughRunId, prevRunId);
       const messageRows = this.db.prepare(`
         SELECT CASE
-          WHEN m.role = 'user' AND json_extract(r.body, '$.origin.type') = 'connector' THEN ?
+          WHEN m.role = 'user' AND (json_extract(r.body, '$.origin.type') = 'connector' OR json_extract(r.body, '$.origin.page') IS NOT NULL) THEN ?
           ELSE m.body END AS body
         FROM messages m JOIN runs r ON r.id = m.run_id
         WHERE r.conversation_id = ? AND r.status = 'finished'
@@ -487,7 +487,7 @@ export function meetingPrepText(store: MemoryStore, conversationId: string, now:
 /** Stands in for raw email or calendar text from an app-started run when summarizing a chat. */
 const PAST_CONNECTOR_EVENT: MessageParam = {
   role: "user",
-  content: "[Note from the OpenDual host, not typed by the owner] An app event ran here. The app content it read is left out; its reply follows.",
+  content: "[Note from the OpenDual host, not typed by the owner] An app event or a page watch ran here. What it read is left out; its reply follows.",
 };
 
 function searchText(value: string): string {

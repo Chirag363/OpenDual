@@ -68,8 +68,17 @@ export const meetingSchema = z.strictObject({
   participants: z.array(z.string().trim().min(1).max(120)).max(20),
 });
 export type Meeting = z.infer<typeof meetingSchema>;
+/** A page an automation watches: it says nothing until what the owner asked about changes there. */
+export const pageWatchSchema = z.object({
+  url: z.string(),
+  /** Read in the bot's own browser, because the site shows its content only in one. */
+  browser: z.literal(true).optional(),
+  checkedAt: timestamp.optional(),
+  /** Why the last check could not read the page. */
+  problem: z.string().optional(),
+});
 export const routineSchema = z.discriminatedUnion("kind", [
-  z.object({ ...occurrenceFields, kind: z.literal("cron"), name: z.string().optional(), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
+  z.object({ ...occurrenceFields, kind: z.literal("cron"), name: z.string().optional(), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional(), watch: pageWatchSchema.optional(), cron: z.string(), timeZone: z.string(), lastRunId: idSchema.optional(), enabled: z.boolean().optional(), skipReason: z.enum(["archived", "paused", "daily-limit", "previous-active", "counterpart-limit", "host-limit"]).optional() }),
   z.object({ ...occurrenceFields, kind: z.literal("reminder") }),
   z.object({ ...occurrenceFields, kind: z.literal("follow_up"), commitmentId: idSchema }),
   z.object({ ...occurrenceFields, kind: z.literal("meeting"), meeting: meetingSchema }),
@@ -150,7 +159,9 @@ export const runOriginSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("speech"), presence: z.enum(presenceKinds).optional() }),
   z.object({ type: z.literal("schedule"), kind: z.enum(["cron", "reminder", "follow_up", "meeting"]), routineId: idSchema.optional(), commitmentId: idSchema.optional(),
-    meeting: meetingSchema.optional(), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional() }),
+    meeting: meetingSchema.optional(), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional(),
+    /** The watched page this is about. */
+    page: z.string().optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
   /** Something happened in a connected app, such as a new email. */
