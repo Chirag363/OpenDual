@@ -98,4 +98,6 @@ export const migrations = [
       summary TEXT NOT NULL
     ) STRICT;
   `,
+  // Tokens are added up before every model call when a counterpart has a daily limit, and a long task logs thousands of events.
+  "CREATE INDEX model_responses ON events(run_id) WHERE json_extract(body, '$.data.event.type') = 'model.response';",
 ] as const;
