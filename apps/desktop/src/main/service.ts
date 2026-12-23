@@ -1,5 +1,5 @@
 import {
-  approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
+  browserActionSchema, browserStateSchema, browserViewSchema, approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema,
   auditSchema, promptPreviewSchema, createGrantSchema, cursorSchema, spendingSchema, evalRunsSchema, standingGrantsSchema,
   createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
@@ -56,6 +56,9 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     return { key: { source: "missing", available: true }, connections: [], error: error instanceof Error ? error.message : "Could not read your apps." };
   });
   return {
+    browser: async (id: unknown, after: unknown) => (await supervisor.client()).request(`/v1/browser/${idSchema.parse(id)}?after=${cursorSchema.parse(after)}`, browserViewSchema),
+    // Opening the browser or a slow page takes longer than most requests.
+    browserAct: async (id: unknown, action: unknown) => (await supervisor.client()).request(`/v1/browser/${idSchema.parse(id)}`, browserStateSchema, browserActionSchema.parse(action), "POST", CONTROL_MS),
     remote: () => supervisor.servers,
     async connectRemote(input: unknown) {
       const { trust, ...server } = remoteInputSchema.parse(input);

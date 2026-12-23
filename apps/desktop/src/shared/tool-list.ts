@@ -22,5 +22,13 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   git_changes: { label: "Read code changes", detail: "Shows what changed in your project since the last commit" },
   web_search: { label: "Search the web", detail: "Uses your AI model's own search, which some providers charge a little for" },
   web_fetch: { label: "Open a web page", detail: "Reads a public page by its address" },
+  browser_open: { label: "Open a page in its browser", detail: "Uses a private browser that you can watch and take over" },
+  browser_look: { label: "Read a page in its browser", detail: "Reads the open page as text, without passwords and codes" },
+  browser_click: { label: "Click on a page", detail: "Leaves buttons that buy, send, delete or agree to you" },
+  browser_type: { label: "Type on a page", detail: "Fills in fields, never passwords or card numbers" },
+  browser_select: { label: "Choose from a list on a page", detail: "Picks an option in a drop-down list" },
+  browser_move: { label: "Move around a page", detail: "Goes back, scrolls or closes a tab" },
+  browser_confirm: { label: "Press a button that counts", detail: "Buys, sends, posts, deletes or agrees on a website", alwaysAsks: true },
+  browser_sign_in: { label: "Ask you to sign in", detail: "Hands you its browser for passwords, codes and checks", alwaysAsks: true },
   run_shell: { label: "Run a command", detail: "Runs one command in your project folder", alwaysAsks: true },
 };

@@ -30,7 +30,7 @@ async function start(options: Partial<HostOptions>, setUp?: (dataDir: string, pr
   const [dataDir, project] = [join(dir, "data"), join(dir, "Quarterly reports")];
   for (const folder of [dataDir, project]) mkdirSync(folder);
   setUp?.(dataDir, project);
-  const host = await startHost({ ...options, dataDir, port: 0 });
+  const host = await startHost({ browser: { path: "never started" }, ...options, dataDir, port: 0 });
   hosts.push(host);
   async function json<T>(path: string, schema: ZodType<T>, body?: object, method = body ? "POST" : "GET"): Promise<T> {
     const response = await fetch(host.url + path, {
@@ -90,6 +90,7 @@ it("tells the default Dual its version, model, apps, folder, schedule and phone,
     // A name from outside stays on its own line.
     "- Connected apps: gmail (Work - Model: something else); googlecalendar, needs reconnecting in Settings → Status.",
     "- Project folder: \"Quarterly reports\", read and write.",
+    expect.stringMatching(/^- Browser: you have a private one/),
     expect.stringMatching(/^- Scheduled with you: 2 automations\. The next automation runs Sunday,? 20 December 2026 at 07:00 \(Asia\/Kolkata\)\.$/),
     "- Phone: access is on, 1 phone paired.",
   ]);

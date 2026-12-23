@@ -385,6 +385,13 @@ export class SqliteStore implements Store {
     return this.db.prepare("SELECT body FROM approvals WHERE run_id = ? AND status = 'pending'").all(runId).map(decode<Approval>);
   }
 
+  /** Every question the owner has not answered yet, with the chat it is in. */
+  openApprovals(): Array<{ conversationId: string; tool: string }> {
+    return this.db.prepare(`
+      SELECT r.conversation_id AS conversationId, json_extract(a.body, '$.tool') AS tool FROM approvals a JOIN runs r ON r.id = a.run_id WHERE a.status = 'pending'
+    `).all().map(({ conversationId, tool }) => ({ conversationId: String(conversationId), tool: String(tool) }));
+  }
+
   saveApproval(approval: Approval): void {
     this.db.prepare(`
       INSERT INTO approvals (id, run_id, status, body) VALUES (?, ?, ?, ?)

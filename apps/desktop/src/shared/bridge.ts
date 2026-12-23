@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -130,6 +130,11 @@ export interface DesktopApi {
   status(): Promise<HostStatus>;
   restartHost(): Promise<HostStatus>;
   openDataFolder(): Promise<void>;
+  /** A bot's browser now, with a new picture when it looks different from picture `after`. */
+  browser(id: string, after: number): Promise<BrowserView>;
+  browserAct(id: string, action: BrowserAction): Promise<BrowserState>;
+  /** Opens the folder with what a bot's browser downloaded. Only on this computer. */
+  openDownloads(id: string): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
   copyDiagnostics(): Promise<string>;
   onEvent(listener: (event: StreamEvent) => void): () => void;
@@ -205,6 +210,9 @@ export const channels = {
   status: "opendual:status",
   restartHost: "opendual:restart-host",
   openDataFolder: "opendual:open-data-folder",
+  browser: "opendual:browser",
+  browserAct: "opendual:browser-act",
+  openDownloads: "opendual:open-downloads",
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
   reportBadAnswer: "opendual:report-bad-answer",

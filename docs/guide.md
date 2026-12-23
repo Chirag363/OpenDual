@@ -58,6 +58,20 @@ Searches use the search built into your model's provider, so there is nothing to
 
 Only the question is sent for a search, not your chat.
 
+## Your bots' browser
+
+Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Brave, Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
+
+Open a bot's panel and choose **Computer** to watch it. There you can:
+
+- Choose **Take control** to use the browser yourself, and **Hand back** when you are done. The bot waits meanwhile, and gets control back after 10 minutes without you.
+- Choose when to use it: **Auto** uses connected apps first, **Browser** uses it for any website, **Off** turns it off. It is on for your Dual and off for your other bots until you turn it on.
+- Sign out of a site, see what it downloaded, or choose **Clear browser data**.
+
+When a site needs a sign-in, a code or a card number, the bot shows a card. Choose **Open browser**, do it yourself, then choose **Done**. The bot never sees passwords, and stays signed in for next time.
+
+It asks before it presses a button that buys, sends, posts, deletes or agrees to something. It recognizes those buttons by their words, so check on it when the stakes are high. It works only in tasks you start or schedule, not in ones started by an email or a meeting. It can't reach other devices on your network. Some sites refuse browsers like this one, it can't upload files yet, and the live view is only in the desktop app.
+
 ## Memory and notes about you
 
 Tell your Dual to remember something, or to forget it. **Settings → Memory** lists saved facts; there you can share one with your other bots or forget it. Each bot otherwise has its own memory.

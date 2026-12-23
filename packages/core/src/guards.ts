@@ -45,7 +45,7 @@ const REPEAT_WINDOW = 20;
 /** Even with new answers each time, one read may not repeat more than this many times the limit in a row. */
 const POLLING_FACTOR = 4;
 
-interface Repeats { count: number; total: number; at: number; forgets: boolean; result?: string }
+interface Repeats { count: number; total: number; at: number; forgets: boolean; result?: string; answers?: Set<string> }
 
 /** Per-run counters. `check*` returns the tripped guard with a reason, or undefined. */
 export class RunGuards {
@@ -98,12 +98,16 @@ export class RunGuards {
     return over;
   }
 
-  /** A read that answers something new is progress, so its repeats start over. */
-  answered(key: string, result: string): void {
+  /** A read that answers something new is progress, so its repeats start over. A call that `advances` is not polling either, unless it goes in circles. */
+  answered(key: string, result: string, advances = false): void {
     const seen = this.calls.get(key);
     if (!seen) return;
     if (seen.result !== undefined && seen.result !== result) seen.count = 1;
     seen.result = result;
+    if (!advances) return;
+    seen.answers ??= new Set();
+    if (seen.answers.size && !seen.answers.has(result)) seen.total = 1;
+    seen.answers.add(result);
   }
 
   /** After each turn's calls: the model keeps making ones that were refused as repeats. A turn that got on without any starts over. */
