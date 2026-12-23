@@ -90,4 +90,12 @@ export const migrations = [
     ALTER TABLE usage_with_search RENAME TO background_usage;
     CREATE INDEX background_usage_by_counterpart ON background_usage(counterpart_id, created_at);
   `,
+  // What a long task did so far, once its older steps no longer fit: everything up to and including one message.
+  `
+    CREATE TABLE run_summaries (
+      run_id TEXT PRIMARY KEY REFERENCES runs(id),
+      through_message_id INTEGER NOT NULL REFERENCES messages(id),
+      summary TEXT NOT NULL
+    ) STRICT;
+  `,
 ] as const;
