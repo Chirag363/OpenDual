@@ -20,6 +20,8 @@ const pages: Record<string, string> = {
   "/tricks": `<title>Tricks</title><label for="b" role="button">Continue</label><form action="/bought" method="post"><button id="b">Place order</button></form><label>Kennwort <input type="password" id="k"></label>
     <iframe title="Pay" src="/next"></iframe><select aria-label="Do"><option>Open</option><option>Delete it</option></select><label>PIN code <input name="zip"></label><input name="code" aria-label="Six digits" value="135790">`,
   "/hang": `<title>Hang</title><button onclick="setTimeout(() => { for (;;); }, 50)">Freeze</button>`,
+  "/plain": `<title>Plain</title><input type="hidden" name="token" value="abcdef"><input aria-label="City" value="Pune"><input placeholder="Search products" onkeydown="if (event.key === 'Enter') document.title = 'Searched'">
+    <button onclick="if (!confirm('Sure?')) alert('Cancelled')">Ask</button>`,
   "/away": `<title>Away</title><a href="/next" target="_blank">New tab</a><input aria-label="Draft"><script>addEventListener("beforeunload", (event) => event.preventDefault())</script>`,
   "/next": "<title>Next</title><h1>Next page</h1>", "/found": "<title>Found</title><h1>Results</h1>", "/bought": "<title>Bought</title><h1>Thanks</h1>",
 };
@@ -192,10 +194,37 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     await browsers.act("bot", { type: "go", address: base });
     const { page } = await browsers.open("bot");
     const asked = page.getByRole("button", { name: "Check" }).click();
-    await expect.poll(async () => (await browsers.state("bot")).question).toEqual({ kind: "confirm", message: "Sure?", value: "" });
+    await expect.poll(async () => (await browsers.state("bot")).question).toEqual({ site: "127.0.0.1", kind: "confirm", message: "Sure?", value: "" });
     expect((await browsers.act("bot", { type: "answer", accept: true })).question).toBeUndefined();
     await asked;
     await expect.poll(() => page.title()).toBe("true");
+  });
+
+  it("keeps the owner's browser open when the bot's stuck step ends", async () => {
+    const { use, ref, browsers } = await fixture();
+    const page = await use("browser_open", { url: `${base}/hang` });
+    const stop = new AbortController();
+    const stuck = use("browser_click", { ref: ref(page, "Freeze") }, "run", stop.signal);
+    const ended = expect(stuck).rejects.toThrow("the owner has control");
+    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    await browsers.act("bot", { type: "take" });
+    stop.abort();
+    await ended;
+    expect(await browsers.state("bot")).toMatchObject({ open: true, control: "owner" });
+  });
+
+  it("reads and searches an ordinary form, and is not left with the owner's unanswered question", async () => {
+    const { use, ref, browsers } = await fixture();
+    const page = await use("browser_open", { url: `${base}/plain` });
+    expect(page).toContain("Pune");
+    expect(await use("browser_type", { ref: ref(page, "Search products"), text: "tea", enter: true })).toContain("Title: Searched");
+    await browsers.act("bot", { type: "take" });
+    const { page: live } = await browsers.open("bot");
+    const asked = live.getByRole("button", { name: "Ask" }).click();
+    await expect.poll(async () => (await browsers.state("bot")).question?.kind).toBe("confirm");
+    await browsers.act("bot", { type: "release" });
+    await asked;
+    expect(await use("browser_look", {})).toContain('asked "Cancelled"');
   });
 
   it("reopens at once after closing, never more than one at a time", async () => {

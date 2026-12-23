@@ -240,7 +240,7 @@ function Large({ name, state, frame, busy, error, canTake, act, send, take, rele
         : canTake && <button type="button" className="button button-primary" disabled={busy} onClick={() => void take()}>Take control</button>}
     </form>
     {error && <p role="alert" className="inline-error">{error}</p>}
-    {state.question && <Question key={state.question.message} name={siteName(state.address)} question={state.question} answer={(accept, text) => void act({ type: "answer", accept, ...(text !== undefined && { text }) })} />}
+    {state.question && <Question key={state.question.message} name={state.question.site.replace(/^www\./, "")} question={state.question} answer={(accept, text) => void act({ type: "answer", accept, ...(text !== undefined && { text }) })} />}
     <div className="browser-page">{state.open && frame ? <Screen name={name} frame={frame} control={owner} act={send} /> : <p className="panel-note">{state.open ? "Opening" : "The browser is closed"}</p>}</div>
   </dialog>;
 }

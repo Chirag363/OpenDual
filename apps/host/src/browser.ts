@@ -139,6 +139,7 @@ export class Browsers {
 
   /** One step of the bot. A page that hangs, or goes on after a stop, loses its browser instead of holding up everything after it. */
   async bounded<T>(browser: OpenBrowser, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
     const doing = work();
     browser.step = doing.catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -152,6 +153,8 @@ export class Browsers {
       const first = await Promise.race([doing.then((value) => ({ value })), overdue]);
       if (first !== "overdue") return first.value;
       browser.step = undefined;
+      // The owner took over meanwhile. The browser is theirs, so only the step ends.
+      if (browser.owner) throw new Error("The page stopped answering, and the owner has control. Look at the page again.");
       await this.close(browser.bot);
       throw new Error("The page stopped answering, so the browser was closed. Open the page again.");
     } finally {
@@ -279,7 +282,7 @@ export class Browsers {
     const { dialog } = browser;
     const kind = dialog?.type();
     return { ...base, open: true, control: browser.owner ? "owner" : "bot", address: address === "about:blank" ? "" : address, tabs,
-      ...(dialog && (kind === "alert" || kind === "confirm" || kind === "prompt") && { question: { kind, message: dialog.message().slice(0, 2_000), value: dialog.defaultValue().slice(0, 2_000) } }) };
+      ...(dialog && (kind === "alert" || kind === "confirm" || kind === "prompt") && { question: { kind, site: hostOf(dialog.page()?.url() ?? "") ?? "", message: dialog.message().slice(0, 2_000), value: dialog.defaultValue().slice(0, 2_000) } }) };
   }
 
   /** The state and, once the page looks different from picture `after`, a new picture. Never opens a closed browser. */
@@ -374,7 +377,7 @@ export class Browsers {
   }
 
   private async drive(browser: OpenBrowser, action: BrowserAction): Promise<void> {
-    const { page } = browser;
+    const { page, owner } = browser;
     const quiet = () => {}; // a page that is slow or down shows as such in the picture
     switch (action.type) {
       case "go": {
@@ -392,7 +395,12 @@ export class Browsers {
         await browser.context.pages()[action.tab]?.close();
         break;
       }
-      case "input": for (const event of action.events) await input(page, event); break;
+      case "input":
+        for (const event of action.events) {
+          if (browser.owner !== owner) return; // handed back while a slow page held these up
+          await input(page, event);
+        }
+        break;
       case "answer": {
         const { dialog } = browser;
         browser.dialog = undefined;
@@ -405,8 +413,6 @@ export class Browsers {
   async release(browser: OpenBrowser): Promise<void> {
     const { owner } = browser;
     if (!owner) return;
-    void browser.dialog?.dismiss().catch(() => {});
-    browser.dialog = undefined;
     const kept: string[] = [];
     for (const host of new Set([...this.savedSites(browser.bot), ...owner.visited])) {
       const cookies = await browser.context.cookies([`https://${host}`, `http://${host}`]).catch(() => []);
@@ -416,6 +422,9 @@ export class Browsers {
     // The list of sites is a convenience. A full disk must not leave the bot waiting.
     try { this.saveSites(browser.bot, kept); } catch { /* shown again after the next sign-in */ }
     browser.owner = undefined;
+    // Only now, so that a question which follows this one goes to the bot's own answer.
+    void browser.dialog?.dismiss().catch(() => {});
+    browser.dialog = undefined;
     browser.seenBy = undefined;
     browser.usedAt = Date.now();
     owner.finish();

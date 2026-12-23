@@ -53,10 +53,10 @@ function inspect(element: Element, secret: string): Control {
     // What the page tells a screen reader can differ from what a person sees, and a click on a box lands on what is inside it.
     label, shown: ((control as HTMLElement).innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 200),
     inner: [...(control === found ? [] : [read(found)]), ...(element.matches("a, button, input, select, textarea") ? [] : inside(element))],
-    frame: /^(?:IFRAME|FRAME|OBJECT|EMBED)$/.test(element.tagName), host: location.hostname,
+    frame: /^(?:IFRAME|FRAME|OBJECT|EMBED)$/.test(element.tagName), host: self.origin === "null" ? "" : new URL(self.origin).hostname,
     foreign: Boolean(language && !language.startsWith("en")) || /[^\p{Script=Latin}\p{N}\p{P}\p{S}\p{Z}\s]/u.test(label) || !label,
     submits: (control.tagName === "BUTTON" && input.type === "submit" && Boolean(form)) || (control.tagName === "INPUT" && /^(?:submit|image)$/.test(input.type)),
-    search: input.type === "search" || control.getAttribute("role") === "searchbox" || form?.getAttribute("role") === "search" || /^(?:q|query|search|s)$/i.test(input.name ?? "") || /\bsearch\b/i.test(label),
+    search: input.type === "search" || control.getAttribute("role") === "searchbox" || form?.getAttribute("role") === "search" || /^(?:q|query|search|s)$/i.test(input.name ?? "") || /\bsearch\b/i.test(`${label} ${control.getAttribute("placeholder") ?? ""}`),
     writes: control.tagName === "TEXTAREA" || (control as HTMLElement).isContentEditable,
     secret: input.type === "password" || (control.tagName === "INPUT" && input.maxLength === 1) || /^(?:code|token)$/i.test(input.name ?? "") || new RegExp(secret, "i").test(hints),
     ...(form && { form: { label: submit ? read(submit) : "", posts: form.method === "post" } }),
@@ -85,7 +85,10 @@ export function withoutValues(snapshot: string): string {
   let field = -1;
   for (const line of snapshot.split("\n")) {
     const indent = line.search(/\S/);
-    if (field >= 0 && (indent > field || indent < 0)) continue;
+    if (field >= 0 && (indent > field || indent < 0)) {
+      if (/^\s*- option\b/.test(line)) lines.push(line); // what a list offers, which nobody typed
+      continue;
+    }
     const match = FIELD.exec(line);
     field = match ? match[1]!.length : -1;
     lines.push(match ? `${/^.*?\[ref=[^\]]*\]/.exec(line)?.[0] ?? `${match[1]}- a field`}: (hidden)` : line);
@@ -104,7 +107,7 @@ async function pageText(page: Page): Promise<string> {
   try {
     const found = await within(3_000, Promise.all(page.frames().map(async (frame) => {
       const inputs = frame.locator("input");
-      const secrets = await inputs.evaluateAll((items, secret) => (items as HTMLInputElement[]).filter((item) => item.value && (item.type === "password" || item.maxLength === 1
+      const secrets = await inputs.evaluateAll((items, secret) => (items as HTMLInputElement[]).filter((item) => item.value && item.type !== "hidden" && (item.type === "password" || item.maxLength === 1
         || /^(?:code|token)$/i.test(item.name) || new RegExp(secret, "i").test(`${item.name} ${item.id} ${item.autocomplete} ${item.placeholder} ${item.getAttribute("aria-label") ?? ""} ${[...(item.labels ?? [])].map((label) => label.textContent).join(" ")}`))).map((item) => item.value), SECRET);
       return secrets;
     })));

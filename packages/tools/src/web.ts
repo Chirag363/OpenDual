@@ -26,12 +26,15 @@ for (const [network, prefix] of [
 ] as const) privateV6.addSubnet(network, prefix, "ipv6");
 
 /** This computer's own public addresses, and for IPv6 its whole network, where every device at home has a public address. */
+let own = { until: 0, ipv4: new BlockList(), ipv6: new BlockList() };
 function isOwnNetwork(address: string, family: "ipv4" | "ipv6"): boolean {
-  const own = new BlockList();
-  for (const item of Object.values(networkInterfaces()).flat()) {
-    if (item?.family.toLowerCase() === family) own.addSubnet(item.address.split("%")[0]!, family === "ipv4" ? 32 : 64, family);
+  if (Date.now() > own.until) { // reading them takes several milliseconds, and a page asks many times
+    own = { until: Date.now() + 10_000, ipv4: new BlockList(), ipv6: new BlockList() };
+    for (const item of Object.values(networkInterfaces()).flat()) {
+      if (item) own[item.family === "IPv4" ? "ipv4" : "ipv6"].addSubnet(item.address.split("%")[0]!, item.family === "IPv4" ? 32 : 64, item.family === "IPv4" ? "ipv4" : "ipv6");
+    }
   }
-  return own.check(address, family);
+  return own[family].check(address, family);
 }
 
 export function isPrivateAddress(address: string): boolean {

@@ -45,7 +45,7 @@ export const browserStateSchema = z.object({
   address: z.string(),
   tabs: z.array(z.object({ title: z.string(), active: z.boolean() })),
   /** A question from the page, which waits for the owner while they have control. */
-  question: z.object({ kind: z.enum(["alert", "confirm", "prompt"]), message: z.string(), value: z.string() }).optional(),
+  question: z.object({ site: z.string(), kind: z.enum(["alert", "confirm", "prompt"]), message: z.string(), value: z.string() }).optional(),
   /** Sites the owner used while they had control that still hold a sign-in or other cookies. */
   sites: z.array(z.string()),
   files: z.array(z.object({ name: z.string(), bytes: z.number() })),
