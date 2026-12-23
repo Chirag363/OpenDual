@@ -33,6 +33,12 @@ export function suggestion(template?: string) {
 /** A short human reading of a cron schedule, falling back to the expression when the picker cannot phrase it. */
 export function describeCron(cron: string) {
   const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
+  if (dayOfMonth === "*" && month === "*" && dayOfWeek === "*") {
+    const minutes = /^(?:\*|\d+-59)\/(\d+)$/.exec(minute)?.[1];
+    const hours = /^\*\/(\d+)$/.exec(hour)?.[1];
+    if (minutes && hour === "*") return `Every ${minutes} minutes`;
+    if (/^\d+$/.test(minute) && (hour === "*" || hours)) return hours ? `Every ${hours} hours` : "Every hour";
+  }
   if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return cron;
   const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
   if (dayOfMonth !== "*" || month !== "*") return `Custom · ${cron}`;
@@ -164,8 +170,10 @@ export function RoutineRow({ item, name, profile, archived, busy, toggle, run, r
   const title = routine.name?.trim() || promptTitle(routine.prompt);
   const schedule = archived ? `${plainSchedule(routine.cron)}. Archived` : !enabled ? `${plainSchedule(routine.cron)}. Paused` : `${plainSchedule(routine.cron)}. Next: ${nextDayLabel(routine.dueAt)}`;
   const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
-  const result = last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet";
-  const access = routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed";
+  const { watch } = routine;
+  const result = watch ? `Checked ${watch.checkedAt ? `${nextDayLabel(watch.checkedAt)} at ${time.format(watch.checkedAt)}` : "not yet"}`
+    : last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet";
+  const access = watch ? `Watches ${URL.canParse(watch.url) ? new URL(watch.url).hostname : "a page"}` : routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed";
   return <article className="routine-row">
     <div className="routine-main">
       <div className="routine-head">
@@ -187,6 +195,7 @@ export function RoutineRow({ item, name, profile, archived, busy, toggle, run, r
       </div>
       <PromptText text={routine.prompt} />
       {routine.skipReason && <small>{skipped[routine.skipReason]}</small>}
+      {watch?.problem && <small>Last check: {watch.problem}</small>}
       {confirming && <div className="routine-confirm" role="alert">
         <span>Delete this automation?</span>
         <button type="button" className="quiet-button" onClick={() => setConfirming(false)}>Cancel</button>

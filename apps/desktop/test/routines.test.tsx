@@ -30,7 +30,11 @@ it("phrases schedules people can read, and keeps raw expressions it cannot phras
   expect(describeCron("0 8 * * *")).toBe("Every day · 08:00");
   expect(describeCron("30 17 * * 1-5")).toBe("Weekdays · 17:30");
   expect(describeCron("0 9 * * 5")).toBe("Every Friday · 09:00");
-  expect(describeCron("*/30 * * * *")).toBe("*/30 * * * *");
+  expect(describeCron("*/30 * * * *")).toBe("Every 30 minutes");
+  expect(describeCron("7-59/15 * * * *")).toBe("Every 15 minutes");
+  expect(describeCron("7 * * * *")).toBe("Every hour");
+  expect(describeCron("7 */3 * * *")).toBe("Every 3 hours");
+  expect(describeCron("0,30 8-18 * * *")).toBe("0,30 8-18 * * *");
   expect(describeCron("0 8 2 * *")).toBe("Custom · 0 8 2 * *");
   expect(describeCron("0 8 * * 7")).not.toContain("undefined"); // 7 is also Sunday
 });
