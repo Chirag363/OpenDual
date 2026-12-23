@@ -60,6 +60,8 @@ export function App({ api }: { api: DesktopApi }) {
   const [suggestFor, setSuggestFor] = useState<string>();
   const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
+  /** The bot's browser fills the window instead of its panel. */
+  const [enlarged, setEnlarged] = useState(false);
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
@@ -499,6 +501,11 @@ export function App({ api }: { api: DesktopApi }) {
                   </div>)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
+                    browse={async () => {
+                      await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
+                      setEnlarged(true);
+                      openPanel("computer");
+                    }}
                     creating={{ api, folder: workspace?.path ?? null, others: profiles, open: (id, firstTask) => void openProposed(id, firstTask) }}
                     allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
@@ -580,7 +587,7 @@ export function App({ api }: { api: DesktopApi }) {
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
         working={activity.some((item) => item.counterpartId === who)} paused={settingsOpen !== false} openApps={() => setSettingsOpen("apps")}
         edit={() => setManaging({ kind: "edit", id: who })} archive={() => setManaging({ kind: "archive", id: who })} restore={() => { if (me) void bringBack(me, { status: "active" }); }}
-        openChat={(id) => openChat(who, id)} />}
+        openChat={(id) => openChat(who, id)} enlarged={enlarged} enlarge={setEnlarged} server={Boolean(computers?.active)} />}
       {managing?.kind === "edit" && managed && <EditCounterpart api={api} dual={dual?.dual} profile={managed} working={activity.some((item) => item.counterpartId === managed.id)}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}

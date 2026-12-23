@@ -7,11 +7,12 @@ import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { Audit } from "./audit.tsx";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
+import { Computer } from "./computer.tsx";
 import { colorOf } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
-export type Tab = "profile" | "abilities" | "activity" | "memory";
+export type Tab = "profile" | "abilities" | "computer" | "activity" | "memory";
 const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
   if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
@@ -24,7 +25,7 @@ export function modelOf(profile: CounterpartProfile | undefined, settings: Setti
   return id === "default" ? "ChatGPT" : id;
 }
 
-export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat }: {
+export function ProfilePanel({ api, dual, openDual, profile, profiles, settings, thread, folder, tab, setTab, close, edit, archive, restore, changed, reload, working, paused, openApps, openChat, enlarged, enlarge, server }: {
   api: DesktopApi;
   dual: Dual | null | undefined;
   openDual: () => void;
@@ -48,6 +49,10 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
   paused: boolean;
   openApps: () => void;
   openChat: (conversationId: string) => void;
+  enlarged: boolean;
+  enlarge: (open: boolean) => void;
+  /** The window shows a server, whose files this computer cannot open. */
+  server: boolean;
 }) {
   const [facts, setFacts] = useState<SavedFact[]>();
   const [problem, setProblem] = useState("");
@@ -95,7 +100,7 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
     <aside id="profile-panel" className="profile-panel" aria-label={`${profile?.name ?? "Counterpart"} profile`} style={{ "--cp": colorOf(profile) } as CSSProperties}>
       <header className="panel-tabs">
         <div role="tablist" aria-label="Panel">
-          {(["profile", "abilities", "activity", "memory"] as const).map((name) => (
+          {(["profile", "abilities", "computer", "activity", "memory"] as const).map((name) => (
             <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name[0]!.toUpperCase() + name.slice(1)}</button>
           ))}
         </div>
@@ -173,6 +178,9 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
           <button type="button" className="button button-line" onClick={openApps}>Connect apps</button>
         </>}
       </div>}
+
+      {tab === "computer" && profile && <Computer api={api} profile={profile} enlarged={enlarged} enlarge={enlarge} paused={paused} server={server} problem={problem}
+        stops={working && scoped} disabled={granting || profile.status === "archived"} change={(computer) => void save({ computer }, "Could not change this.")} />}
 
       {tab === "activity" && <>
         <div className="panel-switch" role="group" aria-label="What to show">

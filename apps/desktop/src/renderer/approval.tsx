@@ -5,13 +5,15 @@ import type { DesktopApi } from "../shared/bridge.ts";
 import { ProposalBody, proposalOf } from "./proposal.tsx";
 import { folderOf } from "./standing.tsx";
 
-export function ApprovalCard({ approval, decide, allow, who, creating }: {
+export function ApprovalCard({ approval, decide, allow, browse, who, creating }: {
   approval: Approval;
   /** Names the asker when the approval predates counterpart names. */
   who?: string;
   decide: (id: string, decision: ApprovalDecision, choice?: CounterpartChoice) => Promise<void>;
   /** Lets the asker save in a folder without asking from now on. */
   allow?: (counterpartId: string, folder: string) => Promise<void>;
+  /** Opens the asker's browser with the owner in control, for a card that needs them there. */
+  browse?: () => Promise<void>;
   /** What a card that proposes a new Dual needs: what can be granted, and how to open the Dual once it exists. */
   creating?: { api: DesktopApi; folder: string | null; others: CounterpartProfile[]; open: (id: string, firstTask: string) => void };
 }) {
@@ -28,6 +30,7 @@ export function ApprovalCard({ approval, decide, allow, who, creating }: {
   const seconds = Math.max(0, Math.ceil((approval.expiresAt - now) / 1000));
   const countdown = timeLeft(seconds);
   const preview = approvalPreview(approval);
+  const signIn = approval.tool === "browser_sign_in";
 
   const proposal = creating && proposalOf(approval);
   const asker = approval.counterpart;
@@ -75,9 +78,13 @@ export function ApprovalCard({ approval, decide, allow, who, creating }: {
       {pending && <div className="approval-actions">
         <span className="timer">{seconds ? `Expires in ${countdown}` : "Expiring"}</span>
         <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => void answer("reject")}>Decline</button>
+        {signIn && browse && <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => {
+          setError("");
+          void browse().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "The browser could not be opened."));
+        }}>Open browser</button>}
         {folder && <button type="button" className="button button-line" disabled={saving || !seconds} title={`For 30 days, up to 10 saves a day in ${folder}`}
           onClick={() => void always()}>Approve and always allow in {folder}</button>}
-        <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : "Approve"}</button>
+        <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : signIn ? "Done" : "Approve"}</button>
       </div>}</>}
       {note && <p className="settings-note" role="status">{note}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
