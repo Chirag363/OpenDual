@@ -16,17 +16,23 @@ export interface Thread extends ConversationState {
   drafts: Record<string, string>;
 }
 
+const appEvents = { new_email: "A new email arrived", upcoming_meeting: "An upcoming meeting", meeting_ended: "The meeting ended" } as const;
+
 /**
  * How to show a run's request when the owner neither typed nor said it, or undefined when they did. A routine's
- * prompt is the owner's own words; reminder, follow-up and hand-off prompts are host notes meant for the model.
+ * prompt is the owner's own words; the other prompts are host notes meant for the model, which end with the part to show.
  */
 export function automatedRequest(origin: RunOrigin, text: string): string | undefined {
-  if (origin.type === "hand_off") {
-    // The owner sees the model-written task, since it is what any approval in the run comes from.
-    const task = /<task>\n([\s\S]*)\n<\/task>$/.exec(text)?.[1]?.replaceAll("&lt;", "<");
-    return `Background work handed off from a live reply${task ? `: ${task}` : ""}`;
+  const part = (name: string) => {
+    const found = new RegExp(`<${name}>\\n([\\s\\S]*)\\n</${name}>$`).exec(text)?.[1]?.replaceAll("&lt;", "<");
+    return found ? `: ${found}` : "";
+  };
+  // The owner sees the model-written task, since it is what any approval in the run comes from.
+  if (origin.type === "hand_off") return `Background work handed off from a live reply${part("task")}`;
+  if (origin.type === "speech" && origin.presence === "meeting") {
+    return part("message") ? `Written to you privately in the meeting${part("message")}` : `Asked in the meeting${part("question")}`;
   }
-  if (origin.type === "connector") return origin.event === "upcoming_meeting" ? "An upcoming meeting" : "A new email arrived";
+  if (origin.type === "connector") return appEvents[origin.event];
   if (origin.type !== "schedule") return undefined;
   if (origin.kind === "cron") return `Scheduled routine: ${text}`;
   if (origin.kind === "meeting") return `Preparing for ${origin.meeting ? `"${origin.meeting.title}"` : "a scheduled meeting"}`;

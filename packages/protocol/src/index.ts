@@ -147,8 +147,8 @@ export const runOriginSchema = z.discriminatedUnion("type", [
     meeting: meetingSchema.optional(), draftOnly: z.literal(true).optional(), actions: z.literal(true).optional(), saves: z.literal(true).optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
-  /** Something happened in a connected app, such as a new email. */
-  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting"]), routineId: idSchema.optional() }),
+  /** Something happened in a connected app, such as a new email, or a meeting the Dual was in ended. */
+  z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting", "meeting_ended"]), routineId: idSchema.optional() }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 export const runSchema = z.object({
