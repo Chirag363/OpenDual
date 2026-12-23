@@ -10,7 +10,9 @@ const COMMITS = /^(?:(?:yes|ok|i),? |[a-z]+(?: in)? (?:and|&|to) )?(?:buy|pay|pu
 const COMMITS_ELSEWHERE = /^(?:jetzt |zahlungspflichtig )?(?:kauf|bestell|bezahl|sende|absenden|l[öo]sch|akzeptier|zustimm|best[äa]tig|buch)|^(?:compr|envi|public|elimin|acept|aceit|confirm|reserv|finaliz|exclu)(?:ar|a|e|ir|i)\b|^pag(?:ar|a|ue|are)\b|^(?:achet|command|pay|envoy|publi|supprim|accept|confirm|r[ée]serv)(?:e|é)|^(?:acquist|ordin|invi|pubblic|accett|conferm|prenot)[aoi]|खरीद|भुगतान|भेज|हटा|स्वीकार|购买|購買|付款|支付|提交|发送|發送|删除|刪除|同意|购入|購入|注文|送信|削除|구매|결제|보내기|삭제|동의|купить|оплатить|заказать|отправить|удалить|принять|شراء|دفع|إرسال|حذف|موافق/i;
 
 /** Fields only the owner fills in: passwords, one-time codes and card numbers. A PIN code is a postal code in India. */
-export const SECRET = "passw|passcode|passphrase|one.?time|\\b(?:otp|totp|2fa|mfa|cvv|cvc|csc|cvn)\\b|cc-(?:number|csc|exp)|card.?(?:number|no\\b)|(?:security|verification|authenticat\\w*|confirmation|sms|login|access).?code|\\bpin\\b(?!.?code)";
+export const SECRET = "passw|passcode|passphrase|one.?time|\\b(?:otp|totp|2fa|mfa|cvv|cvc|csc|cvn)\\b|cc-(?:number|csc|exp)|card.?(?:number|no\\b)|(?:security|verification|authenticat\\w*|confirmation|sms|login|access).?code|\\bpin\\b(?!.?code)"
+  // The same in other languages, for a password that the owner made visible, and the keys sites hand out.
+  + "|\\bpwd\\b|contrase|\\bsenha\\b|mot.?de.?passe|kennwort|wachtwoord|\\bhas[łl]o\\b|парол|密码|密碼|パスワード|비밀번호|पासवर्ड|كلمة (?:ال)?(?:مرور|سر)|api.?key|(?:secret|private).?key|access.?token|(?:recovery|seed|secret).?phrase";
 /** Whether what a control says commits the owner, ignoring symbols and prices before the words. */
 export const says = (text: string): boolean => {
   const words = text.replace(/^[^\p{L}]+/u, "");
@@ -27,9 +29,15 @@ export function inspect(element: Element, secret: string): Control {
   const read = (item: Element) => {
     const field = item as HTMLInputElement;
     const own = item.tagName === "INPUT" && /^(?:submit|button|reset|image)$/.test(field.type) ? field.value || field.alt : "";
-    const labels = [...(field.labels ?? [])].map((label) => label.textContent).join(" ");
+    const labels = [...(field.labels ?? [])].map((label) => {
+      const words = label.cloneNode(true) as Element; // a label around a list would name it by its options
+      words.querySelectorAll("select, textarea, [contenteditable]").forEach((inside) => inside.remove());
+      return words.textContent;
+    }).join(" ");
     const named = (item.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => id && item.ownerDocument.getElementById(id)?.textContent).join(" ").trim();
-    return (named || item.getAttribute("aria-label") || own || (item as HTMLElement).innerText || labels || item.getAttribute("title") || item.querySelector("img[alt]")?.getAttribute("alt") || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    // What a field holds is not its name.
+    const holds = /^(?:SELECT|TEXTAREA)$/.test(item.tagName) || /^(?:|true|plaintext-only)$/.test(item.getAttribute("contenteditable") ?? "no");
+    return (named || item.getAttribute("aria-label") || own || (holds ? "" : (item as HTMLElement).innerText) || labels || item.getAttribute("title") || item.querySelector("img[alt]")?.getAttribute("alt") || "").replace(/\s+/g, " ").trim().slice(0, 200);
   };
   const input = control as HTMLInputElement;
   const form = input.form ?? control.closest("form");
