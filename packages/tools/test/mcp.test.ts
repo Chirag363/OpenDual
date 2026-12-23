@@ -222,6 +222,23 @@ describe("MCP over streamable HTTP", () => {
     ]);
   });
 
+  it("takes in a server that was not up yet, once it answers", async () => {
+    const url = await start();
+    const { port } = server.address() as AddressInfo;
+    await new Promise((resolve) => server.close(resolve));
+    const loaded = await load({ servers: { late: { url }, broken: { command: join(tmpdir(), "no-such-mcp-server") } } });
+    const names = () => loaded.missing.map(({ name }) => name);
+    expect(await loaded.retry()).toEqual([]);
+    expect(names()).toEqual(["late", "broken"]);
+    expect(loaded.problems).toHaveLength(2); // said once
+    server.listen(port, "127.0.0.1");
+    await once(server, "listening");
+    expect((await loaded.retry()).map(({ name, tools }) => [name, tools.map((tool) => tool.name)])).toEqual([["late", ["late__shout"]]]);
+    expect(names()).toEqual(["broken"]);
+    expect(loaded.tools.map(({ name }) => name)).toContain("late__shout");
+    expect(await loaded.retry()).toEqual([]);
+  });
+
   it("starts a new session and retries once when the server forgot the old one", async () => {
     const url = await start(true);
     const signal = AbortSignal.timeout(5000);
