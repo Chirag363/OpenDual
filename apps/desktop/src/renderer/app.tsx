@@ -20,7 +20,7 @@ import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
-import { automatedRequest, chatsFor, colorOf, emptyThread, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun, words } from "@opendual/conversation";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
@@ -503,7 +503,9 @@ export function App({ api }: { api: DesktopApi }) {
                     allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
-                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")} />}
+                  {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")}
+                    resume={run.id === chronicle.at(-1)?.id && canContinue(current, run) && !archived && !me?.paused ? () => void retryReply(CONTINUE_TEXT) : undefined}
+                    disabled={sending || Boolean(active)} />}
                 </Reply>
               </section>;
             })}
@@ -730,12 +732,17 @@ function Reply({ profile, name, children }: { profile: CounterpartProfile | unde
 }
 
 /** A failed run says what went wrong and, where it can, how to fix it. */
-function RunProblem({ outcome, error, openSettings }: { outcome: Run["outcome"]; error: string | null; openSettings: () => void }) {
+function RunProblem({ outcome, error, openSettings, resume, disabled }: {
+  outcome: Run["outcome"]; error: string | null; openSettings: () => void;
+  /** Tells it to go on with the work, when some was under way. */
+  resume?: () => void; disabled: boolean;
+}) {
   const chatGpt = /not signed in to ChatGPT/.test(error ?? "");
   const key = /\b(401|403)\b|api key|unauthori[sz]ed/i.test(error ?? "");
   return <div className="run-problem" role="status">
-    <strong>{chatGpt ? "ChatGPT is not connected" : key ? "The model rejected the API key" : words(outcome ?? "Finished")}</strong>
+    <strong>{chatGpt ? "ChatGPT is not connected" : key ? "The model rejected the API key" : endingText(outcome)}</strong>
     {error && <span>{error}</span>}
     {(chatGpt || key) && <button type="button" className="button button-line" onClick={openSettings}>Fix in Settings</button>}
+    {resume && <button type="button" className="button button-line" disabled={disabled} onClick={resume}>Continue</button>}
   </div>;
 }

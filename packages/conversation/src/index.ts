@@ -16,6 +16,31 @@ export interface Thread extends ConversationState {
   drafts: Record<string, string>;
 }
 
+const endings: Partial<Record<NonNullable<Run["outcome"]>, string>> = {
+  done: "Done", stopped: "Stopped by you", budget: "Paused",
+  loop_detected: "Stopped: it was repeating itself", tool_error_streak: "Stopped: too many steps failed",
+  provider_error: "The model reported a problem", provider_unavailable: "The model is not answering",
+  interrupted: "Interrupted before it finished", truncated: "The reply was cut short", deadline: "Ran out of time",
+};
+
+/** How a request ended, in plain words. */
+export const endingText = (outcome: string | null): string => endings[outcome as keyof typeof endings] ?? words(outcome ?? "Finished");
+
+/** What the owner's Continue button sends. The model sees the earlier work, so this is all it needs. */
+export const CONTINUE_TEXT = "Continue where you left off.";
+
+/**
+ * Whether a request ended with work under way that the owner can tell it to go on with. Work that started from someone
+ * else's words does not count: it asks before each change, and a typed "continue" would not.
+ */
+export function canContinue(thread: Pick<Thread, "messages" | "events">, run: Run): boolean {
+  if (run.status !== "finished" || run.lane !== "normal" || (run.origin.type !== "message" && run.origin.type !== "schedule")) return false;
+  if (!run.outcome || ["done", "stopped", "refused"].includes(run.outcome)) return false;
+  // Without any step or reply the request itself is not in the conversation the model sees.
+  return thread.messages.some((message) => message.runId === run.id && message.role === "assistant")
+    || thread.events.some(({ runId, data }) => runId === run.id && data.type === "harness.event" && data.event.type === "tool.call");
+}
+
 /**
  * How to show a run's request when the owner neither typed nor said it, or undefined when they did. A routine's
  * prompt is the owner's own words; reminder, follow-up and hand-off prompts are host notes meant for the model.
