@@ -278,6 +278,22 @@ it("ends an old, worn-out or already answered task instead of taking it up", asy
   expect(held.started).toEqual([]);
 });
 
+it("says how a task really ended when the host closed right after its last words", async () => {
+  const app = setup({});
+  const end = (id: string, events: object[]) => {
+    app.store.saveRun({ id, conversationId: id, lane: "normal", origin: typed, status: "running", createdAt: 1, startedAt: 1, finishedAt: null, outcome: null, error: null });
+    app.store.appendMessage(id, 1_000, { role: "user", content: "Go." });
+    app.store.appendMessage(id, 1_000, { role: "assistant", content: [{ type: "text", text: "Half done.", citations: null }] });
+    for (const event of events) app.store.appendEvent({ runId: id, conversationId: id, at: 1, data: { type: "harness.event", event: { runId: id, at: 1, ...event } as never } });
+  };
+  const answered = (stopReason: string) => ({ type: "model.response", step: 1, stopReason, outputTokens: 1, inputTokens: 1 });
+  end("paused", [{ type: "guard.tripped", guard: "budget", detail: "" }, answered("end_turn")]);
+  end("cut", [answered("max_tokens")]);
+  end("whole", [{ type: "guard.tripped", guard: "budget", detail: "" }, { type: "run.started", provider: "p" }, answered("end_turn")]);
+  app.orchestrator.start();
+  expect(["paused", "cut", "whole"].map((id) => app.runs.get(id)?.outcome)).toEqual(["budget", "truncated", "done"]);
+});
+
 it("turns a runner crash or a broken system prompt into a host error that says why", async () => {
   const crashing = setup({ agent: async () => { throw new Error("boom"); } });
   const crashed = crashing.orchestrator.submit({ conversationId: "a", origin: typed, text: "Hi" })!;

@@ -39,7 +39,7 @@ export function agentRunner(options: AgentRunnerOptions): Runner {
       signal: context.signal,
       // A reminder is a few words the owner is waiting for, so it arrives even past the limit.
       tokensLeft: context.kind === "reminder" ? undefined : context.tokensLeft,
-      retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS, resumed: Boolean(context.run.resumes), wrapUp: true,
+      retryDelaysMs: options.retryDelaysMs ?? RETRY_DELAYS_MS, resumed: context.earlier, wrapUp: true,
       redactProviderError: options.redactProviderError,
       replyChecks: context.kind === "follow_up" || context.kind === "reminder" ? undefined : options.replyChecks,
       onMessage: context.onMessage, onText: context.onText, onEvent: context.onEvent, approver: context.approve,

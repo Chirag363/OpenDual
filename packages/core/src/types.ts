@@ -93,8 +93,7 @@ export interface Limits {
   maxHistoryChars: number;
 }
 
-/** Why a run ended at the limit the owner set for a counterpart. */
-export const DAILY_LIMIT = "This counterpart reached its daily token limit.";
+export { DAILY_LIMIT } from "@opendual/protocol";
 
 /** Why a long task stopped to check in. The owner can tell it to go on, which gives it the same room again. */
 export const TASK_PAUSED = "This task has used a lot of tokens, so it paused to check with you.";

@@ -55,6 +55,8 @@ export class RunGuards {
   private errorStreak = 0;
   private made = 0;
   private refused = 0;
+  private refusing = false;
+  private progressed = false;
   private readonly calls = new Map<string, Repeats>();
   private readonly deadlineAt: number;
   private readonly limits: Limits;
@@ -89,7 +91,10 @@ export class RunGuards {
     const seen = this.calls.get(key) ?? { count: 0, total: 0, at: 0, forgets };
     this.calls.set(key, { ...seen, forgets, count: seen.count + 1, total: seen.total + 1, at: this.made });
     const over = seen.count >= this.limits.maxRepeatCalls || seen.total >= this.limits.maxRepeatCalls * POLLING_FACTOR;
-    if (over) this.refused += 1;
+    if (over) {
+      this.refused += 1;
+      this.refusing = true;
+    }
     return over;
   }
 
@@ -101,14 +106,16 @@ export class RunGuards {
     seen.result = result;
   }
 
-  /** The model keeps making calls that were refused as repeats. */
+  /** After each turn's calls: the model keeps making ones that were refused as repeats. A turn that got on without any starts over. */
   stuck(): { guard: Outcome; detail: string } | undefined {
+    if (this.progressed && !this.refusing) this.refused = 0;
+    this.progressed = this.refusing = false;
     return this.refused >= this.limits.maxRepeatCalls ? { guard: "loop_detected", detail: `${this.refused} repeated calls refused` } : undefined;
   }
 
   toolResult(isError: boolean): { guard: Outcome; detail: string } | undefined {
     this.errorStreak = isError ? this.errorStreak + 1 : 0;
-    if (!isError) this.refused = 0;
+    if (!isError) this.progressed = true;
     return this.errorStreak >= this.limits.maxToolErrorStreak
       ? { guard: "tool_error_streak", detail: `${this.errorStreak} tool errors in a row` }
       : undefined;

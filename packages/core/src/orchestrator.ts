@@ -7,7 +7,7 @@ import { INTERRUPTED_CALL, type HistoryRequest, type RunResult } from "./loop.ts
 import { handOffPolicy, type Answer, type ApprovalRequest } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { Tool } from "./tools.ts";
-import type { EventSink, MessageParam, Provider, ToolResultBlock } from "./types.ts";
+import { TASK_PAUSED, type EventSink, type MessageParam, type Provider, type RunEvent, type ToolResultBlock } from "./types.ts";
 
 /** A task left longer than this is not taken up by itself: the owner may no longer want it. */
 const RESUME_WITHIN_MS = 24 * 60 * 60_000;
@@ -49,7 +49,7 @@ export const scheduledKind = (origin: RunOrigin): ScheduledKind | undefined => o
 /** The run queue and run log: the part of the host's storage the orchestrator uses. */
 export type RunStore = Pick<Store,
   "transaction" | "getRun" | "nextQueuedRun" | "unfinishedRuns" | "saveRun" | "appendMessage" | "listMessages"
-  | "pendingApprovals" | "saveApproval" | "appendEvent">;
+  | "pendingApprovals" | "saveApproval" | "appendEvent" | "listEvents">;
 
 export interface Clock {
   now(): number;
@@ -83,6 +83,8 @@ export interface RunnerContext {
   onMessage(message: MessageParam): void;
   /** Asks the owner, unless a standing permission covers the call. Resolves false when they reject, the approval expires, or the run stops. */
   approve(request: ApprovalRequest): Promise<Answer>;
+  /** What the run logged before a restart, when it is taken up again. */
+  earlier?: readonly RunEvent[];
   /** Queues background work in the same conversation. */
   handOff(text: string): Run | undefined;
   /** Tokens left in the owner's daily limit for this counterpart. */
@@ -197,22 +199,32 @@ export class Orchestrator {
     const last = own.at(-1);
     if (!last || chooseRunner(run) !== "agent" || (run.resumes ?? 0) >= MAX_RESUMES || this.now() - last.createdAt > RESUME_WITHIN_MS) return false;
     const open = openCalls(last.message);
-    if (last.message.role === "assistant" && !open.length) {
-      // Its reply was saved, and only the note that it finished was not.
+    const events = this.eventsOf(run);
+    const session = events.slice(events.findLastIndex(({ type }) => type === "run.started") + 1);
+    const stopReason = session.findLast((event) => event.type === "model.response")?.stopReason;
+    if (last.message.role === "assistant" && !open.length && stopReason !== "pause_turn") {
+      // Its reply was saved, and only the note of how it ended was not.
       if (!firstPlainText(last.message.content)) return false;
-      this.finish(run, "done");
+      const outcome = session.findLast((event) => event.type === "guard.tripped")?.guard
+        ?? (stopReason === "max_tokens" || stopReason === "model_context_window_exceeded" ? "truncated" : "done");
+      this.finish(run, outcome, outcome === "budget" ? TASK_PAUSED : undefined);
       return true;
     }
     const at = this.now();
     const queued: Run = { ...run, status: "queued", resumes: (run.resumes ?? 0) + 1 };
-    const events = this.store.transaction(() => {
+    const changed = this.store.transaction(() => {
       const changes = this.cancelApprovals(run, at);
       if (open.length) this.store.appendMessage(run.id, at, { role: "user", content: open });
       this.store.saveRun(queued);
       return [...changes, this.append(run, { type: "run.updated", run: queued }, at)];
     });
-    for (const event of events) this.options.publish(event);
+    for (const event of changed) this.options.publish(event);
     return true;
+  }
+
+  private eventsOf(run: Run): RunEvent[] {
+    return this.store.listEvents(run.conversationId, 0, Number.MAX_SAFE_INTEGER, run.id)
+      .flatMap(({ data }) => data.type === "harness.event" ? [data.event] : []);
   }
 
   /** Stops work without ending it: tasks under way stay marked as running, so the next start takes them up. */
@@ -373,6 +385,7 @@ export class Orchestrator {
       const kind = scheduledKind(run.origin);
       result = await this.options.runners[chooseRunner(run)]({
         run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools, tokensLeft: scope?.tokensLeft,
+        ...(run.resumes && { earlier: this.eventsOf(run) }),
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approve: async (request) => {

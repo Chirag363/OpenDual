@@ -306,7 +306,7 @@ describe("long tasks", () => {
     expect((await run([...steps(1), { error: "503" }, { error: "503" }, say("x")], { retryDelaysMs: [1] })).result.outcome).toBe("provider_error");
     expect((await run([...steps(1), { error: "401", transient: false }, say("x")], { retryDelaysMs: [1] })).result.outcome).toBe("provider_error");
     expect((await run([{ error: "503" }, say("x")], { retryDelaysMs: [1] })).result.outcome).toBe("provider_error");
-    expect((await run([{ error: "503" }, say("ok")], { retryDelaysMs: [1], resumed: true })).result.outcome).toBe("done");
+    expect((await run([{ error: "503" }, say("ok")], { retryDelaysMs: [1], resumed: [] })).result.outcome).toBe("done");
   });
 
   it("ends a wait for the model at once when the owner stops", async () => {
@@ -330,6 +330,32 @@ describe("long tasks", () => {
     expect(events.filter((e) => e.type === "tool.call")).toHaveLength(2);
     // Without that last turn it still pauses.
     expect((await run(steps(2), { wrapUp: true, limits: { maxOutputTokens: 20 } })).result.outcome).toBe("budget");
+  });
+
+  it("keeps counting what it used and sent before a restart", async () => {
+    let sent = 0;
+    const send = defineTool({ name: "send", description: "Send", actionClass: "external", input: z.object({}), run: () => `sent ${++sent}` });
+    const extra = { tools: [send, echo], policy: { ...DEFAULT_POLICY, classes: { ...DEFAULT_POLICY.classes, external: "allow" as const } } };
+    const sendCall = call({ name: "send", input: {} });
+    const first = await run([sendCall, sendCall, say("x")], extra);
+    expect((await run([sendCall, sendCall, say("ok")], { ...extra, resumed: first.events })).result.outcome).toBe("done");
+    expect(sent).toBe(3);
+    const spent = await run([say("Where things stand.")], { resumed: first.events, wrapUp: true, limits: { maxOutputTokens: 10 } });
+    expect(spent.result).toMatchObject({ outcome: "budget", text: "Where things stand." });
+  });
+
+  it("ends a task that pairs each refused repeat with one new read", async () => {
+    const pair = (n: number) => call({ name: "echo", input: { text: "same" } }, { name: "echo", input: { text: String(n) } });
+    const { result } = await run([...Array.from({ length: 30 }, (_, n) => pair(n)), say("x")]);
+    expect(result.outcome).toBe("loop_detected");
+  });
+
+  it("does not shut out other chats while one task retries", async () => {
+    const breaker = new ProviderBreaker();
+    const outage = Array.from({ length: 5 }, () => ({ error: "503" }));
+    expect((await run([...steps(1), ...outage, say("ok")], { breaker, retryDelaysMs: [1, 1, 1, 1, 1] })).result.outcome).toBe("done");
+    expect((await run([...steps(1), ...outage, say("ok")], { breaker, retryDelaysMs: [1, 1, 1] })).result.outcome).toBe("provider_error");
+    expect(breaker.allows()).toBe(true);
   });
 
   it("prepares the history again when it has grown too long", async () => {

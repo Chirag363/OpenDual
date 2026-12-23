@@ -43,8 +43,8 @@ export interface RunOptions {
   tokensLeft?: () => number;
   /** How long to wait before each new try when the model fails during work that is under way. None by default. */
   retryDelaysMs?: readonly number[];
-  /** This run began before a restart, so its work counts as under way from the first turn. */
-  resumed?: boolean;
+  /** What this run logged before a restart. Its work counts as under way, and what it used and sent still counts. */
+  resumed?: readonly RunEvent[];
   /** When the run has to stop itself, let the model say in one more turn what is done and what it needs. */
   wrapUp?: boolean;
   now?: () => number;
@@ -87,6 +87,28 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   /** The reply a check held back, the note about it, and how many messages the run had added by then. */
   let held: { reply: MessageParam; note: MessageParam; at: number } | undefined;
 
+  const before = new Map<string, { input: unknown; entry: CallRecord }>();
+  for (const event of options.resumed ?? []) {
+    if (event.type === "model.response") {
+      guards.steps += 1;
+      guards.inputTokens += event.inputTokens;
+      guards.outputTokens += event.outputTokens;
+    } else if (event.type === "tool.call") {
+      const entry: CallRecord = { tool: event.tool, ok: false, changes: false };
+      record.push(entry);
+      before.set(event.callId, { input: event.input, entry });
+    } else if (event.type === "policy.decision" && (event.result === "allowed" || event.result === "approved")) {
+      const call = before.get(event.callId);
+      if (!call) continue;
+      call.entry.changes = event.actionClass !== "read";
+      const outward = event.actionClass === "external" || event.actionClass === "commitment";
+      if (outward && !tools.get(event.tool)?.repeatable) guards.repeated(callKey(event.tool, call.input), false);
+    } else if (event.type === "tool.result") {
+      const call = before.get(event.callId);
+      if (call) call.entry.ok = !event.isError;
+    }
+  }
+
   type Body = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, "runId" | "at"> : never) : never;
   const emit = (event: Body) => {
     try {
@@ -113,7 +135,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   };
   const trip = (tripped: { guard: Outcome; detail: string }) => {
     emit({ type: "guard.tripped", ...tripped });
-    return finish(tripped.guard, tripped.guard === "budget" && options.wrapUp ? TASK_PAUSED : undefined);
+    return finish(tripped.guard);
   };
 
   const interrupted = (): RunResult | undefined => {
@@ -157,7 +179,9 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
     };
     /** Ends a run that has to stop itself. The model first tells the owner where things stand, when it still can. */
     const giveUp = async (tripped: { guard: Outcome; detail: string }): Promise<RunResult> => {
-      if (options.wrapUp && added.length) {
+      // Logged first, so a host that closes during the last words still knows why the run ended.
+      emit({ type: "guard.tripped", ...tripped });
+      if (options.wrapUp && (added.length || options.resumed)) {
         try {
           const limit = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
           const message = await untilAborted(() => options.provider.turn({
@@ -172,7 +196,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           // The run ends the same way without the explanation.
         }
       }
-      return interrupted() ?? trip(tripped);
+      return interrupted() ?? finish(tripped.guard, tripped.guard === "budget" && options.wrapUp ? TASK_PAUSED : undefined);
     };
     while (true) {
       const ended = interrupted();
@@ -196,6 +220,10 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         if (!history || length < size) {
           history = prepared;
           kept = added.length;
+          // Reasoning is only valid after the exact conversation it was written in.
+          if (held?.reply.role === "assistant" && Array.isArray(held.reply.content)) {
+            held.reply = { role: "assistant", content: held.reply.content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking") };
+          }
         }
         // When it could not be made shorter, try again only once there is clearly more to summarize.
         refreshAt = Math.max(limits.maxHistoryChars, Math.min(length, size) * 1.1);
@@ -228,8 +256,13 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
         const aborted = interrupted();
         if (aborted) return aborted;
         if (!(error instanceof ProviderError && !error.transient)) {
-          breaker.failure();
-          if (await retry()) continue;
+          // Once per run: tries of one task must not shut out the other chats on this provider.
+          if (!retries) breaker.failure();
+          if (await retry()) {
+            // The reply starts again, so whoever shows it live drops what they have.
+            if (streamedText) emit({ type: "run.started", provider: options.provider.id });
+            continue;
+          }
         }
         const detail = error instanceof Error ? error.message : String(error);
         return finish("provider_error", options.redactProviderError?.(detail) ?? detail);

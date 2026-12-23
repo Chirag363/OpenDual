@@ -32,6 +32,8 @@ function memoryStore() {
       events.push(saved);
       return saved;
     },
+    listEvents: (conversationId, after, limit, runId) =>
+      events.filter((event) => event.conversationId === conversationId && event.seq > after && (!runId || event.runId === runId)).slice(0, limit),
   };
   return { store, runs, messages, approvals };
 }
