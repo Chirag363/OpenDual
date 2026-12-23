@@ -51,6 +51,14 @@ function Screen({ name, frame, control, act }: { name: string; frame: string; co
   const view = useRef<HTMLDivElement>(null);
   const input = useInput(useCallback((events: BrowserInput[]) => act({ type: "input", events }), [act]));
   useEffect(() => { if (control) view.current?.focus(); }, [control]);
+  // React's own wheel listener cannot stop the panel from scrolling along with the page.
+  useEffect(() => {
+    const box = view.current;
+    if (!control || !box) return;
+    const hold = (event: globalThis.WheelEvent) => event.preventDefault();
+    box.addEventListener("wheel", hold, { passive: false });
+    return () => box.removeEventListener("wheel", hold);
+  }, [control]);
   const press = useRef({ at: 0, x: 0, y: 0, clicks: 0 });
   /** Counts quick presses in one place, as a double click is two of them. */
   const clicks = (event: { timeStamp: number; clientX: number; clientY: number }) => {

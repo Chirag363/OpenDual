@@ -217,6 +217,9 @@ export function App({ api }: { api: DesktopApi }) {
   const me = profiles.find(({ id }) => id === who);
   const name = me?.name ?? "OpenDual";
   const current = thread.id === selected ? thread : emptyThread(selected);
+  const asking = current.approvals.find(({ status }) => status === "pending")?.id;
+  // The question is in the chat, which the full panel would cover.
+  useEffect(() => { if (asking) setPanelFull(false); }, [asking]);
   const chat = conversations.find(({ id }) => id === selected);
   const selectedTitle = chat?.title;
   const draftKey = selected ?? `new:${who}`;
@@ -244,7 +247,8 @@ export function App({ api }: { api: DesktopApi }) {
     // Attachments belong to the message being written, so another chat starts with none.
     setAttachments([]);
     setAttachProblem("");
-    composer.current?.focus();
+    // Once the panel no longer covers it.
+    requestAnimationFrame(() => composer.current?.focus());
   }
 
   function switchTo(counterpartId: string) {
@@ -252,6 +256,7 @@ export function App({ api }: { api: DesktopApi }) {
     setConversations([]);
     setWho(counterpartId);
     select(undefined); // the list load opens its latest chat
+    setPanelFull(false);
     setProblem("");
     setAttachments([]);
     setAttachProblem("");
@@ -441,10 +446,11 @@ export function App({ api }: { api: DesktopApi }) {
   };
   const archived = me?.status === "archived";
   const managed = profiles.find(({ id }) => id === managing?.id);
+  const width = roomy ? Math.max(panelWidth, ROOMY_WIDTH) : panelWidth;
   const openPanel = (next: Tab) => { setPanel("profile"); setTab(next); };
   return (
     <div ref={workspaceBox} className={`workspace ${panel ? "workspace-with-panel" : ""} ${panel === "profile" && panelFull ? "workspace-panel-full" : ""}`}
-      style={{ "--cp": colorOf(me), "--panel-width": `${roomy ? Math.max(panelWidth, ROOMY_WIDTH) : panelWidth}px` } as CSSProperties}>
+      style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
@@ -587,7 +593,7 @@ export function App({ api }: { api: DesktopApi }) {
         </div>
       </main>
 
-      {panel && !(panel === "profile" && panelFull) && <PanelEdge box={workspaceBox} done={(width) => { setRoomy(false); setPanelWidth(width); savePanelWidth(width); }} />}
+      {panel && !(panel === "profile" && panelFull) && <PanelEdge box={workspaceBox} width={width} done={(next) => { setRoomy(false); setPanelWidth(next); savePanelWidth(next); }} />}
       {panel === "inbox" && <InboxPanel inbox={inbox} profiles={profiles} open={openChat} close={() => setPanel(null)} />}
       {panel === "profile" && <ProfilePanel key={`${who}:${selected ?? "new"}`} api={api} dual={dual?.dual} openDual={() => setDualOpen(true)} profile={me} profiles={profiles} settings={settings} thread={current}
         folder={workspace?.path ?? null} tab={tab} setTab={setTab} close={() => setPanel(null)} changed={changed} reload={reload}
