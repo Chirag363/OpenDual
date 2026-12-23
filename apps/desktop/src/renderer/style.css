@@ -1119,10 +1119,15 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .screen-live:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .screen-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--text-3); font-size: 13px; line-height: 20px; text-align: center; }
 .screen-empty svg { width: 20px; height: 20px; stroke-width: 1.5; }
-.screen-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-inline: 8px; }
-.screen-status { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
+.screen-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 36px; padding-inline: 8px; }
+.screen-status { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
 .screen-status > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .screen-status strong { color: var(--text); font-size: 13px; line-height: 20px; font-weight: 500; }
+.lesson { padding-inline: 8px; }
+.lesson .settings-grid { margin: 0; }
+.panel-body .lesson p.panel-note { margin: 12px 0 0; }
+.lesson .screen-bar { margin-top: 12px; padding-inline: 0; }
+.lesson-steps { max-height: 160px; margin: 0; padding: 0 8px 0 32px; overflow: auto; color: var(--text-2); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .computer-modes { display: grid; margin: 0 8px; }
 .computer-modes button { padding: 0 8px; }
 .browser-bar { display: flex; flex-direction: column; gap: 4px; }

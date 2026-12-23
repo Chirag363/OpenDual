@@ -1,9 +1,10 @@
 // The Computer tab: a bot's own browser, live. The owner can watch it, take over, and choose when the bot may use it.
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
-import { ArrowLeft, ArrowRight, File, Globe, Hand, MonitorOff, Plus, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, File, Globe, GraduationCap, Hand, MonitorOff, Plus, RotateCw, X } from "lucide-react";
 import { BROWSER_HEIGHT, BROWSER_WIDTH, computerOf, type BrowserAction, type BrowserInput, type BrowserState, type CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
+import { plainSchedule, RepeatOptions, scheduleFor } from "./routines.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 
 const MODES = [
@@ -92,7 +93,64 @@ function Screen({ name, frame, control, act }: { name: string; frame: string; co
 
 const size = (bytes: number) => bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1_000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-export function Computer({ api, profile, widen, paused, server, stops, disabled, problem, change }: {
+/** What the bot is asked to do each time, from the steps the owner showed it. */
+export const taughtTask = (steps: string): string => `Do this in your browser, the way I showed you:
+${steps.split("\n").map((step) => step.trim()).filter(Boolean).map((step, index) => `${index + 1}. ${step}`).join("\n")}
+
+Pages change, so go by what each step is for. If a step is already done, such as signing in, go on with the next one. Then tell me the result.`;
+
+/** The steps the owner showed, for them to check, name and put on a schedule. */
+function Lesson({ api, profile, steps: shown, zone, forget, openChat }: {
+  api: DesktopApi; profile: CounterpartProfile; steps: string[]; zone?: string; forget: () => Promise<unknown>; openChat: (id: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState(shown.join("\n"));
+  const [clock, setClock] = useState("08:00");
+  const [repeat, setRepeat] = useState("*");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<{ id: string; chat: string }>();
+  const chat = useRef<string>(undefined);
+  const cron = scheduleFor(clock, repeat);
+  const run = async (work: () => Promise<unknown>, failure: string) => {
+    setBusy(true);
+    setError("");
+    try { await work(); } catch (cause) { setError(errorText(cause, failure)); } finally { setBusy(false); }
+  };
+  const save = () => run(async () => {
+    chat.current ??= (await api.create(name.trim(), profile.id)).id; // kept, so trying again makes no second chat
+    const { id } = await api.schedule(chat.current, { name: name.trim(), prompt: taughtTask(steps), cron, actions: true, timeZone: zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone });
+    setSaved({ id, chat: chat.current });
+  }, "Could not save the task.");
+  if (saved) return <section>
+    <h3>{name.trim()}</h3>
+    <p className="panel-note" role="status">Saved. {profile.name} does this {plainSchedule(cron).replace(/^./, (letter) => letter.toLowerCase())}, and writes in a chat of its own. Change or stop it in Automations.</p>
+    {error && <p role="alert" className="inline-error">{error}</p>}
+    <div className="screen-bar"><span className="screen-status" />
+      <button type="button" className="button button-line" disabled={busy} onClick={() => void run(forget, "That did not work.")}>Close</button>
+      <button type="button" className="button button-primary" disabled={busy} onClick={() => void run(async () => { await api.runRoutine(saved.id); await forget(); openChat(saved.chat); }, "Could not start it.")}>Try it now</button></div>
+  </section>;
+  return <section>
+    <h3>What you showed {profile.name}</h3>
+    <form className="lesson" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <fieldset disabled={busy}>
+        <div className="settings-grid">
+          <label className="routine-wide">Name<input required maxLength={200} value={name} placeholder="Download the sales report" onChange={(event) => setName(event.target.value)} /></label>
+          <label className="routine-wide">Steps, one on each line<textarea required rows={Math.min(12, Math.max(4, steps.split("\n").length))} maxLength={14_000} value={steps} onChange={(event) => setSteps(event.target.value)} /></label>
+          <label>Repeat<select value={repeat} onChange={(event) => setRepeat(event.target.value)}><RepeatOptions /></select></label>
+          <label>Time<input type="time" required value={clock} onChange={(event) => setClock(event.target.value)} /></label>
+        </div>
+        <p className="panel-note">Change anything that should differ each time, such as a date. {profile.name} still asks you before it buys, sends, deletes or agrees to anything.</p>
+        {error && <p role="alert" className="inline-error">{error}</p>}
+        <div className="screen-bar"><span className="screen-status" />
+          <button type="button" className="button button-line" onClick={() => void run(forget, "That did not work.")}>Discard</button>
+          <button className="button button-primary" disabled={!name.trim() || !steps.trim()}>Save</button></div>
+      </fieldset>
+    </form>
+  </section>;
+}
+
+export function Computer({ api, profile, widen, paused, server, stops, disabled, problem, zone, openChat, change }: {
   api: DesktopApi;
   profile: CounterpartProfile;
   /** Gives the panel room to use a page in, until control goes back. */
@@ -104,6 +162,8 @@ export function Computer({ api, profile, widen, paused, server, stops, disabled,
   stops: boolean;
   disabled: boolean;
   problem: string;
+  zone?: string;
+  openChat: (id: string) => void;
   change: (mode: "auto" | "browser" | "off") => void;
 }) {
   const { id, name } = profile;
@@ -161,8 +221,10 @@ export function Computer({ api, profile, widen, paused, server, stops, disabled,
   }, [owner, widen]);
   const take = async () => { await act({ type: "take" }); };
   const release = async () => { await act({ type: "release" }); };
+  const { lesson } = state ?? {};
+  const teaching = owner && lesson?.recording === true;
   const blank = !state?.address;
-  const status = !state?.open ? "Closed" : owner ? "You have control" : `${name} has control`;
+  const status = !state?.open ? "Closed" : teaching ? `Showing ${name} a task` : owner ? "You have control" : `${name} has control`;
 
   if (!state) return <div className="panel-body">{offline ? <p role="alert" className="inline-error">{offline}</p> : <SkeletonRows rows={3} label="Loading its browser" />}</div>;
   return <div className="panel-body">
@@ -176,12 +238,21 @@ export function Computer({ api, profile, widen, paused, server, stops, disabled,
           : <div className="screen screen-empty"><Globe aria-hidden="true" /><p>{state.open && !blank ? "Opening" : owner ? "Type an address or a search above to start"
             : mode === "off" ? "Its browser is off" : `Opens when ${name} needs a website`}</p></div>}
         <div className="screen-bar">
-          <span className="screen-status"><strong>{status}</strong>{owner && <span>{name} waits until you hand back</span>}</span>
-          {owner ? <button type="button" className="button button-primary" disabled={busy} onClick={() => void release()}>Hand back</button>
-            : mode !== "off" && <button type="button" className="button button-line" disabled={busy || disabled} onClick={() => void take()}><Hand aria-hidden="true" />Take control</button>}
+          <span className="screen-status"><strong>{status}</strong>{owner && <span>{teaching ? "Do it once, as you always do" : `${name} waits until you hand back`}</span>}</span>
+          {teaching && <button type="button" className="button button-line" disabled={busy} onClick={() => void act({ type: "release" }).then((done) => done && act({ type: "forget" }))}>Cancel</button>}
+          {owner ? <button type="button" className="button button-primary" disabled={busy} onClick={() => void release()}>{teaching ? "Done" : "Hand back"}</button>
+            : mode !== "off" && <>
+              {!lesson && <button type="button" className="button button-line" disabled={busy || disabled} onClick={() => void act({ type: "teach" })}><GraduationCap aria-hidden="true" />Teach a task</button>}
+              <button type="button" className="button button-line" disabled={busy || disabled} onClick={() => void take()}><Hand aria-hidden="true" />Take control</button></>}
         </div>
+        {teaching && <ol className="lesson-steps" aria-label="Steps so far" aria-live="polite">
+          {lesson.steps.map((step, index) => <li key={index}>{step}</li>)}
+          {lesson.steps.length === 0 && <li>Go to a page to start. Passwords and codes are never written down.</li>}
+        </ol>}
       </section>}
     {(error || problem || offline) && <p role="alert" className="inline-error">{error || problem || offline}</p>}
+
+    {lesson && !lesson.recording && <Lesson api={api} profile={profile} steps={lesson.steps} zone={zone} openChat={openChat} forget={() => send({ type: "forget" })} />}
 
     {state.available && <section>
       <h3>When to use it</h3>

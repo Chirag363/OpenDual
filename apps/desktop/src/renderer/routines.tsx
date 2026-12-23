@@ -24,6 +24,12 @@ export function scheduleFor(clock: string, repeat: string) {
   return `${minute} ${hour} * * ${repeat}`;
 }
 
+/** The choices of a "Repeat" list. */
+export const RepeatOptions = () => <>
+  <option value="*">Every day</option><option value="1-5">Weekdays</option>
+  {days.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
+</>;
+
 export function suggestion(template?: string) {
   if (template === "senior-developer") return { repeat: "5", prompt: "Draft a weekly project summary from our chat. Include progress, blockers and next steps." };
   if (template === "researcher") return { repeat: "1", prompt: "Summarize this week's research from our chat and list open questions." };
@@ -352,8 +358,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
           <textarea rows={3} required maxLength={event ? 2000 : 16000} value={prompt} onChange={(event) => { setEdited(true); setPrompt(event.target.value); }} />
         </label>
         {!event && <><label>Repeat<select value={repeat} onChange={(event) => setRepeat(event.target.value)}>
-          <option value="*">Every day</option><option value="1-5">Weekdays</option>
-          {days.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
+          <RepeatOptions />
           <option value="custom">Custom schedule…</option>
         </select></label>
           {repeat === "custom" ? <label>Cron expression
