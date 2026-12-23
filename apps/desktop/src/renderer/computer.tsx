@@ -131,6 +131,7 @@ function Lesson({ api, profile, steps: shown, zone, forget, saved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const chat = useRef<string>(undefined);
+  const made = useRef<Taught>(undefined);
   const cron = scheduleFor(clock, repeat);
   const run = async (work: () => Promise<unknown>, failure: string) => {
     setBusy(true);
@@ -139,8 +140,10 @@ function Lesson({ api, profile, steps: shown, zone, forget, saved }: {
   };
   const save = () => run(async () => {
     chat.current ??= (await api.create(name.trim(), profile.id)).id; // kept, so trying again makes no second chat
+    if (made.current) return void await forget(); // saved already, and only this part failed
     const { id } = await api.schedule(chat.current, { name: name.trim(), prompt: taughtTask(steps), cron, actions: true, timeZone: zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone });
-    saved({ id, chat: chat.current, name: name.trim(), cron });
+    made.current = { id, chat: chat.current, name: name.trim(), cron };
+    saved(made.current);
     await forget(); // now an automation, so it must not come back as something to save
   }, "Could not save the task.");
   return <section>
