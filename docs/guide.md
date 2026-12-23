@@ -62,6 +62,8 @@ Your Dual can search the web and open pages. To let a bot do it, open its panel,
 
 Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
 
+To compare many things, ask for a table: "find the head office, size and prices of these 20 companies". Your Dual sends out helpers that work side by side, up to 20 things at a time, and gives you one table with links to the pages it used. It takes a few minutes and a few searches for each thing.
+
 Only the question is sent for a search, not your chat.
 
 ## Your bots' browser

@@ -47,6 +47,8 @@ Ask for a document and a bot makes a real one, for example "write the offer lett
 
 Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
 
+To compare many things, ask for a table: "find the head office, size and prices of these 20 companies". Your Dual sends out helpers that work side by side, up to 20 things at a time, and gives you one table with links to the pages it used. It takes a few minutes and a few searches for each thing.
+
 Only the question is sent for a search, not your chat.` },
   { id: "browser", title: "Your bots' browser", text: `Your Dual has a private browser of its own for sites that need clicking, forms or a sign-in. It uses the Brave, Chrome or Edge already on this computer, in the background: your mouse, your tabs and your own sign-ins are not touched. On a server, the server needs one of those browsers.
 
