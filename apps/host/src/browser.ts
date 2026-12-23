@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { untilAborted } from "@opendual/core/guards";
 import { BROWSER_HEIGHT, BROWSER_WIDTH, type BrowserAction, type BrowserInput, type BrowserState, type BrowserView } from "@opendual/protocol";
 import type { BrowserContext, CDPSession, Dialog, Page } from "playwright-core";
 import { Lesson } from "./browser-lesson.ts";
@@ -75,6 +76,9 @@ export interface OpenBrowser {
   seenBy?: string;
   /** What the bot is doing right now, so the owner takes over after it and not in the middle. */
   step?: Promise<unknown>;
+  /** Tabs that read a page on the side, and whether the next tab to open is one. */
+  aside: Set<Page>;
+  openingAside?: boolean;
   /** What the bot's step did, in the owner's words, for the replay. */
   did?: string;
   /** Messages for the bot's next look: files that arrived, questions a page asked. */
@@ -87,6 +91,12 @@ export interface OpenBrowser {
   frame: { seq: number; jpeg: string };
   frameWaiters: Set<() => void>;
 }
+
+/** The tabs the owner and the bot work in, without one that only reads a page on the side. */
+export const tabsOf = (browser: Pick<OpenBrowser, "context" | "aside">): Page[] => browser.context.pages().filter((page) => !browser.aside.has(page));
+
+/** The browser is in use, so a page was not read on the side. It says nothing about the page. */
+export class BrowserBusy extends Error {}
 
 export class Browsers {
   readonly path: string | undefined;
@@ -116,16 +126,6 @@ export class Browsers {
   }
 
   private folder(bot: string, name: "profile" | "files"): string { return join(this.root, bot, name); }
-  private sitesFile(bot: string): string { return join(this.root, bot, "sites.json"); }
-
-  private savedSites(bot: string): string[] {
-    try {
-      const value: unknown = JSON.parse(readFileSync(this.sitesFile(bot), "utf8"));
-      return Array.isArray(value) ? value.filter((site) => typeof site === "string") : [];
-    } catch {
-      return []; // nothing saved yet
-    }
-  }
   private lessonFile(bot: string): string { return join(this.root, bot, "lesson.json"); }
 
   /** What the owner showed the bot. Finished steps are also on disk, so they outlast the host until they are saved or thrown away. */
@@ -150,6 +150,16 @@ export class Browsers {
     rmSync(this.lessonFile(bot), { force: true });
   }
 
+  private sitesFile(bot: string): string { return join(this.root, bot, "sites.json"); }
+
+  private savedSites(bot: string): string[] {
+    try {
+      const value: unknown = JSON.parse(readFileSync(this.sitesFile(bot), "utf8"));
+      return Array.isArray(value) ? value.filter((site) => typeof site === "string") : [];
+    } catch {
+      return []; // nothing saved yet
+    }
+  }
 
   private saveSites(bot: string, sites: string[]): void {
     mkdirSync(join(this.root, bot), { recursive: true });
@@ -242,18 +252,21 @@ export class Browsers {
     // A profile that was used before opens with one more empty tab.
     for (const extra of context.pages()) if (extra !== page && extra.url() === "about:blank") await extra.close().catch(() => {});
     const browser: OpenBrowser = {
-      bot, context, page, proxy, usedAt: Date.now(), notes: [], watchedAt: 0, frame: { seq: 0, jpeg: "" }, frameWaiters: new Set(),
+      bot, context, page, proxy, usedAt: Date.now(), notes: [], watchedAt: 0, frame: { seq: 0, jpeg: "" }, frameWaiters: new Set(), aside: new Set(),
     };
     context.pages().forEach((item) => this.follow(browser, item));
     context.on("page", (item) => {
+      if (browser.openingAside) { browser.openingAside = false; browser.aside.add(item); return; }
       this.follow(browser, item);
-      if (context.pages().length > MAX_TABS) { void item.close().catch(() => {}); return; }
+      if (tabsOf(browser).length > MAX_TABS) { void item.close().catch(() => {}); return; }
       browser.page = item; // a page opened by a click is where the work goes on
       browser.seenBy = undefined;
     });
     context.on("close", () => {
       proxy.close();
       browser.owner?.finish();
+      const lesson = this.lessons.get(bot);
+      if (lesson?.recording) { lesson.recording = false; this.keepLesson(bot, lesson); }
       if (this.live.get(bot) === browser) { this.live.delete(bot); this.opened.delete(bot); }
     });
     this.live.set(bot, browser);
@@ -263,10 +276,8 @@ export class Browsers {
 
   private follow(browser: OpenBrowser, page: Page): void {
     page.on("close", () => {
-      if (browser.page === page) browser.page = browser.context.pages().findLast((item) => !item.isClosed()) ?? page;
+      if (browser.page === page) browser.page = tabsOf(browser).findLast((item) => !item.isClosed()) ?? page;
       if (browser.dialog?.page() === page) browser.dialog = undefined;
-      const lesson = this.lessons.get(bot);
-      if (lesson?.recording) { lesson.recording = false; this.keepLesson(bot, lesson); }
       browser.seenBy = undefined;
     });
     // The bot's answer to a question is always no: yes could confirm something only the owner may. The owner answers for themselves.
@@ -313,7 +324,7 @@ export class Browsers {
     const lesson = this.lessonOf(bot);
     const base = { available: this.path !== undefined, sites: this.savedSites(bot), files, ...(lesson && { lesson: { recording: lesson.recording, steps: lesson.steps } }) };
     if (!browser) return { ...base, open: false, control: "bot", address: "", tabs: [] };
-    const tabs = await Promise.all(browser.context.pages().map(async (page) => ({
+    const tabs = await Promise.all(tabsOf(browser).map(async (page) => ({
       title: (await Promise.race([page.title().catch(() => ""), new Promise<string>((resolve) => { setTimeout(resolve, 500, ""); })])).slice(0, 200) || hostOf(page.url()) || "New tab",
       active: page === browser.page,
     })));
@@ -370,32 +381,55 @@ export class Browsers {
     }
   }
 
-  /** What a page says, read in a tab of its own that closes again. The page the bot is on stays as it was. */
+  /** What a page says, read in a tab of its own that closes again. The tabs the bot and the owner use stay as they are. */
   async readPage(bot: string, address: string, signal: AbortSignal): Promise<string> {
-    return this.serial(bot, async () => {
+    if (this.live.get(bot)?.owner) throw new BrowserBusy("The owner is using the browser.");
+    let begun = false;
+    let late = false;
+    const reading = this.serial(bot, async () => {
+      signal.throwIfAborted();
+      if (late) return ""; // whoever asked no longer waits
+      begun = true;
       const running = this.live.has(bot);
       const browser = await this.open(bot);
-      if (browser.owner) throw new Error("The owner is using the browser.");
-      const { page: before, seenBy } = browser;
       try {
-        return await this.bounded(browser, signal, async () => {
-          const page = await browser.context.newPage();
-          try {
-            const response = await page.goto(address, { waitUntil: "domcontentloaded" });
-            if (response && response.status() >= 400) throw new Error(`The site answered with error ${response.status()}.`);
-            await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
-            return await page.locator("body").innerText();
-          } catch (error) {
-            throw new Error(error instanceof Error && error.message.startsWith("The site") ? error.message : "The page could not be opened.");
-          } finally {
-            await page.close().catch(() => {});
-          }
-        });
+        return await this.readAside(browser, address, AbortSignal.any([signal, AbortSignal.timeout(STEP_MS)]));
       } finally {
-        if (!running && !browser.owner) await this.close(bot);
-        else if (!before.isClosed()) { browser.page = before; browser.seenBy = browser.owner ? undefined : seenBy; }
+        // Opened only for this, and nobody went on to use it.
+        if (!running && !browser.owner && browser.page.url() === "about:blank") await this.close(bot);
       }
     });
+    reading.catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const busy = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { if (!begun) { late = true; reject(new BrowserBusy("The browser was busy for too long.")); } }, STEP_MS);
+    });
+    try {
+      return await untilAborted(() => Promise.race([reading, busy]), signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Whatever this page does, only its own tab closes. */
+  private async readAside(browser: OpenBrowser, address: string, signal: AbortSignal): Promise<string> {
+    browser.openingAside = true;
+    const page = await browser.context.newPage().finally(() => { browser.openingAside = false; });
+    page.on("close", () => browser.aside.delete(page));
+    page.on("dialog", (dialog) => void dialog.dismiss().catch(() => {}));
+    page.on("download", (download) => void download.cancel().catch(() => {}));
+    try {
+      return await untilAborted(async () => {
+        const response = await page.goto(address, { waitUntil: "domcontentloaded" });
+        if (response && response.status() >= 400) throw new Error(`The site answered with error ${response.status()}.`);
+        await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+        return page.locator("body").innerText();
+      }, signal);
+    } catch (error) {
+      throw new Error(error instanceof Error && error.message.startsWith("The site") ? error.message : "The page could not be opened.");
+    } finally {
+      void page.close().catch(() => {});
+    }
   }
 
   private uncast(browser: OpenBrowser): void {
@@ -469,7 +503,7 @@ export class Browsers {
     const lesson = this.lessons.get(browser.bot);
     const goal = action.type === "go" ? webAddress(action.address) ?? `https://duckduckgo.com/?q=${encodeURIComponent(action.address)}` : "";
     if (lesson?.recording && action.type !== "input") {
-      const tab = action.type === "selectTab" ? browser.context.pages()[action.tab] : undefined;
+      const tab = action.type === "selectTab" ? tabsOf(browser)[action.tab] : undefined;
       await lesson.act(page, action, { address: goal, tab: await tab?.title().catch(() => ""), question: browser.dialog?.message() });
     }
     const quiet = () => {}; // a page that is slow or down shows as such in the picture
@@ -479,10 +513,10 @@ export class Browsers {
       case "forward": await page.goForward({ waitUntil: "commit" }).catch(quiet); break;
       case "reload": await page.reload({ waitUntil: "commit" }).catch(quiet); break;
       case "newTab": await browser.context.newPage(); break;
-      case "selectTab": browser.page = browser.context.pages()[action.tab] ?? page; await browser.page.bringToFront(); break;
+      case "selectTab": browser.page = tabsOf(browser)[action.tab] ?? page; await browser.page.bringToFront(); break;
       case "closeTab": {
-        if (browser.context.pages().length === 1) await browser.context.newPage(); // the browser closes with its last tab
-        await browser.context.pages()[action.tab]?.close();
+        if (tabsOf(browser).length === 1) await browser.context.newPage(); // the browser closes with its last tab
+        await tabsOf(browser)[action.tab]?.close();
         break;
       }
       case "input":
