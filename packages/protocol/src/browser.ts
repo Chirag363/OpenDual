@@ -56,6 +56,18 @@ export const browserStateSchema = z.object({
 });
 export type BrowserState = z.infer<typeof browserStateSchema>;
 
+/** What a bot did in its browser during one task, in order. `picture` names the page's picture right after, when there is one. */
+export const replaySchema = z.array(z.object({
+  at: z.number(),
+  did: z.string(),
+  site: z.string(),
+  /** Why there is no picture: the page held a password or card number, or did not answer. */
+  missing: z.enum(["private", "failed"]).optional(),
+  picture: z.string().regex(/^\d{1,3}\.jpg$/).optional(),
+}));
+export type Replay = z.infer<typeof replaySchema>;
+export const replayPictureSchema = z.object({ jpeg: z.string().nullable() });
+
 /** The state, with a new picture of the page when it changed since `after`. */
 export const browserViewSchema = browserStateSchema.extend({
   frame: z.object({ seq: z.int(), jpeg: z.string() }).optional(),
