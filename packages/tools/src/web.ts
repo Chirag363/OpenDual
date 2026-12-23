@@ -6,6 +6,7 @@ import { BlockList, isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import { z } from "zod";
+import { DOCUMENT_TYPES, documentText, MAX_DOCUMENT_BYTES } from "./documents/read.ts";
 
 const MAX_REDIRECTS = 5;
 
@@ -128,7 +129,7 @@ export function webFetchTool(options: WebFetchOptions = {}): Tool {
   const allowPrivate = options.allowPrivateNetwork ?? false;
   return defineTool({
     name: "web_fetch",
-    description: "Fetch a public web page by its address with GET and return its text. Sends nothing but the URL. Local and private network addresses are refused.",
+    description: "Fetch a public web page, or a PDF, Word, Excel or PowerPoint file, by its address with GET and return its text. Sends nothing but the URL. Local and private network addresses are refused.",
     // The URL itself leaves the machine, so this is not a plain read.
     actionClass: "external",
     input: z.object({ url: z.url({ protocol: /^https?$/ }).max(4000).describe("The full http or https URL") }),
@@ -145,6 +146,11 @@ export function webFetchTool(options: WebFetchOptions = {}): Tool {
           continue;
         }
         const type = response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() ?? "";
+        const kind = DOCUMENT_TYPES[type];
+        if (kind && status < 300) {
+          const { body, cut } = await readCapped(response, MAX_DOCUMENT_BYTES);
+          return `HTTP ${status} from ${target.href}\n\n${cut ? "Not shown: the file is too large to read." : await documentText(body, kind, signal)}`;
+        }
         if (type && !/^text\/|[/+](json|xml)$|^application\/(javascript|x-www-form-urlencoded)$/.test(type)) {
           response.destroy();
           return `HTTP ${status} from ${target.href}\nNot shown: the content type is ${type}, not text.`;
