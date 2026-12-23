@@ -42,6 +42,7 @@ flowchart TB
     CODEX["Codex process<br/>the ChatGPT plan as a model"]
     MEM["Memory<br/>owner.md · facts · compaction"]
     SCH["Scheduler<br/>reminders · routines · commitments"]
+    MTG["Meetings<br/>listens during a call"]
     TOOLS["Tools<br/>workspace · web · shell · MCP"]
     DB[("SQLite<br/>conversations · runs · messages · approvals<br/>events · settings · memory · routines")]
   end
@@ -54,6 +55,7 @@ flowchart TB
   end
   CXA["Codex<br/>ChatGPT plan"]
   MCPS["MCP servers"]
+  OM["OpenMeet<br/>a bot in Google Meet and Zoom calls"]
 
   DR -- IPC --> DM
   DM --> CRED
@@ -76,6 +78,8 @@ flowchart TB
   LOOP --> ANT & OAI & CMPAT & LOCAL
   CODEX --> CXA
   TOOLS --> MCPS
+  MTG -- "MCP: hears questions, passes on replies" --> OM
+  MTG -- "live turns · notes" --> ORCH
   RM --> MEM
   SCH -- "submit due runs" --> ORCH
   RM --> DB
@@ -94,6 +98,10 @@ flowchart TB
 - **Codex is a model provider.** With the owner's ChatGPT plan selected, each model call is a throwaway thread in their own Codex that gets OpenDual's instructions, history and tools. Tool calls come back to the agent loop, so approvals and limits apply. Codex's own tools, apps, MCP servers and file access are off, and an answer stops if Codex starts work of its own. Codex runs with its own folder inside OpenDual's data folder, so the sign-in, settings and notes of the owner's other Codex stay out of it.
 - **The host supplies adapters.** The run manager (`apps/host/src/run-manager.ts`) only wires them in: the SQLite run queue and log, the clock and ids, and memory (the owner profile and compacted history).
 - **Scheduled work joins the same queue.** Reminders, routines and follow-ups never call a runner directly. The scheduler submits them to the orchestrator next to the owner's messages.
+- **Meetings come through OpenMeet**, an MCP server the owner runs that puts a bot in Google Meet and Zoom calls. The host (`apps/host/src/meetings.ts`) does the listening itself, outside any model run, because a run that waits for questions ends at its repeat and time limits.
+  - **A question becomes a live turn** in a chat of its own for each call, and the host passes the reply back to be said aloud. Work the turn hands off reports back the same way.
+  - **Anyone in the call can start this work**, so it asks the owner before anything beyond a read, whatever the owner's Dual may do elsewhere. What the Dual remembers stays out of these prompts. When an answer draws on the owner's apps, files or memory, OpenMeet holds it until the owner releases it.
+  - **When the call ends** the Dual writes notes from the transcript, without tools. Later runs in that chat see the notes and not the transcript, and other chats see the first line under recent chats.
 - **Every interface talks only to the host.**
   - The desktop app and the terminal client connect over loopback with a token.
   - The phone goes through the companion over an end-to-end encrypted channel.
@@ -102,9 +110,10 @@ flowchart TB
 ### Where the current design falls short of the target
 
 - **Two lanes, no preemption.** Each conversation has a normal lane and a real-time lane, one run at a time in each. Owner speech takes the real-time lane, so a live reply never waits behind a long run. A live reply is not yet cut off when someone speaks.
-- **Runs start from four sources:** an owner message or speech, a scheduled routine, a hand-off from a live turn, and a new email from the Gmail watch. Meeting and proactive watcher triggers arrive with the work that needs them.
+- **Runs start from five sources:** an owner message or speech, a scheduled routine, a hand-off from a live turn, a new email from the Gmail watch, and a meeting the Dual is in. Proactive watcher triggers arrive with the work that needs them.
 - **App events are polled, not pushed.** Composio delivers app events only to a public webhook, and the host listens on loopback, so the host checks Gmail and Google Calendar every five minutes. Only those two apps are watched, and all calendar meetings share one conversation, so its prep cache holds the next meeting only.
-- **Meeting events are not handled yet.** The [presence API](presence-api.md) defines them. The real-time lane and the approval gate on hand-offs exist, but meeting turns reach them only with the Claude Meet integration.
+- **One question at a time in a meeting.** The next one waits until the live turn before it has answered, 20 seconds at most. Only the default Dual takes part in meetings, not its bots.
+- **The presence API's meeting events are not handled.** The [presence API](presence-api.md) defines them for a meeting app that calls the host. OpenMeet does not need them: the host calls it.
 - **Meetings are prepared only when the owner schedules them.** A meeting the owner (or the assistant, with approval) schedules is prepared 15 minutes before it starts, and live turns in its conversation read that cache. With the calendar watch on, meetings on Google Calendar are prepared the same way. Meeting transcripts and documents are not indexed yet.
 
 ---
@@ -121,7 +130,6 @@ flowchart TB
     PHONE["Phone apps<br/>Android · iOS planned"]
     TERM["Terminal"]
     VOICE["Voice<br/>planned"]:::planned
-    MEET["Meeting harness<br/>Claude Meet · separate project<br/>planned"]:::planned
   end
 
   subgraph edge["Network edge"]
@@ -157,15 +165,15 @@ flowchart TB
     LLM["Model providers<br/>Claude · OpenAI · compatible · local"]
     CXA["Codex<br/>ChatGPT plan"]
     APPS["Apps<br/>through Composio or official MCP servers"]
-    CALLS["Meetings<br/>Zoom · Meet · Teams"]
+    MEET["Meeting harness<br/>OpenMeet · separate project"]
+    CALLS["Meetings<br/>Zoom · Meet · Teams planned"]
   end
 
   DESK & TERM --> PAPI
   PHONE --> COMP --> PAPI
   RELAY -.-> COMP
   VOICE -.-> PAPI
-  MEET -.-> PAPI
-  MEET -.-> CALLS
+  MCPX --> MEET --> CALLS
   PAPI --> ORCH
   CLOCK --> ORCH
   PRO -.-> ORCH
@@ -191,7 +199,7 @@ flowchart TB
 | **Network edge** | `apps/companion`, later a relay | The only parts that face a network. They speak to paired devices over encrypted channels. |
 | **Presence API** | `apps/host` | [One contract](presence-api.md) for every presence. Events come in (a message, speech, "meeting started", "someone asked a question"). Actions go out (say, show, ask for approval). It translates events into orchestrator calls and runs no agent logic itself. |
 | **Orchestrator** | `packages/core` (harness) | Decides what happens. For each trigger it picks a lane, a runner and a model, and it manages priority, cancellation and sub-tasks. It is pure and portable, and uses the adapters it is given for storage and time. |
-| **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles live turns: owner speech now, meeting turns later. All of them share guards, policy and events. |
+| **Runners** | `packages/core` (harness) | They execute work. The agent loop handles normal runs. The real-time runner handles live turns: owner speech and questions in a meeting. All of them share guards, policy and events. |
 | **Memory** | Interface in the harness, storage in the host | Profile, facts and semantic retrieval behind one interface. The SQLite store and the vector index are host adapters. |
 | **Action layer** | `packages/tools`, the host | Built-in tools and the MCP client. Connectors arrive as MCP servers, so they inherit the same approvals. |
 | **Adapters** | `apps/host` | The SQLite run queue, the clock and scheduler storage, engine processes, and the database. These are the parts that depend on storage and the operating system. |
@@ -210,7 +218,7 @@ The orchestrator decides which runner handles a trigger, in which lane, with whi
 
 ### Runs start from anything
 
-Any trigger can start a run: a presence event, a schedule, a hand-off, and later a meeting event, a connector event such as a new email, or a proactive watcher. Every run goes through the orchestrator as one trigger type, gets the same guards, policy and run log, and records its origin. Adding a source means adding an origin, not changing the run manager.
+Any trigger can start a run: a presence event, a schedule, a hand-off, a question in a meeting, a connector event such as a new email, and later a proactive watcher. Every run goes through the orchestrator as one trigger type, gets the same guards, policy and run log, and records its origin. Adding a source means adding an origin, not changing the run manager.
 
 ### Real-time lane for meetings
 
@@ -254,7 +262,7 @@ A starting shape, to be refined:
 
 ### Permissions (deferred)
 
-Detailed permissions (per app, per person, disclosure, an audit trail) are deferred. One rule holds from the start: in meetings, the Dual does not speak or send anything external on its own. It suggests, and the owner confirms.
+Detailed permissions (per app, per person, disclosure, an audit trail) are deferred. One rule holds from the start: in meetings, the Dual sends nothing external on its own, and nothing it looked up in the owner's apps, files or memory is said before the owner released it. Whether it may answer from the conversation alone without asking is the owner's choice in OpenMeet, where asking first is the default.
 
 ---
 

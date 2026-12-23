@@ -34,6 +34,7 @@
 | 💬 **Chat that gets things done** | A desktop app and a terminal client. Replies stream in, and a run timeline shows every tool call, decision and outcome. |
 | 🧑‍💼 **One Dual, bots for each part of your work** | Say what you do, such as senior engineer, founder or sales. Your Dual takes on your standards and voice, and its bots each do one job: a code reviewer, a status reporter, an inbox sorter. |
 | ✋ **You choose what each bot can use** | A new bot that works with files, or whose job you describe yourself, can read and save in the one folder you choose. Apps and the web stay off until you turn them on. It uses what it has without asking again, and its activity shows everything it did. |
+| 🎙️ **Takes part in meetings** | Through [OpenMeet](https://github.com/Chirag363/OpenMeet), which you run yourself, your Dual joins Google Meet and Zoom calls. It answers aloud when someone says its name, and writes notes when the call ends. You choose whether it asks you before it speaks. [How to set it up](docs/guide.md#join-meetings) |
 | 🧠 **Personal memory** | An editable `owner.md` profile, facts it remembers, recalls and forgets on request, and automatic compaction of long conversations. |
 | ⏰ **Reminders and follow-ups** | "Remind me at…", scheduled routines, and a ledger of the commitments you made, with follow-up drafts for you to approve. |
 | 🛠️ **Tools and MCP** | A project folder you choose, for reading and saving files and reviewing code changes. Web search through your own model when it has one, web pages by address, a desktop shell tool, and any MCP server you add in Settings. |
@@ -150,6 +151,7 @@ flowchart LR
   end
   H --> M["Model providers<br/>Claude · OpenAI · ChatGPT plan · compatible · local"]
   H --> T["Tools<br/>workspace · web · shell · MCP"]
+  H --> O["OpenMeet<br/>Google Meet · Zoom"]
 ```
 
 For the full design, including where OpenDual is heading, see [docs/architecture.md](docs/architecture.md).
@@ -197,11 +199,10 @@ The stack is TypeScript (ESM) on Node.js 24, with pnpm workspaces, vitest, oxlin
 
 Beyond a meeting assistant. Beyond a chatbot.
 
-OpenDual brings the autonomy of personal AI agents like OpenManus, OpenClaw and Hermes together with interactive meeting experiences, in one open-source digital counterpart. Next on the way:
+OpenDual brings the autonomy of personal AI agents like OpenManus, OpenClaw and Hermes together with interactive meeting experiences, in one open-source digital counterpart. Your Dual already joins calls, answers in them and writes the notes. Next on the way:
 
-- **Live meeting participation:** Dual joins meetings alongside you, or on your behalf with your permission.
-- **Real-time interaction:** you talk with your agent during the meeting, not just after it.
-- **Intelligent follow-ups:** it captures decisions, summarizes discussions and acts on the next steps you approve.
+- **Proactive in the call:** it speaks up when it has something the discussion needs, not only when asked.
+- **Intelligent follow-ups:** it acts on the next steps you approve, straight from its notes.
 
 ## Status
 
