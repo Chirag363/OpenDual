@@ -23,6 +23,13 @@ export async function untilAborted<T>(operation: () => Promise<T>, signal: Abort
   }
 }
 
+/** Waits, or returns early when the signal aborts. */
+export async function pause(ms: number, signal: AbortSignal): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); }), whenAborted(signal)]);
+  clearTimeout(timer);
+}
+
 /** Stable key for "same tool, same input": object keys sorted, so key order never hides a repeat. */
 export function callKey(tool: string, input: unknown): string {
   const sorted = (value: unknown): unknown =>
@@ -33,12 +40,22 @@ export function callKey(tool: string, input: unknown): string {
   return `${tool}:${JSON.stringify(sorted(input))}`;
 }
 
+/** After this many other calls, repeating a read or a save is new work: files and pages change during a long task. */
+const REPEAT_WINDOW = 20;
+/** Even with new answers each time, one read may not repeat more than this many times the limit in a row. */
+const POLLING_FACTOR = 4;
+
+interface Repeats { count: number; total: number; at: number; forgets: boolean; result?: string }
+
 /** Per-run counters. `check*` returns the tripped guard with a reason, or undefined. */
 export class RunGuards {
   steps = 0;
+  inputTokens = 0;
   outputTokens = 0;
   private errorStreak = 0;
-  private readonly calls = new Map<string, number>();
+  private made = 0;
+  private refused = 0;
+  private readonly calls = new Map<string, Repeats>();
   private readonly deadlineAt: number;
   private readonly limits: Limits;
   private readonly now: () => number;
@@ -58,19 +75,40 @@ export class RunGuards {
   beforeTurn(): { guard: Outcome; detail: string } | undefined {
     if (this.steps >= this.limits.maxSteps) return { guard: "max_steps", detail: `${this.steps} steps` };
     if (this.outputTokens >= this.limits.maxOutputTokens) return { guard: "budget", detail: `${this.outputTokens} output tokens` };
+    if (this.inputTokens >= this.limits.maxInputTokens) return { guard: "budget", detail: `${this.inputTokens} input tokens` };
     return this.deadline();
   }
 
-  /** Counts a call; true when this exact call has now been made more times than allowed. */
-  repeated(tool: string, input: unknown): boolean {
-    const key = callKey(tool, input);
-    const count = (this.calls.get(key) ?? 0) + 1;
-    this.calls.set(key, count);
-    return count > this.limits.maxRepeatCalls;
+  /**
+   * Counts a call; true when this exact call repeats without progress and must not run again. `forgets` is for calls
+   * that are harmless to repeat later. One that reaches other people is counted for the whole run.
+   */
+  repeated(key: string, forgets: boolean): boolean {
+    this.made += 1;
+    for (const [known, seen] of this.calls) if (seen.forgets && this.made - seen.at > REPEAT_WINDOW) this.calls.delete(known);
+    const seen = this.calls.get(key) ?? { count: 0, total: 0, at: 0, forgets };
+    this.calls.set(key, { ...seen, forgets, count: seen.count + 1, total: seen.total + 1, at: this.made });
+    const over = seen.count >= this.limits.maxRepeatCalls || seen.total >= this.limits.maxRepeatCalls * POLLING_FACTOR;
+    if (over) this.refused += 1;
+    return over;
+  }
+
+  /** A read that answers something new is progress, so its repeats start over. */
+  answered(key: string, result: string): void {
+    const seen = this.calls.get(key);
+    if (!seen) return;
+    if (seen.result !== undefined && seen.result !== result) seen.count = 1;
+    seen.result = result;
+  }
+
+  /** The model keeps making calls that were refused as repeats. */
+  stuck(): { guard: Outcome; detail: string } | undefined {
+    return this.refused >= this.limits.maxRepeatCalls ? { guard: "loop_detected", detail: `${this.refused} repeated calls refused` } : undefined;
   }
 
   toolResult(isError: boolean): { guard: Outcome; detail: string } | undefined {
     this.errorStreak = isError ? this.errorStreak + 1 : 0;
+    if (!isError) this.refused = 0;
     return this.errorStreak >= this.limits.maxToolErrorStreak
       ? { guard: "tool_error_streak", detail: `${this.errorStreak} tool errors in a row` }
       : undefined;

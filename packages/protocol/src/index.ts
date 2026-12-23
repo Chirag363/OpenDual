@@ -162,6 +162,8 @@ export const runSchema = z.object({
   origin: runOriginSchema.catch({ type: "message" }),
   createdAt: timestamp, startedAt: timestamp.nullable(), finishedAt: timestamp.nullable(),
   outcome: hostOutcomeSchema.nullable(), error: z.string().nullable(),
+  /** How often the host took this run up again after a restart. */
+  resumes: z.int().positive().optional(),
 });
 export const approvalSchema = z.object({
   counterpart: z.object({ id: idSchema, name: z.string(), workspace: z.string().optional() }).optional(),

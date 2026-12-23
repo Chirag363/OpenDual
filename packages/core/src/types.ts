@@ -74,28 +74,43 @@ export class SearchFailed extends Error {
 export const NOT_SEARCHED = "The model did not search the web, so there is no result.";
 
 export interface Limits {
+  /** Model turns. Unlimited unless a run sets it, as live turns do. */
   maxSteps: number;
+  /** What the model may read and write in one task before it checks in with the owner. */
+  maxInputTokens: number;
   maxOutputTokens: number;
+  /** Time for the whole run. Unlimited unless a run sets it. */
   deadlineMs: number;
+  /** Time for one model call, so a dead connection cannot hold a run forever. */
+  turnTimeoutMs: number;
+  /** How often the same call may repeat without progress, and how many such calls are refused before the run ends. */
   maxRepeatCalls: number;
   maxToolErrorStreak: number;
   toolTimeoutMs: number;
   maxToolResultChars: number;
   maxTokensPerTurn: number;
+  /** A conversation this long is prepared again before the next model call, so its older steps can be summarized. */
+  maxHistoryChars: number;
 }
 
 /** Why a run ended at the limit the owner set for a counterpart. */
 export const DAILY_LIMIT = "This counterpart reached its daily token limit.";
 
+/** Why a long task stopped to check in. The owner can tell it to go on, which gives it the same room again. */
+export const TASK_PAUSED = "This task has used a lot of tokens, so it paused to check with you.";
+
 export const DEFAULT_LIMITS: Limits = {
-  maxSteps: 25,
-  maxOutputTokens: 200_000,
-  deadlineMs: 10 * 60_000,
+  maxSteps: Infinity,
+  maxInputTokens: 20_000_000,
+  maxOutputTokens: 500_000,
+  deadlineMs: Infinity,
+  turnTimeoutMs: 20 * 60_000,
   maxRepeatCalls: 3,
-  maxToolErrorStreak: 3,
-  toolTimeoutMs: 30_000,
+  maxToolErrorStreak: 10,
+  toolTimeoutMs: 120_000,
   maxToolResultChars: 20_000,
   maxTokensPerTurn: 64_000,
+  maxHistoryChars: 240_000,
 };
 
 export type EventSink = (event: RunEvent) => void;

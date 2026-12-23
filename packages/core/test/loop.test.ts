@@ -221,7 +221,9 @@ describe("tool errors", () => {
 describe("guards", () => {
   it("trips loop_detected on the same call repeated past the limit", async () => {
     const same = call({ name: "echo", input: { text: "a" } });
-    const { result, events } = await run([same, same, same, same, say("never")]);
+    // Three calls run, the next three are refused, and then the run ends.
+    const { result, events } = await run([same, same, same, same, same, same, say("never")]);
+    expect(events.filter((e) => e.type === "policy.decision")).toHaveLength(3);
     expect(result.outcome).toBe("loop_detected");
     expect(events.some((e) => e.type === "guard.tripped" && e.guard === "loop_detected")).toBe(true);
     // The blocked call still gets a result, so the conversation stays valid.
@@ -230,13 +232,13 @@ describe("guards", () => {
 
   it("treats the same input with different key order as a repeat", async () => {
     const turns = [{ text: "a", n: 1 }, { n: 1, text: "a" }].flatMap((input) => [call({ name: "echo", input }), call({ name: "echo", input })]);
-    const { result } = await run([...turns, say("x")], { limits: { maxRepeatCalls: 3 } });
+    const { result } = await run([...turns, ...turns, say("x")], { limits: { maxRepeatCalls: 3 } });
     expect(result.outcome).toBe("loop_detected");
   });
 
   it("trips tool_error_streak after consecutive failures", async () => {
     const fails = [1, 2, 3].map((n) => call({ name: "fail", input: { n } }));
-    const { result } = await run([...fails, say("never")]);
+    const { result } = await run([...fails, say("never")], { limits: { maxToolErrorStreak: 3 } });
     expect(result.outcome).toBe("tool_error_streak");
   });
 
@@ -264,6 +266,88 @@ describe("guards", () => {
     const { result, events } = await run([() => new Promise(() => {})], { limits: { deadlineMs: 25 } });
     expect(result.outcome).toBe("deadline");
     expect(events).toContainEqual(expect.objectContaining({ type: "guard.tripped", guard: "deadline" }));
+  });
+});
+
+describe("long tasks", () => {
+  const steps = (count: number) => Array.from({ length: count }, (_, n) => call({ name: "echo", input: { text: String(n) } }));
+
+  it("works through many steps to the end", async () => {
+    const { result } = await run([...steps(120), say("All done.")]);
+    expect(result).toMatchObject({ outcome: "done", text: "All done.", steps: 121 });
+  });
+
+  it("lets a read repeat while its answer changes, but not forever, and never a repeated send", async () => {
+    let n = 0;
+    let sent = 0;
+    const poll = defineTool({ name: "poll", description: "Check", actionClass: "read", input: z.object({}), run: () => `state ${++n}` });
+    const send = defineTool({ name: "send", description: "Send", actionClass: "external", input: z.object({}), run: () => `sent ${++sent}` });
+    const extra = { tools: [poll, send, echo], policy: { ...DEFAULT_POLICY, classes: { ...DEFAULT_POLICY.classes, external: "allow" as const } } };
+    expect((await run([...Array.from({ length: 10 }, () => call({ name: "poll", input: {} })), say("ok")], extra)).result.outcome).toBe("done");
+    expect(n).toBe(10);
+    expect((await run([...Array.from({ length: 30 }, () => call({ name: "poll", input: {} })), say("ok")], extra)).result.outcome).toBe("loop_detected");
+    // The same send stays counted however much other work lies between.
+    const between = Array.from({ length: 5 }, (_, round) => [call({ name: "send", input: {} }),
+      ...Array.from({ length: 25 }, (__, k) => call({ name: "echo", input: { text: `${round}-${k}` } }))]).flat();
+    expect((await run([...between, say("ok")], extra)).result.outcome).toBe("done");
+    expect(sent).toBe(3);
+  });
+
+  it("allows the same read again later in the task", async () => {
+    const again = call({ name: "echo", input: { text: "same" } });
+    const { result, events } = await run([...Array.from({ length: 5 }, () => [again, ...steps(21)]).flat(), say("ok")]);
+    expect(result.outcome).toBe("done");
+    expect(events.filter((e) => e.type === "tool.result" && e.isError)).toHaveLength(0);
+  });
+
+  it("waits out a model outage once work is under way, and only then", async () => {
+    const { result } = await run([...steps(1), { error: "503" }, { error: "503" }, say("Back.")], { retryDelaysMs: [1, 1] });
+    expect(result).toMatchObject({ outcome: "done", text: "Back." });
+    expect((await run([...steps(1), { error: "503" }, { error: "503" }, say("x")], { retryDelaysMs: [1] })).result.outcome).toBe("provider_error");
+    expect((await run([...steps(1), { error: "401", transient: false }, say("x")], { retryDelaysMs: [1] })).result.outcome).toBe("provider_error");
+    expect((await run([{ error: "503" }, say("x")], { retryDelaysMs: [1] })).result.outcome).toBe("provider_error");
+    expect((await run([{ error: "503" }, say("ok")], { retryDelaysMs: [1], resumed: true })).result.outcome).toBe("done");
+  });
+
+  it("ends a wait for the model at once when the owner stops", async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    const { result } = await run([...steps(1), { error: "503" }, say("x")], { retryDelaysMs: [60_000], signal: controller.signal });
+    expect(result.outcome).toBe("stopped");
+  });
+
+  it("gives up on a model call that never answers, and tries again", async () => {
+    const { result } = await run([...steps(1), () => new Promise(() => {}), say("Back.")], { retryDelaysMs: [1], limits: { turnTimeoutMs: 25 } });
+    expect(result).toMatchObject({ outcome: "done", text: "Back." });
+  });
+
+  it("says where things stand before it pauses, without running or saving another call", async () => {
+    const { result, provider, events } = await run([...steps(2), { text: "Two done, one left.", calls: [{ name: "echo", input: { text: "no" } }] }],
+      { wrapUp: true, limits: { maxOutputTokens: 20 } });
+    expect(result).toMatchObject({ outcome: "budget", text: "Two done, one left.", error: "This task has used a lot of tokens, so it paused to check with you." });
+    expect(result.added.at(-1)).toEqual({ role: "assistant", content: [{ type: "text", text: "Two done, one left." }] });
+    expect(JSON.stringify(provider.requests.at(-1)!.messages.at(-1))).toContain("must check in with the owner");
+    expect(events.filter((e) => e.type === "tool.call")).toHaveLength(2);
+    // Without that last turn it still pauses.
+    expect((await run(steps(2), { wrapUp: true, limits: { maxOutputTokens: 20 } })).result.outcome).toBe("budget");
+  });
+
+  it("prepares the history again when it has grown too long", async () => {
+    const saved: MessageParam[] = [...user];
+    let prepared = 0;
+    const { result, provider } = await run([...steps(6), say("ok")], {
+      limits: { maxHistoryChars: 600 },
+      onMessage: (message) => saved.push(message),
+      history: async () => (prepared++ ? [{ role: "user", content: "short" }, ...saved.slice(-2)] : [...saved]),
+    });
+    expect(result.outcome).toBe("done");
+    expect(prepared).toBeGreaterThan(1);
+    const last = provider.requests.at(-1)!.messages;
+    expect(last[0]).toEqual({ role: "user", content: "short" });
+    // Nothing is lost or sent twice after the switch.
+    const ids = last.flatMap((message) => Array.isArray(message.content) ? message.content.flatMap((block) => block.type === "tool_use" ? [block.id] : []) : []);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(last.at(-1)).toEqual(result.added.at(-2));
   });
 });
 
@@ -333,7 +417,7 @@ describe("review fixes", () => {
   it("does not let an owner refusal reset the error streak", async () => {
     const { result } = await run(
       [call({ name: "fail", input: { n: 1 } }), call({ name: "fail", input: { n: 2 } }), call({ name: "save", input: { text: "x" } }), call({ name: "fail", input: { n: 3 } }), say("never")],
-      { approver: async () => false },
+      { approver: async () => false, limits: { maxToolErrorStreak: 3 } },
     );
     expect(result.outcome).toBe("tool_error_streak");
   });
