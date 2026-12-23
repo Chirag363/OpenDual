@@ -25,7 +25,7 @@ import { DEFAULT_OPENAI_BASE_URL, OPENCODE_BASE_URL, embed, listModels, openCode
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
-import { loadTools, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
+import { loadTools, type LoadedServer, type LoadedTools, type McpTokenResolver } from "@opendual/tools";
 import { nameConnection, runAppTool } from "@opendual/tools/apps";
 import {
   createConversationSchema, createAppRoutineSchema, createRoutineSchema, routineEnabledSchema, updateRoutineSchema, cursorSchema, hostNonceSchema, idSchema, modelsRequestSchema,
@@ -224,19 +224,35 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       root: realpathSync(loaded.workspace),
       tools: loaded.tools.filter((tool) => FILE_TOOLS.includes(tool.name)),
     };
+    const ready = (server: LoadedServer) => ({ ...server, tools: server.tools.map(commitments) });
+    const servers = loaded?.servers.map(ready) ?? [];
     const grantable: Grantable | undefined = loaded && {
       unavailable: loaded.unavailable,
-      workspace, web: loaded.tools.filter((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing,
-      servers: loaded.servers.map((server) => ({ ...server, tools: server.tools.map(commitments) })),
+      workspace, web: loaded.tools.filter((tool) => tool.name === "web_fetch"), apps: loaded.apps, missing: loaded.missing, servers,
     };
-    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable }, token, store, release);
+    const lateServers = async (): Promise<Tool[]> => (await loaded?.retry() ?? []).flatMap((server) => {
+      servers.push(ready(server));
+      return servers.at(-1)!.tools;
+    });
+    return await listen({ ...options, tools: tools.map(commitments), scheduleClock, grantable, lateServers }, token, store, release);
   } catch (error) {
     await release();
     throw error;
   }
 }
 
-async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClock: SchedulerClock; grantable?: Grantable }, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
+/** How often MCP servers that did not answer are tried again. */
+const LATE_SERVERS_MS = 30_000;
+
+interface Prepared {
+  tools: readonly Tool[];
+  scheduleClock: SchedulerClock;
+  grantable?: Grantable;
+  /** The tools of MCP servers that were not up yet when this host started, such as one on this computer after a reboot. */
+  lateServers: () => Promise<Tool[]>;
+}
+
+async function listen(given: HostOptions & Prepared, token: string, store: SqliteStore, release: () => Promise<void>): Promise<OpenDualHost> {
   // Tools given to replace the defaults are the whole set, so only the default ones get a search; a stand-in wins.
   const search: Tool | undefined = given.grantable && !given.tools.some(({ name }) => name === WEB_SEARCH) ? webSearchTool({
     store, settings: () => settings(), provider: (current) => modelProvider(current),
@@ -326,8 +342,8 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     timeZone: () => settings().owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
   // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
-  const tools = options.grantable
-    ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : options.tools;
+  const tools: Tool[] = options.grantable
+    ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : [...options.tools];
   /** The default Dual is the owner's Dual itself: it leads the team and answers for all of its areas. */
   const mainIdentity = () => {
     const base = options.system ?? ASSISTANT_SYSTEM;
@@ -1009,6 +1025,7 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     now: () => options.scheduleClock.now(), redact: options.redactProviderError ?? secretRedactor(process.env),
   });
   let watchTimer: ReturnType<typeof setInterval> | undefined;
+  let lateTimer: ReturnType<typeof setInterval> | undefined;
   let stopScheduler: () => void;
   try {
     const listening = once(server, "listening");
@@ -1028,6 +1045,8 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();
+    lateTimer = setInterval(() => void options.lateServers().then((late) => tools.push(...late)), LATE_SERVERS_MS);
+    lateTimer.unref();
   } catch (error) {
     server.close();
     server.closeAllConnections();
@@ -1046,6 +1065,7 @@ async function listen(given: HostOptions & { tools: readonly Tool[]; scheduleClo
     close: () => closing ??= (async () => {
       stopScheduler();
       clearInterval(watchTimer);
+      clearInterval(lateTimer);
       indexer.close();
       summarizer?.close();
       learner?.close();
