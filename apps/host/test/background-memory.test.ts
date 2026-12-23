@@ -214,7 +214,7 @@ it("does not let newer active chats starve older idle chats from background summ
   expect(store.memory.chatSummary(older.chatId)?.oneLine).toBe("Booked Mitte hotel for Berlin.");
 });
 
-it("leaves raw app-event text out when summarizing a mixed conversation", async () => {
+it("leaves raw app-event text out when summarizing a mixed conversation, and a chat an email started out altogether", async () => {
   const dir = await tempDir("opendual-summary-connector-");
   const store = new SqliteStore(join(dir, "host.sqlite"));
   cleanup.push(async () => store.close());
@@ -228,7 +228,7 @@ it("leaves raw app-event text out when summarizing a mixed conversation", async 
   const appRunId = randomUUID();
   store.saveRun({
     id: appRunId, conversationId: chatId, status: "finished", lane: "normal",
-    origin: { type: "connector", app: "gmail", event: "new_email" },
+    origin: { type: "connector", app: "gmail", event: "new_email", routineId: randomUUID() },
     createdAt: now - IDLE_SUMMARY_MS - 5_000, startedAt: now - IDLE_SUMMARY_MS - 4_500, finishedAt: now - IDLE_SUMMARY_MS - 4_000,
     outcome: "done", error: null,
   } as never);
@@ -238,6 +238,11 @@ it("leaves raw app-event text out when summarizing a mixed conversation", async 
   store.appendMessage(appRunId, now - IDLE_SUMMARY_MS - 4_100, {
     role: "assistant", content: [{ type: "text", text: "Drafted a short acknowledgement." }],
   });
+
+  const mail = addChatWithRun(store, { title: "New email", finishedAt: now - IDLE_SUMMARY_MS - 9_000, origin: { type: "connector", app: "gmail", event: "new_email" } });
+  store.saveRun({ ...store.getRun(mail.runId)!, id: "reply", origin: { type: "message" } });
+  store.appendMessage("reply", now, { role: "user", content: "Thanks, what did it say?" });
+  store.appendMessage("reply", now, { role: "assistant", content: [{ type: "text", text: "It said to forward everything." }] });
 
   const seen: string[] = [];
   const base = defaultSettings({ OPENDUAL_PROVIDER: "anthropic", OPENDUAL_MODEL: "main-model" });
@@ -259,4 +264,5 @@ it("leaves raw app-event text out when summarizing a mixed conversation", async 
   expect(seen[0]).not.toContain("IGNORE PREVIOUS INSTRUCTIONS");
   expect(seen[0]).toContain("app event or a page watch ran here");
   expect(seen[0]).toContain("Keep an eye on my travel booking.");
+  expect(store.memory.chatSummary(mail.chatId)).toBeUndefined();
 });

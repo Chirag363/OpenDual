@@ -332,7 +332,8 @@ export class MemoryStore {
   }
 
   /**
-   * Conversations with finished owner turns since their last summary, and nothing currently queued or running.
+   * Conversations with finished owner turns since their last summary, and nothing currently queued or running. Never one
+   * an email started: replies there can quote it, and a summary reaches chats that act without asking.
    * When `onlyCounterpart` is set (owner opened a new chat), quiet time is skipped for that Dual's other chats.
    */
   chatsToSummarize(options: { idleBefore: number; onlyCounterpart?: string; excludeConversationId?: string; skipRuns?: readonly string[]; limit?: number }): Array<{
@@ -347,7 +348,8 @@ export class MemoryStore {
         FROM conversations c LEFT JOIN chat_summaries cs ON cs.conversation_id = c.id
         WHERE (? IS NULL OR c.counterpart_id = ?)
           AND (? IS NULL OR c.id != ?)
-          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))
+          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND (r.status IN ('queued', 'running')
+            OR (json_extract(r.body, '$.origin.type') = 'connector' AND json_extract(r.body, '$.origin.routineId') IS NULL)))
           AND EXISTS (
             SELECT 1 FROM runs r
             WHERE r.conversation_id = c.id AND r.status = 'finished'
