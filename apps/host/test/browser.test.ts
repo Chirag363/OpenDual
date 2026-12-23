@@ -10,7 +10,8 @@ import type { Tool } from "@opendual/core/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { guardedProxy } from "../src/browser-proxy.ts";
 import { Browsers, findBrowser, webAddress } from "../src/browser.ts";
-import { browserTools, commits, entersCommit, withoutValues, type Control } from "../src/browser-tools.ts";
+import { commits, entersCommit, type Control } from "../src/browser-controls.ts";
+import { browserTools, withoutValues } from "../src/browser-tools.ts";
 
 const pages: Record<string, string> = {
   "/": `<title>Shop</title><h1>Shop</h1><a href="/next">Order history</a><form action="/bought" method="post"><input name="note" aria-label="Note"><button>Place order</button></form>
