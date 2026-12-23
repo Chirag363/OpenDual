@@ -77,6 +77,8 @@ Open a bot's panel and choose **Computer** to watch it. There you can:
 - Choose when to use it: **Auto** uses connected apps first, **Browser** uses it for any website, **Off** turns it off. It is on for your Dual and off for your other bots until you turn it on.
 - Sign out of a site, see what it downloaded, or choose **Clear browser data**.
 
+To check what a bot did there, choose **Replay** next to its steps in the chat. It shows a picture of the page after each click and entry, with the time, and one from right before anything you said yes to. Pages with a password, code or card number in them get no picture. OpenDual keeps the last 20 tasks of each bot on this computer, and **Clear browser data** deletes them.
+
 When a site needs a sign-in, a code or a card number, the bot shows a card. Choose **Open browser**, do it yourself, then choose **Done**. The bot never sees passwords, and stays signed in for next time.
 
 It asks before it presses a button that buys, sends, posts, deletes or agrees to something. It recognizes those buttons by their words, so check on it when the stakes are high. It works only in tasks you start or schedule, not in ones started by an email or a meeting. It can't reach other devices on your network. Some sites refuse browsers like this one, it can't upload files yet, and the live view is only in the desktop app.
