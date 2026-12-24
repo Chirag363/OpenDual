@@ -1,16 +1,21 @@
+import type { CompanionClient } from "@opendual/companion-client";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { ChevronRight } from "lucide-react-native";
 import { BottomSheet, Button, Card, Header, ListRow, SegmentedControl } from "./components";
 import { ComputerList } from "./ComputerList";
 import type { Computers } from "./computers";
+import { NotesScreen } from "./NotesScreen";
 import { fonts, useTheme, type ThemePreference } from "./theme";
 import appConfig from "../app.json";
 
-export function SettingsScreen({ deviceName, computer, computers, onShow, onAdd, onUnpair }: {
-  deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
+export function SettingsScreen({ client, deviceName, computer, computers, onShow, onAdd, onUnpair }: {
+  client: CompanionClient; deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
 }) {
   const { tokens, preference, setPreference } = useTheme();
   const [confirming, setConfirming] = useState(false);
+  const [notes, setNotes] = useState(false);
+  if (notes) return <NotesScreen client={client} computer={computer} onBack={() => setNotes(false)} />;
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title="Settings" />
@@ -28,6 +33,9 @@ export function SettingsScreen({ deviceName, computer, computers, onShow, onAdd,
             System follows your phone’s light or dark setting.
           </Text>
         </View>
+        <Card>
+          <ListRow title="Notes for every bot" subtitle="How you like to work, and rules to follow" onPress={() => setNotes(true)} right={<ChevronRight size={18} color={tokens.text3} />} />
+        </Card>
         <Card>
           <ListRow title="This phone" subtitle={deviceName} />
           <ListRow title="Version" subtitle={appConfig.expo.version} />

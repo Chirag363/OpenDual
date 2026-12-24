@@ -131,7 +131,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
           computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
         {tab === "inbox" && <InboxScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain} />}
         {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} />}
-        {tab === "settings" && <SettingsScreen deviceName={computer.name} computer={computer.label} computers={computers}
+        {tab === "settings" && <SettingsScreen client={client} deviceName={computer.name} computer={computer.label} computers={computers}
           onShow={onShow} onAdd={onAdd} onUnpair={onRemove} />}
       </View>
       <TabBar tab={tab} setTab={setTab} pending={data.waiting.length} />
