@@ -24,16 +24,17 @@ function explain(error: unknown, action: string): string {
   return error instanceof Error ? error.message : `Could not ${action}.`;
 }
 
-export function ChatScreen({ client, conversation, counterpart, firstDraft = "", onBack, onUnpaired, onPart }: {
+export function ChatScreen({ client, conversation, counterpart, firstDraft = "", firstAttachments = [], onBack, onUnpaired, onPart }: {
   client: CompanionClient;
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
   /** A message to start with, for the owner to read and send. */
   firstDraft?: string;
+  firstAttachments?: Attachment[];
   onBack: () => void;
   onUnpaired: () => Promise<void>;
-  /** Opens the chat where another bot does its part. */
-  onPart?: (part: TeamPart) => void;
+  /** Opens the chat where another bot does its part, handing over what is not sent yet. */
+  onPart?: (part: TeamPart, unsent: { draft: string; attachments: Attachment[] }) => void;
 }) {
   const { tokens } = useTheme();
   const id = conversation.id;
@@ -47,7 +48,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const [unpaired, setUnpaired] = useState(false);
   const [timeline, setTimeline] = useState(false);
   /** What the owner has attached to the message being written, and why the last pick was refused. */
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>(firstAttachments);
   const [attachProblem, setAttachProblem] = useState("");
   const [attaching, setAttaching] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -271,7 +272,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
-          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart} />}
+          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>

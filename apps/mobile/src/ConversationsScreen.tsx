@@ -1,7 +1,7 @@
 import type { CompanionClient } from "@opendual/companion-client";
 import { CompanionError } from "@opendual/companion-client";
 import { dualGroups, mergeConversations, statusOf } from "@opendual/conversation";
-import { DEFAULT_COUNTERPART_ID, type Conversation } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Attachment, type Conversation } from "@opendual/protocol";
 import type { CompanionCounterparts, PhoneCounterpart } from "@opendual/protocol/companion";
 import { ChevronRight, Gauge, MessageSquarePlus, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,6 +23,7 @@ export interface OpenChat {
   counterpart: PhoneCounterpart;
   /** A message to start with. */
   draft?: string;
+  attachments?: Attachment[];
   /** The chat it was opened from, which Back returns to. */
   from?: OpenChat;
 }

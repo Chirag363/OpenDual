@@ -118,12 +118,13 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   if (chat) {
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        <ChatScreen key={chat.conversation.id} client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft}
+        <ChatScreen key={chat.conversation.id} client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft} firstAttachments={chat.attachments}
           onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain}
-          onPart={(part) => {
-            const counterpart = profileOf(data.people, part.counterpartId);
-            if (counterpart) setChat({ conversation: { id: part.conversationId, title: part.title }, counterpart, from: chat });
-          }} />
+          onPart={(part, unsent) => setChat({
+            conversation: { id: part.conversationId, title: part.title }, from: { ...chat, ...unsent },
+            // A bot archived since is no longer listed, but its chat still opens.
+            counterpart: profileOf(data.people, part.counterpartId) ?? { id: part.counterpartId, name: part.name, role: "", templateId: "custom", color: undefined, avatar: undefined },
+          })} />
       </View>
     );
   }
