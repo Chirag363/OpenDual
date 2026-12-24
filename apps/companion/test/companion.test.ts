@@ -423,6 +423,12 @@ describe("counterparts", () => {
     expect(bot).toMatchObject({ name: "Atlas", uses: { files: "none", web: false, browser: false, apps: [], servers: [] }, usage: { messages: 0 } });
     expect(JSON.stringify(bot)).not.toContain("private-model");
     expect(value("bot", await device.request({ op: "bot", counterpartId: DEFAULT_COUNTERPART_ID })).uses).toBeNull();
+    const helper = await host.request("/v1/counterparts", counterpartProfileSchema, {
+      id: crypto.randomUUID(), templateId: "custom", templateVersion: 1, name: "Helper", web: true, computer: "browser",
+      apps: [{ account: "ca_private", app: "gmail", label: "me@private.test", access: "read" }], servers: [{ name: "Context7", id: "0123456789abcdef0123456789abcdef" }],
+    });
+    expect(value("bot", await device.request({ op: "bot", counterpartId: helper.id })).uses)
+      .toEqual({ files: "none", web: true, browser: true, apps: [{ app: "gmail", access: "read" }], servers: ["Context7"] });
 
     const edit = { op: "changeBot", counterpartId: atlas.id, revision: bot.revision };
     for (const grant of [{ web: true }, { workspace: null }, { apps: [] }, { servers: [] }, { computer: "auto" }, { dailyTokens: null }, { model: { kind: "inherit" } }, { playbook: "" }]) {

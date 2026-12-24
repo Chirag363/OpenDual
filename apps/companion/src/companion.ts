@@ -9,8 +9,9 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, auditSchema, computerOf, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema, usageSchema, type CounterpartProfile, type Usage, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
-  streamEventSchema, appRoutinesSchema, inboxSchema, modelsSchema, ownerProfileSchema, settingsSchema, routineOverviewSchema, routineSchema,
+  activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema,
+  counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelsSchema, ownerProfileSchema, professionsSchema, routineOverviewSchema,
+  routineSchema, runsSchema, savedFactsSchema, settingsSchema, streamEventSchema, usageSchema, type CounterpartProfile, type Usage,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
 import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";

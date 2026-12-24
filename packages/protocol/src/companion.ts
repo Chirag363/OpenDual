@@ -86,7 +86,7 @@ export const phoneBotSchema = phoneCounterpartSchema.extend({
   /** Null for the default Dual, which uses everything by the owner's rules. */
   uses: z.object({
     files: z.enum(["none", "read", "write"]), web: z.boolean(), browser: z.boolean(),
-    apps: z.array(appGrantSchema.pick({ app: true, access: true })), servers: z.array(z.string()),
+    apps: z.array(z.object({ app: appGrantSchema.shape.app, access: appGrantSchema.shape.access })), servers: z.array(z.string()),
   }).nullable(),
   usage: usageSchema,
 });
