@@ -347,11 +347,15 @@ export class SqliteStore implements Store {
     // Keep queued messages out of earlier runs. A run without a model response stays visible in the transcript.
     // A run from the other lane that was queued later but finished before this one started happened first, so it
     // is history too. What strangers wrote reached only the tool-free draft it was for: later runs can have tools, so
-    // they see a note in its place. Compaction never advances past this run while it is unfinished, so nothing is skipped.
+    // they see a note in its place, and a meeting's notes without the transcript they were written from. Compaction never
+    // advances past this run while it is unfinished, so nothing is skipped.
     return this.db.prepare(`
       SELECT m.id, m.run_id, m.created_at, CASE
         WHEN m.role = 'user' AND r.id != current.id AND (json_extract(r.body, '$.origin.page') IS NOT NULL
           OR (json_extract(r.body, '$.origin.type') = 'connector' AND json_extract(r.body, '$.origin.routineId') IS NOT NULL)) THEN ?
+        WHEN m.role = 'user' AND r.id != current.id AND json_extract(r.body, '$.origin.event') = 'meeting_ended' THEN
+          json_set(m.body, '$.content', substr(json_extract(m.body, '$.content'), 1, instr(json_extract(m.body, '$.content'), '<transcript>') - 1)
+            || '(The transcript is left out here.)')
         ELSE m.body END AS body
       FROM messages m
       JOIN runs r ON r.id = m.run_id

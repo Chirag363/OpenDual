@@ -13,6 +13,7 @@ import { CONNECT_APP } from "@opendual/protocol/connect";
 import { SELF_TOOLS } from "./self.ts";
 import { draftBlock } from "./app-routines.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
+import { meetingRun } from "./meetings.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
@@ -90,6 +91,16 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       }
       // Only the owner's own message can lead to a new Dual or a new connection: not an email, a schedule or a hand-off.
       const unattended = run.origin.type === "message" ? defaults : defaults.filter(({ name }) => name !== PROPOSE_COUNTERPART && name !== CONNECT_APP);
+      const meeting = scope.tools ? undefined : meetingRun(store, run, unattended);
+      if (meeting) {
+        // Anyone in the call can start this, so it asks the owner before anything beyond a read. What the Dual remembers
+        // stays out of the prompt too: it has to look that up, and the owner releases what it found (see meetings.ts).
+        const sections = options.prompt({ ...scope, conversationId: run.conversationId }).filter(({ id }) => id !== "known" && id !== "recentChats");
+        return {
+          ...scope, settings: { ...scope.settings, policy: { ...scope.settings.policy, autoApprove: false } },
+          tools: meeting.tools, system: promptText(withRun(sections, meeting.note)),
+        };
+      }
       const scheduledActions = run.origin.type === "schedule" && run.origin.kind === "cron" && run.origin.actions && !run.origin.draftOnly && !run.origin.saves;
       const scheduledDraft = run.origin.type === "schedule" && run.origin.kind === "cron" && !scheduledActions && (scope.tools || run.origin.draftOnly || run.origin.saves);
       const appDraft = run.origin.type === "connector" && run.origin.routineId;

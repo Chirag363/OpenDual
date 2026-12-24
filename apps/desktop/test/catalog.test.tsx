@@ -27,12 +27,14 @@ it("has a logo and a safe address for every MCP server", () => {
   expect(mcpPresets.filter((preset) => !logoOf(presetLogo(preset)))).toEqual([]);
   for (const { name, url, token, tokenUrl } of mcpPresets) {
     expect(name).toMatch(/^[A-Za-z0-9-]{1,32}$/); // what the host accepts
-    expect(new URL(url).protocol).toBe("https:");
+    if (url) expect(new URL(url).protocol).toBe("https:");
     if (token !== "none") expect(tokenUrl, name).toMatch(/^https:/);
   }
   expect(findServers("payments").map(({ name }) => name)).toEqual(["stripe"]);
   expect(presetOf("https://mcp.stripe.com")?.name).toBe("stripe");
-  expect(presetOf("https://example.com/stripe")).toBeUndefined();
+  expect(presetOf("https://example.com/stripe", "stripe")).toBeUndefined();
+  // OpenMeet runs wherever its owner put it, so it is known by its name.
+  expect(presetOf("https://meet.example.com/mcp", "openmeet")?.title).toBe("OpenMeet");
 });
 
 it("puts the search above the lists on both screens", () => {

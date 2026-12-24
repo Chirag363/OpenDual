@@ -7,6 +7,7 @@ import type { Trigger } from "@opendual/core/orchestrator";
 import { DEFAULT_COUNTERPART_ID, type Meeting, type Run, type Settings } from "@opendual/protocol";
 import { MAX_PENDING_REMINDERS, MEETING_PREP_LEAD_MS } from "./scheduling.ts";
 import { DraftStore } from "./draft-store.ts";
+import type { MeetingState } from "./meetings.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /** How often the host checks. ponytail: one pace for every watch; give each its own if a quota gets tight. */
@@ -97,7 +98,7 @@ export function newEmailRequest(emails: readonly Email[]): string {
     + `\n<emails>\n${JSON.stringify(emails, null, 1).replaceAll("<", "&lt;")}\n</emails>`;
 }
 
-type WatchKind = "email" | "calendar";
+type WatchKind = "email" | "calendar" | `meeting:${string}`;
 
 /** The email watch's state: when it was turned on, the emails it already put in front of a run, and its runs. */
 interface EmailState { since: number; seen: string[]; lastRun?: string; runs?: number[] }
@@ -116,6 +117,7 @@ export class WatchStore {
 
   get(kind: "email"): EmailState | undefined;
   get(kind: "calendar"): CalendarState | undefined;
+  get(kind: `meeting:${string}`): MeetingState | undefined;
   get(kind: WatchKind): unknown {
     const row = this.db.prepare("SELECT state FROM app_watches WHERE kind = ?").get(kind);
     return row && JSON.parse(String(row.state));
@@ -123,6 +125,7 @@ export class WatchStore {
 
   save(kind: "email", state: EmailState): void;
   save(kind: "calendar", state: CalendarState): void;
+  save(kind: `meeting:${string}`, state: MeetingState): void;
   save(kind: WatchKind, state: unknown): void {
     this.db.prepare("INSERT INTO app_watches (kind, state) VALUES (?, ?) ON CONFLICT(kind) DO UPDATE SET state = excluded.state")
       .run(kind, JSON.stringify(state));
