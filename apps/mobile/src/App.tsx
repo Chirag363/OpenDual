@@ -17,11 +17,12 @@ import { addComputer, loadComputers, removeComputer, showComputer, type Computer
 import { ComputerList } from "./ComputerList";
 import { Banner, BottomSheet, SkeletonRows } from "./components";
 import { ConversationsScreen, useConversationsData, type OpenChat } from "./ConversationsScreen";
+import { InboxScreen } from "./InboxScreen";
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
 import { SetupScreen, type SetupDone } from "./SetupScreen";
-import { InboxScreen, SettingsScreen } from "./SecondaryScreens";
+import { SettingsScreen } from "./SecondaryScreens";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -116,7 +117,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain}
           computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
-        {tab === "inbox" && <InboxScreen data={data} onOpen={setChat} onUnpair={onPairAgain} />}
+        {tab === "inbox" && <InboxScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain} />}
         {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} />}
         {tab === "settings" && <SettingsScreen deviceName={computer.name} computer={computer.label} computers={computers}
           onShow={onShow} onAdd={onAdd} onUnpair={onRemove} />}
