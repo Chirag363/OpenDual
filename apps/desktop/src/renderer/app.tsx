@@ -13,7 +13,7 @@ import { MessageActions } from "./message-actions.tsx";
 import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
-import { ModelPicker } from "./model-picker.tsx";
+import { ModelPicker, serviceIn } from "./model-picker.tsx";
 import { PanelEdge, ROOMY_WIDTH, savedPanelWidth, savePanelWidth } from "./panel-edge.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
@@ -22,9 +22,11 @@ import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
+import { TeamCard } from "./team-card.tsx";
+import { ComposerUsage } from "./usage.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
-import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, offeredConnections, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";
@@ -49,6 +51,8 @@ const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_C
 export function App({ api }: { api: DesktopApi }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [who, setWho] = useState(savedWho);
+  const whoNow = useRef(who);
+  useEffect(() => { whoNow.current = who; }, [who]);
   const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
   const activity = inbox.active;
   const [seen, setSeen] = useState(savedSeen);
@@ -233,8 +237,8 @@ export function App({ api }: { api: DesktopApi }) {
   const pick = (lane: Run["lane"], status: Run["status"]) => current.runs.find((run) => run.lane === lane && run.status === status);
   const active = pick("normal", "running") ?? pick("normal", "queued") ?? pick("realtime", "running") ?? pick("realtime", "queued");
   const chronicle = [...current.runs].sort((left, right) => left.createdAt - right.createdAt);
-  /** Everything in a chat an email or a meeting started asks each time, so its questions offer no standing permission. */
-  const othersIn = chronicle.some(({ origin }) => fromOthers(origin));
+  /** Everything in a chat an email, a meeting or another bot started asks each time, so its questions offer no standing permission. */
+  const othersIn = chronicle.some(({ origin }) => fromOthers(origin) || origin.type === "team");
   const empty = !chronicle.length && !current.messages.length;
 
   function updateDraft(text: string) {
@@ -312,10 +316,12 @@ export function App({ api }: { api: DesktopApi }) {
       if (!id) {
         const title = (draft.trim() || attachments[0]?.name || "New conversation").replace(/\s+/g, " ").slice(0, 72);
         const created = await api.create(title, who);
-        setConversations((items) => mergeConversations(items, [created]));
+        // The owner may have gone to another bot meanwhile; its list and its open chat stay as they are.
+        const here = whoNow.current === who;
+        if (here) setConversations((items) => mergeConversations(items, [created]));
         setDrafts((items) => ({ ...items, [created.id]: draft, [draftKey]: items[draftKey] === draft ? "" : items[draftKey] ?? "" }));
         id = created.id;
-        select((currentId) => currentId ?? created.id);
+        if (here) select((currentId) => currentId ?? created.id);
       }
       const pendingModel = draftModels[draftKey];
       if (pendingModel) {
@@ -463,8 +469,8 @@ export function App({ api }: { api: DesktopApi }) {
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
-        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
-        edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} />
+        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
+        edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} usage={() => setSettingsOpen("spending")} />
 
       <main className="chat">
         <header className="chat-heading">
@@ -514,6 +520,7 @@ export function App({ api }: { api: DesktopApi }) {
                 })}
                 <Reply profile={me} name={name}>
                   {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)} />}
+                  {askedTeam(current.events, run.id) && <TeamCard api={api} runId={run.id} live={run.status !== "finished"} profiles={profiles} open={openChat} />}
                   {answers.map((message) => <div key={message.id}>
                     <MessageMarkdown text={message.text} openLink={openLink} />
                     {run.status === "finished" && <MessageActions api={api} message={message}
@@ -595,6 +602,7 @@ export function App({ api }: { api: DesktopApi }) {
                   pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
                   savedProfile={changed} reload={reload} openSettings={() => setSettingsOpen("model")}
                   savedChat={(saved) => { setDraftModels((items) => ({ ...items, [saved.id]: undefined })); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
+                {me && settings && <ComposerUsage api={api} service={serviceIn(me, draftModels[draftKey] ?? chat?.model, settings).id} working={Boolean(active)} open={() => setSettingsOpen("spending")} />}
               </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}

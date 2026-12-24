@@ -1,12 +1,12 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, approvalPreview, approvalTitle, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, timeLeft, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageLow, usageRows, words, workSteps, type Thread,
 } from "@opendual/conversation";
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft, Check, Copy, FileText, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, Copy, FileText, Gauge, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from "react-native";
@@ -24,14 +24,17 @@ function explain(error: unknown, action: string): string {
   return error instanceof Error ? error.message : `Could not ${action}.`;
 }
 
-export function ChatScreen({ client, conversation, counterpart, firstDraft = "", onBack, onUnpaired }: {
+export function ChatScreen({ client, conversation, counterpart, firstDraft = "", firstAttachments = [], onBack, onUnpaired, onPart }: {
   client: CompanionClient;
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
   /** A message to start with, for the owner to read and send. */
   firstDraft?: string;
+  firstAttachments?: Attachment[];
   onBack: () => void;
   onUnpaired: () => Promise<void>;
+  /** Opens the chat where another bot does its part, handing over what is not sent yet. */
+  onPart?: (part: TeamPart, unsent: { draft: string; attachments: Attachment[] }) => void;
 }) {
   const { tokens } = useTheme();
   const id = conversation.id;
@@ -45,10 +48,11 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const [unpaired, setUnpaired] = useState(false);
   const [timeline, setTimeline] = useState(false);
   /** What the owner has attached to the message being written, and why the last pick was refused. */
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>(firstAttachments);
   const [attachProblem, setAttachProblem] = useState("");
   const [attaching, setAttaching] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [modelChanges, setModelChanges] = useState(0);
   const cursor = useRef(0);
   const unpairedRef = useRef(false);
   const list = useRef<FlatList<Run>>(null);
@@ -254,7 +258,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, minHeight: 48, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
         <Text style={{ flex: 1, color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
-        <ChatModel client={client} conversationId={id} name={counterpart.name} />
+        {!unpaired && <ChatUsage key={`${id}:${modelChanges}`} client={client} conversationId={id} again={active?.id} />}
+        <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
       </View>
       {problem ? (
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
@@ -269,7 +274,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
-          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide}
+          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart && ((part) => onPart(part, { draft, attachments }))} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
@@ -393,9 +398,67 @@ function UserAttachments({ attachments }: { attachments: readonly Attachment[] }
   );
 }
 
+/** A button that opens what is left of the AI service this chat uses. `again` changes when it is worth another look. */
+function ChatUsage({ client, conversationId, again }: { client: CompanionClient; conversationId: string; again: string | undefined }) {
+  const { tokens } = useTheme();
+  const [usage, setUsage] = useState<ServiceUsage>();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let current = true;
+    // One that fails, or a computer too old to be asked about one chat, leaves it as it was. The Usage page says why.
+    void client.call({ op: "usage", conversationId }).then(([found]) => { if (current && found) setUsage((last) => keepLimits(last, found, Date.now())); }).catch(() => {});
+    return () => { current = false; };
+  }, [client, conversationId, again]);
+  if (!usage) return null;
+  const low = usageLow(usage);
+  const words = { color: tokens.text, fontSize: 15, fontFamily: fonts.medium };
+  return <>
+    <Pressable accessibilityRole="button" accessibilityLabel={low ? "Usage in this chat, running low" : "Usage in this chat"} onPress={() => setOpen(true)}
+      style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+      <Gauge size={18} color={low ? tokens.warn : tokens.text2} />
+    </Pressable>
+    <BottomSheet visible={open} title={usage.name} onClose={() => setOpen(false)}>
+      {usageRows(usage, Date.now()).map(({ label, value, note }, index) => <View key={index} accessible accessibilityLabel={`${label}: ${value}. ${note ?? ""}`}
+        style={{ flexDirection: "row", justifyContent: "space-between", gap: 12, minHeight: 48, alignItems: "center" }}>
+        <View style={{ flexShrink: 1 }}>
+          <Text style={words}>{label}</Text>
+          {note ? <Text style={{ color: tokens.text2, fontSize: 13, lineHeight: 19, fontFamily: fonts.sans }}>{note}</Text> : null}
+        </View>
+        <Text style={words}>{value}</Text>
+      </View>)}
+    </BottomSheet>
+  </>;
+}
+
+/** Who does what in a request that was shared out. Each part opens the chat it is done in, where its questions are. */
+function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; runId: string; live: boolean; onPart?: (part: TeamPart) => void }) {
+  const { tokens } = useTheme();
+  const [parts, setParts] = useState<TeamPart[]>([]);
+  useEffect(() => {
+    let current = true;
+    // A read that fails leaves the last known state; the next one, a moment later, puts it right.
+    const read = () => void client.call({ op: "team", runId }).then((found) => { if (current) setParts(found); }).catch(() => {});
+    read();
+    const timer = live ? setInterval(read, 4_000) : undefined;
+    return () => { current = false; clearInterval(timer); };
+  }, [client, runId, live]);
+  return parts.map((part) => (
+    <Pressable key={part.runId} accessibilityRole="button" accessibilityLabel={`${part.name}: ${part.title}. ${teamStates[part.state]}`} disabled={!onPart} onPress={() => onPart?.(part)}
+      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, backgroundColor: tokens.surface }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{part.name}</Text>
+        <Text numberOfLines={2} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{part.title}</Text>
+      </View>
+      <Text style={{ color: part.state === "waiting" || part.state === "failed" ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.semiBold }}>{teamStates[part.state]}</Text>
+    </Pressable>
+  ));
+}
+
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
-function Turn({ run, thread, name, decide, resume, resuming }: {
+function Turn({ run, thread, name, decide, team, resume, resuming }: {
   run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void>;
+  /** Who does what, shown when it gave parts to other bots. */
+  team: ReactNode;
   /** Tells it to go on with unfinished work. */
   resume?: () => void; resuming: boolean;
 }) {
@@ -425,6 +488,7 @@ function Turn({ run, thread, name, decide, resume, resuming }: {
             </View>
           );
       })}
+      {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {[...answers, ...(partial ? [partial] : [])].map((text, index) => (
         <View key={index} style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>
@@ -529,11 +593,17 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
           </Pressable>}
         </>
       )}
+      {pending && approval.forChat && (
+        <View style={{ gap: 6 }}>
+          <Button label="Allow all for this session" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("approve_chat")} />
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{ALLOW_ALL_NOTE}</Text>
+        </View>
+      )}
       {pending && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
           <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? `Expires in ${timeLeft(seconds)}` : "Expiring"}</Text>
-          <Button label="Decline" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
-          <Button label="Approve" disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
+          <Button label="No" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
+          <Button label={proposal ? "Approve" : approval.tool === "browser_sign_in" ? "Done" : "Allow only for this command"} disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
         </View>
       )}
       {problem ? <Text style={{ color: tokens.warn, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20 }}>{problem}</Text> : null}

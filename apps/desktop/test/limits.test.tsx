@@ -15,7 +15,7 @@ it("offers to always allow only a named folder inside the project", () => {
 
 it("says what was done, what was not, and what decided it", () => {
   const entry: AuditEntry = { seq: 1, at: 1, conversationId: id, title: "Chat", tool: "write_file", input: { path: "a/b.md" }, origin: "schedule", result: "allowed", grant: "a", outcome: "done" };
-  expect([auditTitle(entry, "Dev"), auditNote(entry)]).toEqual(["Wrote a/b.md", { text: "Always allowed in a", warn: false }]);
+  expect([auditTitle(entry, "Dev"), auditNote(entry)]).toEqual(["Wrote a/b.md", { text: "You allowed this in a", warn: false }]);
   expect(auditNote({ ...entry, grant: undefined, result: "approved", outcome: undefined }).text).toBe("You approved it · It may not have finished");
   expect(auditNote({ ...entry, outcome: "failed" }).warn).toBe(true);
   const refused = { ...entry, result: "rejected", grant: undefined, outcome: undefined };

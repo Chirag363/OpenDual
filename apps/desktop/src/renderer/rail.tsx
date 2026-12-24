@@ -1,4 +1,4 @@
-import { Archive, CalendarClock, ChevronRight, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, SquarePen, UserRoundCog } from "lucide-react";
+import { Archive, CalendarClock, ChevronRight, Gauge, Inbox, MessageSquare, Monitor, Pencil, Plus, Server, Settings as SettingsIcon, UserRoundCog } from "lucide-react";
 import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState, RemoteState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
@@ -12,7 +12,7 @@ export function unread(id: string, recent: InboxFeed["recent"], seenAt: number):
   return recent.some((item) => item.counterpartId === id && item.finishedAt > seenAt);
 }
 
-export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, dual, openDual, edit, archive, settings, computers, switchComputer, addComputer }: {
+export function Rail({ profiles, who, activity, recent, seen, conversations, selected, connection, inboxOpen, inbox, routines, switchTo, openChat, newChat, create, dual, openDual, edit, archive, settings, usage, computers, switchComputer, addComputer }: {
   profiles: CounterpartProfile[];
   who: string;
   activity: Activity[];
@@ -27,7 +27,8 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   routines: () => void;
   switchTo: (id: string) => void;
   openChat: (counterpartId: string, conversationId: string | null) => void;
-  newChat: () => void;
+  /** Starts a new chat with this bot. */
+  newChat: (id: string) => void;
   /** Adds a bot, in this area when one is given. */
   create: (areaId?: string) => void;
   dual: DualState | null | undefined;
@@ -36,6 +37,8 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   edit: (id: string) => void;
   archive: (id: string) => void;
   settings: () => void;
+  /** What is left of each AI service. */
+  usage: () => void;
   /** This computer and the servers saved here; absent until loaded. */
   computers?: RemoteState;
   switchComputer: (id: string | null) => void;
@@ -68,6 +71,8 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
           {profile.id !== DEFAULT_COUNTERPART_ID && <button type="button" className="icon-button small-icon" aria-label={`Archive ${profile.name}`} title="Archive"
             onClick={() => archive(profile.id)}><Archive aria-hidden="true" /></button>}
         </span>
+        <button type="button" className="icon-button small-icon row-new" aria-label={`New chat with ${profile.name}`} title={`New chat with ${profile.name}`}
+          onClick={() => newChat(profile.id)}><Plus aria-hidden="true" /></button>
       </div>
     );
   };
@@ -79,6 +84,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
         <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length > 0 && `${waiting.length} waiting`}</span>
       </button>
       <button type="button" className="inbox-link" onClick={routines}><CalendarClock aria-hidden="true" /><span>Automations</span></button>
+      <button type="button" className="inbox-link" onClick={usage}><Gauge aria-hidden="true" /><span>Usage</span></button>
 
       <div className="sidebar-scroll">
       <div className="sidebar-label sidebar-label-row">Your Dual
@@ -108,7 +114,6 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </details>}
 
       <div className="sidebar-label">Chats with {current?.name ?? "OpenDual"}</div>
-      <button type="button" className="new-chat" onClick={newChat}><SquarePen aria-hidden="true" />New chat</button>
       <nav className="conversation-list" aria-label="Conversation history">
         {conversations.map((conversation) => (
           <button type="button" key={conversation.id} className="conversation-link" aria-current={selected === conversation.id ? "page" : undefined} onClick={() => openChat(who, conversation.id)}>

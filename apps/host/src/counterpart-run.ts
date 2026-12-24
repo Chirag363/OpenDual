@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { decide } from "@opendual/core/policy";
 import { toolSpec, type Tool } from "@opendual/core/tools";
-import { computerOf, DEFAULT_COUNTERPART_ID, traitLines, type Abilities, type Conversation, type CounterpartProfile, type Dual, type Settings } from "@opendual/protocol";
+import { computerOf, DEFAULT_COUNTERPART_ID, presetOf, serviceOf, traitLines, type Abilities, type Conversation, type CounterpartProfile, type Dual, type Settings } from "@opendual/protocol";
 import { grantedAppTools, type AppCatalog } from "@opendual/tools/apps";
 import type { LoadedServer } from "@opendual/tools";
 import { timeTool } from "./assistant.ts";
@@ -9,15 +9,17 @@ import type { SqliteStore } from "./sqlite-store.ts";
 import { chatSearchTools } from "./chat-search.ts";
 import { memoryTools, type Embedder } from "./memory.ts";
 
+/** The same for a service whether its address was written out or left to the default. */
+const address = (service: Pick<Settings, "provider" | "baseUrl">) => presetOf(service).baseUrl ?? service.baseUrl;
+
 /** The settings a counterpart's model runs with, the chat's own model first. */
 export function nativeSettings(profile: CounterpartProfile, settings: Settings, chat?: Conversation): Settings {
   const model = chat?.model ?? profile.model;
-  const provider = model.kind === "configured" ? model.provider ?? settings.provider : settings.provider;
+  const service = serviceOf(model.kind === "configured" ? model : undefined, settings);
   return {
-    ...settings, provider,
-    baseUrl: provider === settings.provider ? settings.baseUrl : undefined,
+    ...settings, ...service,
     model: model.kind === "configured" ? model.modelId : settings.model,
-    fastModel: provider === settings.provider ? settings.fastModel : undefined,
+    fastModel: service.provider === settings.provider && address(service) === address(settings) ? settings.fastModel : undefined,
   };
 }
 
@@ -99,7 +101,7 @@ export function counterpartIdentity({ name, role, style, responsibilities, trait
   return [
     ...(dual ? [
       dualText(dual),
-      `\n# Your job\nYou are ${name}, the bot in the Dual's team that works as ${role}${area ? ` in ${area}` : ""}. Stay on this job. If something belongs to another bot, say so.`,
+      `\n# Your job\nYou are ${name}, the bot in the Dual's team that works as ${role}${area ? ` in ${area}` : ""}. Stay on this job. If something belongs to another bot, ask that bot when you can, or say which one it is.`,
     ] : [`You are ${name}, the owner's ${role}.`]),
     // The voice is the Dual's. A bot's own dials count only on an install that has not set its Dual up.
     ...(style ? [style] : []), ...(dual ? [] : traitLines(traits)), ...responsibilities,

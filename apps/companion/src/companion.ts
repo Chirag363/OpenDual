@@ -9,12 +9,12 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema,
-  counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelsSchema, ownerProfileSchema, professionsSchema, routineOverviewSchema,
-  routineSchema, runsSchema, savedFactsSchema, settingsSchema, streamEventSchema, usageSchema, type CounterpartProfile, type Usage,
+  activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, counterpartProfileSchema, counterpartProfilesSchema,
+  counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelServicesSchema, modelsSchema, ownerProfileSchema, presetOf, professionsSchema, routineOverviewSchema,
+  routineSchema, runsSchema, savedFactsSchema, serviceOf, serviceUsageSchema, settingsSchema, teamPartsSchema, streamEventSchema, usageSchema, type ConfiguredModel, type CounterpartProfile, type ModelService, type Usage,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
-import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
+import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest, type PhoneModel } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
@@ -64,7 +64,7 @@ const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
 
 /** Read every few seconds while the app is open. Logging each would bury what the phone actually did. */
-const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations"]);
+const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations", "team"]);
 
 /** What the log says a request was about: ids, switches and the names of what it changed. Never anything the owner wrote. */
 function about(request: CompanionRequest): Record<string, unknown> {
@@ -72,6 +72,7 @@ function about(request: CompanionRequest): Record<string, unknown> {
   const fields = Object.entries(request);
   return {
     ...Object.fromEntries(fields.filter(([name]) => logged.includes(name))),
+    ...(request.op === "setChatModel" && request.choice),
     ...((request.op === "changeBot" || request.op === "changeAutomation") && {
       changed: fields.map(([name]) => name).filter((name) => !["op", "t", "id", "revision", "counterpartId", "automationId"].includes(name)),
     }),
@@ -131,6 +132,24 @@ function phoneBot(profile: CounterpartProfile, usage: Usage) {
       files: workspace?.access ?? "none", web, browser: computerOf(profile) !== "off", apps, servers: servers.map(({ name }) => name),
     },
   });
+}
+
+/** The model a chat was given, and the one it uses without that. */
+async function chatModelOf(client: HostClient, conversationId: string): Promise<{ own: PhoneModel | null; usual: PhoneModel }> {
+  const [chat, settings] = await Promise.all([client.request(`/v1/conversations/${conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema)]);
+  const bot = await client.request(`/v1/counterparts/${chat.counterpartId ?? DEFAULT_COUNTERPART_ID}`, counterpartProfileSchema);
+  const shown = (model: ConfiguredModel | undefined): PhoneModel => {
+    const { id, name } = presetOf(serviceOf(model, settings));
+    return { service: { id, name }, modelId: model?.modelId ?? settings.model };
+  };
+  return { own: chat.model ? shown(chat.model) : null, usual: shown(bot.model.kind === "configured" ? bot.model : undefined) };
+}
+
+/** Where a service the phone names by id runs. Only the ones set up at the computer have one. */
+async function serviceNamed(client: HostClient, id: string): Promise<ModelService> {
+  const service = (await client.request("/v1/services", modelServicesSchema)).find((item) => item.id === id);
+  if (!service) throw new HostError(404, "This AI service is not set up on your computer. Choose another one.");
+  return service;
 }
 
 export async function startCompanion(options: CompanionOptions): Promise<Companion> {
@@ -196,9 +215,9 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         await client.request("/v1/dual/setup", dualStateSchema, { dual: request.dual, bots: request.bots });
         return {};
       case "conversations":
-        return client.request(`/v1/conversations${request.counterpartId ? `?counterpartId=${request.counterpartId}` : ""}`, conversationsSchema);
+        return client.request(`/v1/conversations${request.counterpartId ? `?counterpartId=${request.counterpartId}` : ""}`, companionResults.conversations);
       case "createConversation":
-        return client.request("/v1/conversations", conversationSchema, {
+        return client.request("/v1/conversations", companionResults.createConversation, {
           ...(request.title && { title: request.title }), ...(request.counterpartId && { counterpartId: request.counterpartId }),
         });
       case "conversation": {
@@ -247,29 +266,30 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       case "saveOwnerNotes":
         await client.request("/v1/owner-profile", ownerProfileSchema, { text: request.text }, "PUT");
         return {};
-      case "chatModel": {
-        const [chat, { provider, baseUrl, model }] = await Promise.all([
-          client.request(`/v1/conversations/${request.conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema),
-        ]);
-        const [bot, { models }] = await Promise.all([
-          client.request(`/v1/counterparts/${chat.counterpartId ?? DEFAULT_COUNTERPART_ID}`, counterpartProfileSchema),
-          // The service's own words can name its address, which stays on the computer.
-          client.request("/v1/models", modelsSchema, { provider, ...(baseUrl && { baseUrl }) }).catch((error: unknown) => {
-            throw error instanceof HostError ? new HostError(error.status, "Could not list the AI models. Check the AI model in Settings on your computer.") : error;
-          }),
-        ]);
-        return { own: chat.model?.modelId ?? null, usual: bot.model.kind === "configured" ? bot.model.modelId : model, models };
+      case "chatModel": return chatModelOf(client, request.conversationId);
+      case "modelServices": return companionResults.modelServices.parse(await client.request("/v1/services", modelServicesSchema));
+      case "serviceModels": {
+        const { provider, baseUrl } = await serviceNamed(client, request.service);
+        // The service's own words can name its address, which stays on the computer.
+        return (await client.request("/v1/models", modelsSchema, { provider, ...(baseUrl && { baseUrl }) }).catch((error: unknown) => {
+          throw error instanceof HostError ? new HostError(error.status, "Could not list the AI models. Check the AI model in Settings on your computer.") : error;
+        })).models;
       }
       case "setChatModel": {
-        const [chat, { provider }] = await Promise.all([
-          client.request(`/v1/conversations/${request.conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema),
-        ]);
-        // Already its model, perhaps from another service that was chosen on the computer: saving it again would move it to this one.
-        if (request.modelId !== null && chat.model?.modelId === request.modelId) return {};
-        await client.request(`/v1/conversations/${request.conversationId}`, conversationSchema,
-          { model: request.modelId === null ? null : { kind: "configured", provider, modelId: request.modelId } }, "PUT");
+        const { choice } = request;
+        const service = choice && await serviceNamed(client, choice.service);
+        await client.request(`/v1/conversations/${request.conversationId}`, conversationSchema, {
+          model: service && { kind: "configured", provider: service.provider, modelId: choice!.modelId, ...(service.baseUrl && { baseUrl: service.baseUrl }) },
+        }, "PUT");
         return {};
       }
+      case "usage": {
+        const chat = request.conversationId && await chatModelOf(client, request.conversationId);
+        const only = chat && (chat.own ?? chat.usual).service.id;
+        const usage = companionResults.usage.parse(await client.request(`/v1/services/usage${only ? `?service=${encodeURIComponent(only)}` : ""}`, serviceUsageSchema));
+        return only ? usage.filter(({ id }) => id === only) : usage;
+      }
+      case "team": return client.request(`/v1/runs/${request.runId}/team`, teamPartsSchema);
       case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);

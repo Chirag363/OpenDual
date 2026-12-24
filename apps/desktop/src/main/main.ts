@@ -122,7 +122,7 @@ async function start() {
     [channels.counterparts]: service.counterparts, [channels.templates]: service.templates,
     [channels.dual]: service.dual, [channels.professions]: service.professions, [channels.setUpDual]: service.setUpDual, [channels.saveDual]: service.saveDual,
     [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,
-    [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.prompt]: service.prompt, [channels.spending]: service.spending, [channels.evals]: service.evals,
+    [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.prompt]: service.prompt, [channels.spending]: service.spending, [channels.serviceUsage]: service.serviceUsage, [channels.team]: service.team, [channels.evals]: service.evals,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
     [channels.folders]: service.folders,
@@ -143,7 +143,7 @@ async function start() {
       return shell.openExternal(url).catch(() => { throw new Error("That link could not be opened."); });
     },
     [channels.settings]: service.settings, [channels.credential]: service.credential, [channels.saveSettings]: service.saveSettings,
-    [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.codexStatus]: service.codexStatus,
+    [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.modelServices]: service.modelServices, [channels.codexStatus]: service.codexStatus,
     [channels.connectChatGpt]: service.connectChatGpt, [channels.cancelChatGpt]: service.cancelChatGpt, [channels.disconnectChatGpt]: service.disconnectChatGpt,
     [channels.apps]: service.apps, [channels.saveAppsKey]: service.saveAppsKey, [channels.searchApps]: service.searchApps,
     [channels.connectApp]: service.connectApp, [channels.disconnectApp]: service.disconnectApp, [channels.moveAppAccess]: service.moveAppAccess, [channels.nameAppAccount]: service.nameAppAccount,

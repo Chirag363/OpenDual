@@ -61,6 +61,8 @@ To add a bot, choose **Add a bot** in the sidebar, pick a job and choose what it
 
 Or ask your Dual in a chat, for example "make me a bot that tracks my invoices". It shows a card where you can change the name and role and turn on each access; everything is off until you do. Automations it suggests are created paused. Approving the card from your phone creates it with no access.
 
+Give any bot a bigger task and it can share it out. For "book me a train to Pune within my budget", one bot can look up trains while your invoice bot checks what is left to spend, and the bot you asked goes on with both answers. A card in the chat shows who does what; choose a part to open the chat it is done in. Each bot uses only what you turned on for it, and hands back only its answer. In a part, reading and web lookups run without asking, while saving, sending, changing or paying asks you first, even if that bot does so on its own in your other chats. Choose **Allow all for this session** on such a question and everything in that chat runs without asking, also sending, deleting and paying through an app. It ends after 24 hours, or when you press **Stop** while the bot works there, change the bot, or restart OpenDual. Sign-ins, browser purchases and promises still ask. The chat a part is done in keeps asking when you write there too. Bots don't use their browser for a part. Stopping the first bot stops the rest.
+
 Open its panel to change its name, area and job, its **Abilities**, its model or its daily token limit, or to pause or archive it.
 
 ## Project folder
@@ -147,9 +149,11 @@ Work that a new email starts is different, because anyone can send you one. Your
 
 Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
-## Spending and limits
+## Usage, spending and limits
 
-**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.
+**Usage**, in the sidebar and at the top of Chats on the phone, shows what is left: how much of a ChatGPT plan is used and when it starts over, and the credits behind a DeepSeek key or what an OpenRouter key has spent. Other services don't let OpenDual read your credits, so it shows the tokens it used there and you check the rest on their website. The same icon in a chat opens this for the service that chat uses: what is left of each limit, or your credits and what you used today.
+
+On the computer the same page, **Settings → Usage**, shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.
 
 ## Where your data is
 

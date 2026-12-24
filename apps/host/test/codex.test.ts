@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { say as sayText, scriptedProvider } from "@opendual/core/providers/scripted";
 import {
-  approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema,
+  approvalsSchema, codexSignInSchema, codexStatusSchema, conversationSchema, messagesSchema, modelsSchema, runSchema, serviceUsageSchema,
   streamEventSchema, type Run,
 } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
@@ -254,4 +254,16 @@ it("removes the model list it wrote for a Codex process when that process ends",
   await vi.waitFor(() => expect(readdirSync(engine.scratch)).toEqual([]));
   engine.close();
   expect(existsSync(engine.scratch)).toBe(false);
+});
+
+it("reports how much of the ChatGPT plan is used", async () => {
+  const app = await codexHost();
+  const [plan] = await app.json("/v1/services/usage", serviceUsageSchema);
+  expect(plan).toEqual({
+    id: "codex", name: "ChatGPT subscription", note: null, tokens: { today: 0, month: 0 },
+    limits: [{ minutes: 300, usedPercent: 42, resetsAt: 1_800_000_000_000 }, { minutes: 10_080, usedPercent: 7, resetsAt: null }],
+    amounts: [{ label: "Extra credits", value: "12.5" }],
+  });
+  expect((await app.json("/v1/services/usage?service=codex", serviceUsageSchema)).map(({ id }) => id)).toEqual(["codex"]);
+  expect(await app.json("/v1/services/usage?service=deepseek", serviceUsageSchema)).toEqual([]);
 });

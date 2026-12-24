@@ -65,6 +65,9 @@ export function siteOf(value: unknown): string {
   }
 }
 
+/** What "Allow all for this session" covers, on every approval card that offers it. */
+export const ALLOW_ALL_NOTE = "In this chat, everything then runs without asking, also sending, deleting and paying through an app. It ends after 24 hours, when you press Stop while the bot works, change the bot, or restart OpenDual. Sign-ins, browser purchases and promises still ask.";
+
 /** A sentence for what is asked: "Atlas wants to write REVIEW.md". */
 export function approvalTitle(approval: Approval, fallback = "OpenDual"): string {
   const who = approval.counterpart?.name ?? fallback;

@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, TeamPart, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -78,6 +78,11 @@ export interface DesktopApi {
   /** What a counterpart's model is told on a chat turn, section by section. */
   prompt(id: string): Promise<PromptPreview>;
   spending(): Promise<Spending>;
+  /** What is left of each AI service. Null on a server from before it could tell. */
+  /** Every service, or only the one named. A server from before that could be asked answers with every one. */
+  serviceUsage(service?: string): Promise<ServiceUsage[] | null>;
+  /** Who does what in a request a bot shared out. Null when the server is older than the app. */
+  team(runId: string): Promise<TeamPart[] | null>;
   /** Live behaviour eval runs on this computer, newest first. */
   evals(): Promise<EvalRuns>;
   /** The model for one chat, or null for the counterpart's. */
@@ -92,6 +97,8 @@ export interface DesktopApi {
   credential(provider: KeyKind, baseUrl?: string): Promise<CredentialState>;
   /** Model ids the provider offers, as suggestions. */
   models(provider: ProviderKind, baseUrl?: string): Promise<ModelOption[]>;
+  /** The services a chat can use, the one in Settings first. Null on a server from before chats could choose one. */
+  modelServices(): Promise<ModelService[] | null>;
   codexStatus(): Promise<CodexStatus>;
   /** Opens OpenAI's sign-in page in the browser. The status says when it is done. */
   connectChatGpt(): Promise<CodexStatus>;
@@ -181,6 +188,8 @@ export const channels = {
   audit: "opendual:audit",
   prompt: "opendual:prompt",
   spending: "opendual:spending",
+  serviceUsage: "opendual:service-usage",
+  team: "opendual:team",
   evals: "opendual:evals",
   setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",
@@ -190,6 +199,7 @@ export const channels = {
   settings: "opendual:settings",
   credential: "opendual:credential",
   models: "opendual:models",
+  modelServices: "opendual:model-services",
   codexStatus: "opendual:codex-status", connectChatGpt: "opendual:connect-chatgpt", cancelChatGpt: "opendual:cancel-chatgpt", disconnectChatGpt: "opendual:disconnect-chatgpt",
   saveSettings: "opendual:save-settings",
   saveKey: "opendual:save-key",

@@ -34,14 +34,14 @@ export function totalOf(rows: readonly Row[]): Total {
 }
 
 /** One row for each counterpart and model over the whole period, the most used first. */
-export function byModel(rows: readonly Row[]): Array<Pick<Row, "counterpartId" | "provider" | "model"> & Total> {
+export function byModel(rows: readonly Row[]): Array<Pick<Row, "counterpartId" | "provider" | "service" | "model"> & Total> {
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = JSON.stringify([row.counterpartId, row.provider, row.model]);
+    const key = JSON.stringify([row.counterpartId, row.service ?? row.provider, row.model]);
     groups.set(key, [...groups.get(key) ?? [], row]);
   }
   return [...groups.values()].map((group) => ({
-    counterpartId: group[0]!.counterpartId, provider: group[0]!.provider, model: group[0]!.model, ...totalOf(group),
+    counterpartId: group[0]!.counterpartId, provider: group[0]!.provider, service: group[0]!.service, model: group[0]!.model, ...totalOf(group),
   })).sort((left, right) => right.tokens - left.tokens);
 }
 
@@ -59,6 +59,6 @@ const cell = (value: string | number) => typeof value === "number" ? String(valu
 export function spendingCsv(rows: readonly Row[], nameOf: (id: string) => string): string {
   return [
     ["Day", "Counterpart", "Provider", "Model", "Tokens read", "Tokens written", "Estimated cost (USD)"],
-    ...rows.map((row) => [row.day, nameOf(row.counterpartId), row.provider, row.model, row.inputTokens, row.outputTokens, costOf(row)?.toFixed(6) ?? ""]),
+    ...rows.map((row) => [row.day, nameOf(row.counterpartId), row.service ?? row.provider, row.model, row.inputTokens, row.outputTokens, costOf(row)?.toFixed(6) ?? ""]),
   ].map((line) => line.map(cell).join(",")).join("\r\n") + "\r\n";
 }

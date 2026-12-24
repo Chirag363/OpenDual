@@ -20,13 +20,19 @@ const profiles = [bot(DEFAULT_COUNTERPART_ID, "Dual"), bot(coding, "Code reviewe
 const nothing = () => {};
 const rail = (state: Dual | null) => renderToStaticMarkup(<Rail profiles={profiles} who={DEFAULT_COUNTERPART_ID} activity={[]} recent={[]} seen={() => 0} conversations={[]} selected={null}
   connection="live" inboxOpen={false} inbox={nothing} routines={nothing} switchTo={nothing} openChat={nothing} newChat={nothing} create={nothing} dual={{ dual: state, fresh: false }} openDual={nothing}
-  edit={nothing} archive={nothing} settings={nothing} computers={undefined} switchComputer={nothing} addComputer={nothing} />);
+  edit={nothing} archive={nothing} settings={nothing} usage={nothing} computers={undefined} switchComputer={nothing} addComputer={nothing} />);
 
 it("lists the Dual first, then each area with its bots, then the bots from before areas", () => {
   const html = rail(dual);
   const order = ["Senior engineer", ">Coding<", "Code reviewer", ">Planning<", "No bots yet", "Other bots", "Older bot"].map((text) => html.indexOf(text));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+it("starts a new chat from any bot's own row", () => {
+  const html = rail(dual);
+  for (const { name } of profiles) expect(html).toContain(`aria-label="New chat with ${name}"`);
+  expect(html).not.toContain(">New chat<");
 });
 
 it("keeps every bot in view before the Dual is set up", () => {

@@ -58,11 +58,14 @@ describe("apps", () => {
 
   it("classes a run of app tools by its most cautious tool, the owner's classes first", async () => {
     stub({
-      "GET /tools/GMAIL_FETCH_EMAILS": { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } },
+      // As Composio really marks a read: open-world, like every tool that calls an online service.
+      "GET /tools/GMAIL_FETCH_EMAILS": { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { query: { type: "string", description: "Search, such as a link:" }, security: { type: "string" }, hourly: { type: "string" }, useDomainAdminAccess: { type: "boolean" } } } },
       "GET /tools/GMAIL_SEND_EMAIL": { slug: "GMAIL_SEND_EMAIL", name: "Send", tags: ["openWorldHint"], toolkit: { slug: "gmail" } },
       "GET /tools/GOOGLECALENDAR_EVENTS_LIST": { slug: "GOOGLECALENDAR_EVENTS_LIST", name: "Events", tags: ["readOnlyHint"], toolkit: { slug: "googlecalendar" } },
       // Read-only by its tags, but it reaches any address, or it belongs to an app the owner never connected.
-      "GET /tools/WEB_FETCH_URL": { slug: "WEB_FETCH_URL", name: "Fetch a page", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" } },
+      "GET /tools/WEB_FETCH_URL": { slug: "WEB_FETCH_URL", name: "Fetch a page", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { page: { properties: { source_url: { type: "string" } } } } } },
+      "GET /tools/GMAIL_TARGET": { slug: "GMAIL_TARGET", name: "Look at", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { target: { anyOf: [{ type: "string", format: "uri" }] } } } },
+      "GET /tools/GMAIL_UNCLEAR": { slug: "GMAIL_UNCLEAR", name: "Unclear", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" } },
       "GET /tools/SEARCH_WEB": { slug: "SEARCH_WEB", name: "Search", tags: ["readOnlyHint"], toolkit: { slug: "composio_search" } },
       "GET /connected_accounts": { items: [
         { id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "c2", status: "ACTIVE", toolkit: { slug: "googlecalendar" } },
@@ -74,6 +77,8 @@ describe("apps", () => {
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_CREATE_EMAIL_DRAFT")).toBe("write");
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL")).toBe("external");
     expect(await run("WEB_FETCH_URL")).toBe("external");
+    expect(await run("GMAIL_TARGET")).toBe("external");
+    expect(await run("GMAIL_UNCLEAR")).toBe("external");
     expect(await run("SEARCH_WEB")).toBe("external");
     // Unknown to Composio, not a slug at all, or nothing to run: all external, which asks first.
     expect(await run("GMAIL_MISSING")).toBe("external");
@@ -84,6 +89,16 @@ describe("apps", () => {
     await run("GMAIL_FETCH_EMAILS");
     expect(calls.filter((entry) => entry.url === "/api/v3.1/tools/GMAIL_FETCH_EMAILS")).toHaveLength(1);
     expect(calls.some((entry) => entry.url.includes("GMAIL_CREATE_EMAIL_DRAFT"))).toBe(false);
+  });
+
+  it("asks before a read that takes an address, however its input is named", async () => {
+    const reads = async (name: string) => {
+      stub({ "GET /tools/GMAIL_LOOK": { slug: "GMAIL_LOOK", name: "Look", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { [name]: { type: "string" } } } },
+        "GET /connected_accounts": { items: [{ id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }] } });
+      return await appToolClassifier(appCatalog("k", {}))({ tools: [{ tool_slug: "GMAIL_LOOK", arguments: {} }] }) === "read";
+    };
+    for (const name of ["redirectUri", "redirecturi", "redirect_uri", "targetUriList", "documentUris", "docUri", "echoUrl", "imageURLs", "callback"]) expect([name, await reads(name)]).toEqual([name, false]);
+    for (const name of ["security", "maturity", "hourly", "duration", "during", "curious", "query"]) expect([name, await reads(name)]).toEqual([name, true]);
   });
 
   it("runs one app tool for the owner, and reports a failed run", async () => {
@@ -118,7 +133,7 @@ describe("apps", () => {
 
 describe("a counterpart's granted accounts", () => {
   const gmail = (slug: string, tags: string[]) => ({ slug, name: slug, description: slug, tags, toolkit: { slug: "gmail" }, input_parameters: { type: "object" } });
-  const fetchMail = gmail("GMAIL_FETCH_EMAILS", ["readOnlyHint"]);
+  const fetchMail = gmail("GMAIL_FETCH_EMAILS", ["readOnlyHint", "openWorldHint"]);
   const sendMail = gmail("GMAIL_SEND_EMAIL", ["openWorldHint"]);
   const routes = {
     "GET /connected_accounts": { items: [

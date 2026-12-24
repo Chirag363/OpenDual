@@ -1,5 +1,5 @@
 // What a bot did, in words: its steps in a chat and its action history, the same on the desktop and the phone.
-import type { AuditEntry, StreamEvent } from "@opendual/protocol";
+import { ASK_TEAM, type AuditEntry, type StreamEvent, type TeamPart } from "@opendual/protocol";
 import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
 import { appAction, approvalTitle, siteOf } from "./counterpart.ts";
 import { words } from "./text.ts";
@@ -20,6 +20,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   current_time: () => "Checked the time",
   web_search: () => "Searched the web",
   research_many: (_path, input) => { const { things } = (input ?? {}) as { things?: unknown }; return `Researched ${Array.isArray(things) ? `${things.length} things` : "several things"} side by side`; },
+  [ASK_TEAM]: (_path, input) => { const { parts } = (input ?? {}) as { parts?: unknown }; return `Asked ${Array.isArray(parts) ? [...new Set(parts.map((part: { bot?: unknown } | null) => String(part?.bot ?? "a bot")))].join(" and ") : "other bots"}`; },
   web_fetch: (_path, input) => `Opened a page on ${siteOf(input)}`,
   browser_open: (_path, input) => `Opened ${siteOf(input)} in its browser`,
   browser_look: () => "Read a page in its browser",
@@ -61,7 +62,7 @@ export function auditTitle(entry: AuditEntry, name: string): string {
 /** Who or what decided, and how it ended. */
 export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
   const decided: Record<string, string> = {
-    allowed: entry.grant ? `Always allowed in ${entry.grant}` : "Allowed by your approval rules", approved: "You approved it",
+    allowed: entry.grant ? `You allowed this in ${entry.grant}` : "Allowed by your approval rules", approved: "You approved it",
     rejected: "You declined it", expired: "You did not answer in time", denied: "Your approval rules do not allow it", stopped: "Stopped before you answered",
   };
   const text = decided[entry.result] ?? entry.result;
@@ -69,7 +70,7 @@ export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
   if (entry.outcome === "done") return { text, warn: false };
   return { text: `${text} · ${entry.outcome === "failed" ? "It failed" : "It may not have finished"}`, warn: true };
 }
-const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation" };
+const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation", team: "Another bot" };
 /** What started it, when that was not the owner. */
 export const auditOrigin = ({ origin }: AuditEntry): string | undefined => started[origin];
 
@@ -138,6 +139,11 @@ export function groupSteps(steps: readonly Step[]): GroupedStep[] {
 }
 
 export const connectionKey = (item: Connectable) => item.kind === "app" ? `app ${item.app.slug}` : `server ${item.server.name}`;
+
+export const teamStates: Record<TeamPart["state"], string> = { working: "Working", waiting: "Needs your answer", done: "Done", failed: "Not finished" };
+/** Whether one run gave parts of its task to other bots. */
+export const askedTeam = (events: readonly StreamEvent[], runId: string): boolean =>
+  events.some(({ runId: owner, data }) => owner === runId && data.type === "harness.event" && data.event.type === "tool.call" && data.event.tool === ASK_TEAM);
 
 /** What the Dual offered to connect in one run, each once. A call that was refused or failed offers nothing. */
 export function offeredConnections(events: readonly StreamEvent[], runId: string): Connectable[] {

@@ -48,10 +48,10 @@ const cleanup: Array<() => Promise<unknown> | void> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
 
 /** A computer with OpenDual on it and a phone paired with it. `host` is what the desktop would use. */
-export async function computer(script: Parameters<typeof scriptedProvider>[0] = []) {
+export async function computer(script: Parameters<typeof scriptedProvider>[0] = [], options: { tools?: [] } = { tools: [] }) {
   const [hostDir, dataDir] = await Promise.all(["opendual-screens-host-", "opendual-screens-"].map((name) => mkdtemp(join(tmpdir(), name))));
   cleanup.push(() => Promise.all([hostDir!, dataDir!].map((path) => rm(path, { recursive: true, force: true }))));
-  const running = await startHost({ dataDir: hostDir!, port: 0, provider: scriptedProvider(script), tools: [] });
+  const running = await startHost({ dataDir: hostDir!, port: 0, provider: scriptedProvider(script), browser: false, ...options });
   cleanup.push(() => running.close());
   const host = hostClient(Number(new URL(running.url).port), readToken(hostDir!));
   const companion = await startCompanion({ dataDir: dataDir!, port: 0, bind: "127.0.0.1", urls: (port) => [`http://127.0.0.1:${port}`], host: async () => host });

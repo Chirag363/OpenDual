@@ -116,6 +116,6 @@ it("keeps earlier usage when the database learns about searches", async () => {
   db.close();
   const store = new SqliteStore(path);
   cleanup.push(() => store.close());
-  store.recordBackgroundUsage({ counterpartId: DEFAULT_COUNTERPART_ID, provider: "codex", model: "m", kind: "search", inputTokens: 10, outputTokens: 20, createdAt: 8 });
+  store.recordBackgroundUsage({ counterpartId: DEFAULT_COUNTERPART_ID, settings: { provider: "codex", model: "m" }, kind: "search", inputTokens: 10, outputTokens: 20, createdAt: 8 });
   expect(store.usage(DEFAULT_COUNTERPART_ID, 0)).toMatchObject({ inputTokens: 15, outputTokens: 26 });
 });

@@ -48,7 +48,10 @@ import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
-import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
+import { teamwork } from "./team.ts";
+import { modelServices } from "./model-services.ts";
+import { serviceUsage } from "./service-usage.ts";
+import { chatGptLimits, chatGptSaved, chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
@@ -303,11 +306,11 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   const modelProvider = (current: Settings): Provider => {
     if (options.provider) return options.provider;
     const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-    // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
+    // Keep the most recently used configurations, so each lane keeps its provider and breaker.
     const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
     providers.delete(key);
     providers.set(key, provider);
-    if (providers.size > 4) providers.delete(providers.keys().next().value!);
+    if (providers.size > 12) providers.delete(providers.keys().next().value!);
     return provider;
   };
   const backgroundModel = options.backgroundProvider ?? (options.provider ? undefined : modelProvider);
@@ -332,6 +335,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   const engine = codexEngine(codexCommand, codexEnv);
   const codex = codexModels(engine);
   const signIn = chatGptSignIn(codexCommand, codexEnv, () => codex.renew(), Boolean(options.serverWorkspace));
+  const services = () => modelServices(settings(), { env: process.env, keyFor: openaiKeyFor, chatGpt: chatGptSaved(codexEnv.CODEX_HOME) });
   const closeCodex = () => {
     signIn.cancel();
     codex.close();
@@ -347,16 +351,17 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     store, folder, now: () => options.scheduleClock.now(),
     timeZone: () => settings().owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
+  const team = teamwork({ store, submit: (trigger) => manager.submit(trigger), stop: (run) => manager.stop(run), now: () => options.scheduleClock.now() });
   // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
   const tools: Tool[] = options.grantable
-    ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : [...options.tools];
+    ? [...options.tools, ...[...self.tools, team.tool, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : [...options.tools];
   /** The default Dual is the owner's Dual itself: it leads the team and answers for all of its areas. */
   const mainIdentity = () => {
     const base = options.system ?? ASSISTANT_SYSTEM;
     const dual = store.getDual();
     if (!dual) return base;
     return `${base}\n\n${dualText(dual)}\nYou are this Dual, and you lead its bots. The owner's areas of work: ${dual.areas.map(({ name }) => name).join("; ")}. `
-      + "When a bot has the job, say which one. When none does and the work will come back, offer a new bot in the area it fits.";
+      + "When a bot has the job, give it that part and work with what it hands back; if you cannot ask it here, say which bot it is. When none does and the work will come back, offer a new bot in the area it fits.";
   };
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
@@ -382,6 +387,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     standingGrant: (run, request) => {
       const profile = run.counterpart && store.getCounterpart(run.counterpart.id);
       if (request.tool !== "write_file" || !folder || !profile || !mayWrite(profile, folder)) return undefined;
+      // A chat another bot started always asks: the permission is for what the owner asks for.
+      if (store.listRuns(run.conversationId).some(({ origin }) => origin.type === "team")) return undefined;
       // The run keeps the rules it started with; a permission must not outlive the owner forbidding saves meanwhile.
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
@@ -401,6 +408,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       if (event.data.type !== "run.updated" || event.data.run.status !== "finished") return;
       const { run } = event.data;
       options.meetings.finished(run);
+      team.finished(run);
       if (run.outcome === "done" && run.origin.type === "message") void learner?.kick(run.id);
     },
   });
@@ -590,6 +598,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           const asked = found(store.getApproval(event.approvalId));
           const proposed = asked.tool === PROPOSE_COUNTERPART;
           if (event.counterpart && !proposed) throw new RequestError(400, "This approval does not create a counterpart.");
+          if (event.decision === "approve_chat" && !asked.forChat) throw new RequestError(400, "This needs your answer each time.");
           const approval = manager.answer(asked, event.decision, proposed ? () => acceptProposal(newCounterpart, asked, event.counterpart) : undefined);
           if (!approval) throw new RequestError(409, "This approval is no longer pending.", "approval-closed");
           return respond(response, 200, approval);
@@ -916,6 +925,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
+      if (method === "GET" && action === "team") return respond(response, 200, team.parts(found(store.getRun(id)).id));
       if (method === "POST" && action === "eval-case") {
         const run = found(store.getRun(id));
         if (run.status !== "finished") throw new RequestError(409, "Wait for this answer to finish before reporting it.");
@@ -949,6 +959,18 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         const detail = error instanceof Error ? error.message : String(error);
         throw new RequestError(502, `Could not list models: ${secretRedactor(process.env)(detail).slice(0, 300)}`);
       }
+    }
+    if (collection === "services" && id === undefined && method === "GET") return respond(response, 200, services());
+    if (collection === "services" && id === "usage" && action === undefined && method === "GET") {
+      const only = url.searchParams.get("service");
+      return respond(response, 200, await serviceUsage(services().filter((service) => only === null || service.id === only), store.spending(USAGE_DAYS, Date.now()), {
+        keyFor: openaiKeyFor,
+        chatGpt: async () => {
+          const command = await codexCommand();
+          if (!command) throw new Error("Codex was not found.");
+          return chatGptLimits(command, codexEnv);
+        },
+      }));
     }
     if (collection === "engines" && id === "codex" && action === undefined && method === "GET") {
       return respond(response, 200, await signIn.status());

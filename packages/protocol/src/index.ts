@@ -1,5 +1,5 @@
 import { attachmentSchema } from "./attachments.ts";
-import { appGrantSchema, activitySchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
+import { appGrantSchema, activitySchema, baseUrlSchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./attachments.ts";
 export * from "./browser.ts";
@@ -42,7 +42,12 @@ export const createConversationSchema = z.strictObject({
   counterpartId: idSchema.optional(),
 });
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
-export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
+export const approvalDecisionSchema = z.strictObject({
+  /** `approve_chat` also answers what else would ask in this chat for a while. Only for an approval marked `forChat`. */
+  decision: z.enum(["approve", "approve_chat", "reject"]),
+});
+/** The `grant` of a call that ran because the owner allowed everything in its chat. */
+export const CHAT_GRANT = "chat";
 export const createRoutineSchema = z.strictObject({
   /** What the owner calls this automation in the Automations list. */
   name: z.string().trim().min(1).max(200).optional(),
@@ -164,16 +169,19 @@ export const runOriginSchema = z.discriminatedUnion("type", [
     page: z.string().optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
+  /** A part of a bigger task, asked for by another bot. `outside`: a stranger's words were in the chat it came from. */
+  z.object({ type: z.literal("team"), runId: idSchema, by: z.string(), task: z.string(), outside: z.literal(true).optional() }),
   /** Something happened in a connected app, such as a new email, or a meeting the Dual was in ended. */
   z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting", "meeting_ended"]), routineId: idSchema.optional() }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 /** Whether what someone else wrote or said stays in the chat this run is in: an email, or a question from a meeting. An app routine's event is left out of later runs. */
-export const fromOthers = (origin: RunOrigin): boolean => origin.type === "connector" ? !origin.routineId : origin.type === "speech" && origin.presence === "meeting";
+export const fromOthers = (origin: RunOrigin): boolean => origin.type === "connector" ? !origin.routineId
+  : origin.type === "team" ? origin.outside === true : origin.type === "speech" && origin.presence === "meeting";
 export const runSchema = z.object({
   counterpart: z.object({
     id: idSchema, revision: z.int().positive(), name: z.string(),
-    provider: z.string(), model: z.string(), runner: z.enum(["agent", "engine", "realtime", "scheduled"]),
+    provider: z.string(), /** The service's preset id. */ service: z.string().optional(), model: z.string(), runner: z.enum(["agent", "engine", "realtime", "scheduled"]),
   }).optional(),
   id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
   lane: z.enum(lanes).default("normal"),
@@ -192,6 +200,8 @@ export const approvalSchema = z.object({
   createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
   /** What the owner chose when they approved a proposed counterpart, whose id is this approval's id. */
   choice: counterpartChoiceSchema.optional(),
+  /** The owner may answer it for the whole chat, with `approve_chat`. */
+  forChat: z.literal(true).optional(),
 });
 /** Codex is the owner's ChatGPT plan as a model, through their own Codex program and its sign-in, so it takes no API key here. */
 export const providerKinds = ["anthropic", "openai-compatible", "codex"] as const;
@@ -200,9 +210,6 @@ export const keyKinds = ["anthropic", "openai-compatible"] as const;
 /** The project folder, or null without one, and the chosen folder when it cannot be opened and OpenDual's own stands in. */
 export const workspaceStatusSchema = z.object({ path: z.string().nullable(), unavailable: z.string().nullable().default(null) });
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
-
-const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
-  .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.");
 
 /** An IANA time zone this runtime knows, such as Europe/Ljubljana. */
 export const timeZoneSchema = z.string().trim().min(1).max(100).refine((zone) => {
@@ -265,6 +272,9 @@ export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKin
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
 export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });
 export const modelsSchema = z.object({ models: z.array(modelOptionSchema) });
+/** The model services the owner set up, the one in Settings first. `id` is its preset's. */
+export const modelServicesSchema = z.array(z.object({ id: z.string(), name: z.string(), provider: z.enum(providerKinds), baseUrl: baseUrlSchema.optional() }));
+export type ModelService = z.infer<typeof modelServicesSchema>[number];
 /** `signedIn` is the ChatGPT account's email and plan. While `signingIn`, the owner is finishing on OpenAI's page. */
 export const codexStatusSchema = z.object({
   found: z.boolean(), signedIn: z.string().nullable(), signingIn: z.boolean(), problem: z.string().nullable(),

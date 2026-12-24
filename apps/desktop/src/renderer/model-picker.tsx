@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type ConfiguredModel, type Conversation, type CounterpartProfile, type ModelOption, type Settings } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, serviceOf, type ConfiguredModel, type Conversation, type CounterpartProfile, type ModelOption, type ModelService, type Settings } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText, presetOf } from "../shared/model-setup.ts";
 import { Logo } from "./logo.tsx";
 import { modelOf } from "./profile-panel.tsx";
 
-type Provider = NonNullable<ConfiguredModel["provider"]>;
-
-/** Include an existing selection even if the provider does not list it. */
-export function modelChoices(models: ModelOption[], provider: Provider, selectedProvider: Provider, selectedId: string, query: string): ModelOption[] {
+/** Include an existing selection even if its service does not list it. Services go by their preset's id. */
+export function modelChoices(models: ModelOption[], service: string, selectedService: string, selectedId: string, query: string): ModelOption[] {
   const options = [...models];
-  if (provider === "codex" && !options.some((item) => item.id === "default")) options.unshift({ id: "default", name: "Automatic" });
-  if (provider === selectedProvider && selectedId && !options.some((item) => item.id === selectedId)) options.unshift({ id: selectedId });
+  if (service === "codex" && !options.some((item) => item.id === "default")) options.unshift({ id: "default", name: "Automatic" });
+  if (service === selectedService && selectedId && !options.some((item) => item.id === selectedId)) options.unshift({ id: selectedId });
   return options.filter((item) => `${item.name ?? ""} ${item.id}`.toLowerCase().includes(query.toLowerCase().trim()));
 }
+
+/** What a server from before chats could choose a service takes: a provider, without an address. */
+function providersOnly(settings: Settings): ModelService[] {
+  const compatible = settings.provider === "openai-compatible" ? presetOf(settings) : presetOf({ provider: "openai-compatible" });
+  return [
+    { id: "anthropic", name: "Anthropic", provider: "anthropic" }, { id: compatible.id, name: compatible.name, provider: "openai-compatible" },
+    { id: "codex", name: "ChatGPT subscription", provider: "codex" },
+  ];
+}
+
+/** The service that answers in a chat: the one chosen for it, else its bot's own, else the one in Settings. */
+export const serviceIn = (profile: CounterpartProfile, model: ConfiguredModel | undefined, settings: Settings) =>
+  presetOf(serviceOf(model ?? (profile.model.kind === "configured" ? profile.model : undefined), settings));
 
 /** Provider and model choices attached to the composer. Selection applies to this chat by default. */
 export function ModelPicker({ api, profile, chat, settings, working, savedChat, savedProfile, reload, openSettings, pendingModel, savedPending }: {
@@ -32,9 +43,10 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
 }) {
   const own = profile.model.kind === "configured" ? profile.model : undefined;
   const selected = pendingModel ?? chat?.model ?? own;
-  const selectedProvider = selected?.provider ?? settings.provider;
+  const selectedService = serviceIn(profile, pendingModel ?? chat?.model, settings);
   const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<Provider>(selectedProvider);
+  const [services, setServices] = useState<ModelService[]>();
+  const [service, setService] = useState(selectedService.id);
   const [scope, setScope] = useState<"chat" | "counterpart">("chat");
   const [query, setQuery] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -43,13 +55,7 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
   const [problem, setProblem] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const compatible = settings.provider === "openai-compatible" ? presetOf(settings) : undefined;
-  const providers: { id: Provider; name: string; logo: string }[] = [
-    { id: "anthropic", name: "Anthropic", logo: "anthropic" },
-    { id: "openai-compatible", name: compatible?.name ?? "OpenAI", logo: compatible?.id ?? "openai" },
-    { id: "codex", name: "ChatGPT subscription", logo: "codex" },
-  ];
-  const label = providers.find((item) => item.id === selectedProvider)?.name ?? "Provider";
+  const shown = services?.find(({ id }) => id === service);
 
   useEffect(() => {
     if (!open) return;
@@ -64,13 +70,23 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
   useEffect(() => {
     if (!open) return;
     let current = true;
+    void api.modelServices().then((items) => { if (current) setServices(items ?? providersOnly(settings)); })
+      .catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not load your model services.")); });
+    return () => { current = false; };
+  }, [open, api, settings]);
+
+  useEffect(() => {
+    if (!open || !services) return;
+    let current = true;
     setModels([]);
-    setListing("Loading models…");
-    void api.models(provider, provider === settings.provider ? settings.baseUrl : undefined).then((items) => {
+    setListing(shown ? "Loading models…" : `${selectedService.name} is no longer set up. Choose another service.`);
+    if (shown) void api.models(shown.provider, shown.baseUrl ?? (shown.provider === settings.provider ? settings.baseUrl : undefined)).then((items) => {
       if (current) { setModels(items); setListing(""); }
     }).catch(() => { if (current) setListing("Could not load models. Check the provider connection in Settings."); });
     return () => { current = false; };
-  }, [open, api, provider, settings.provider, settings.baseUrl]);
+    // `shown` follows from these two.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, api, services, service]);
 
   async function save(model: ConfiguredModel | null) {
     setBusy(true);
@@ -87,29 +103,29 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
   }
 
   const scopeModel = scope === "counterpart" ? own : selected;
-  const scopeProvider = scopeModel?.provider ?? settings.provider;
+  const scopeService = presetOf(serviceOf(scopeModel, settings)).id;
   const scopeId = scopeModel?.modelId ?? settings.model;
-  const visible = modelChoices(models, provider, scopeProvider, scopeId, query);
+  const visible = modelChoices(models, service, scopeService, scopeId, query);
   const currentOverride = scope === "chat" ? pendingModel ?? chat?.model : own;
   const modelName = pendingModel?.modelId ?? modelOf(profile, settings, chat);
   return <div className="composer-model-picker" ref={root}>
-    <button type="button" className="composer-model" aria-label="Choose provider and model" title={`${label} · ${modelName}`} aria-expanded={open}
-      onClick={() => { if (!open) { setProvider(selectedProvider); setQuery(""); setProblem(""); } setOpen(!open); }}>
+    <button type="button" className="composer-model" aria-label="Choose provider and model" title={`${selectedService.name} · ${modelName}`} aria-expanded={open}
+      onClick={() => { if (!open) { setService(selectedService.id); setQuery(""); setProblem(""); } setOpen(!open); }}>
       <span>{modelName}</span><ChevronDown aria-hidden="true" />
     </button>
     {open && <div className="model-menu" role="group" aria-label="Choose provider and model">
       <label className="model-search"><Search aria-hidden="true" /><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <div className="model-menu-content">
         <div className="model-providers" role="group" aria-label="Provider">
-          {providers.map((item) => <button type="button" key={item.id} className="model-provider" aria-label={item.name} title={item.name} aria-pressed={provider === item.id}
-            onClick={() => { setProvider(item.id); setQuery(""); setProblem(""); }}><Logo id={item.logo} name={item.name} /></button>)}
+          {services?.map((item) => <button type="button" key={item.id} className="model-provider" aria-label={item.name} title={item.name} aria-pressed={service === item.id}
+            onClick={() => { setService(item.id); setQuery(""); setProblem(""); }}><Logo id={item.id} name={item.name} /></button>)}
         </div>
-        <div className="model-choices" aria-label={`${providers.find((item) => item.id === provider)?.name} models`}>
-          {visible.map((item) => <button type="button" key={item.id} className="model-choice" disabled={busy || (scope === "counterpart" && profile.id === DEFAULT_COUNTERPART_ID)}
-            aria-pressed={provider === scopeProvider && item.id === scopeId}
-            onClick={() => void save({ kind: "configured", provider, modelId: item.id })}>
+        <div className="model-choices" aria-label={`${(shown ?? selectedService).name} models`}>
+          {visible.map((item) => <button type="button" key={item.id} className="model-choice" disabled={busy || !shown || (scope === "counterpart" && profile.id === DEFAULT_COUNTERPART_ID)}
+            aria-pressed={service === scopeService && item.id === scopeId}
+            onClick={() => void save({ kind: "configured", provider: shown!.provider, modelId: item.id, ...(shown!.baseUrl && { baseUrl: shown!.baseUrl }) })}>
             <span>{item.name && item.name !== item.id ? <>{item.name}<small>{item.id}</small></> : item.id}</span>
-            {provider === scopeProvider && item.id === scopeId && <Check aria-hidden="true" />}
+            {service === scopeService && item.id === scopeId && <Check aria-hidden="true" />}
           </button>)}
           {!visible.length && <p className="model-menu-note">{listing || (query ? "No models match your search." : "No models available for this provider.")}</p>}
           {listing && visible.length > 0 && <p className="model-menu-note">{listing}</p>}

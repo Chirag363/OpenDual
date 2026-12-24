@@ -310,6 +310,12 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .attach-problem { margin: 0; padding-inline: 8px; }
 .menu-soon { margin-left: auto; color: var(--text-3); font-size: 12px; }
 .composer-model { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 260px; padding: 5px 8px; border-radius: 8px; color: var(--text-2); font-size: 12px; }
+.composer-usage { color: var(--text-3); }
+.composer-usage-low { color: var(--warn); }
+.usage-popover { position-area: block-start span-inline-end; inset: auto; width: 260px; margin: 0 0 8px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-float); color: var(--text); font-size: 13px; }
+.usage-popover dl { display: grid; gap: 10px; margin: 10px 0; }
+.usage-popover dt small { display: block; color: var(--text-3); font-size: 12px; }
+.usage-popover .link-button { color: var(--text-2); font-size: 12px; }
 .composer-model:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .composer-model span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-model svg { width: 14px; height: 14px; flex: none; }
@@ -320,7 +326,7 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .model-search input { min-width: 0; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; outline: none; font-size: 13px; }
 .model-search input:focus-visible { box-shadow: none; }
 .model-menu-content { display: flex; min-height: 140px; max-height: min(40vh, 300px); }
-.model-providers { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 8px 6px; border-right: 1px solid var(--line); }
+.model-providers { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 8px 6px; overflow-y: auto; border-right: 1px solid var(--line); }
 .model-provider { padding: 3px; border-radius: 8px; }
 .model-provider:hover, .model-provider[aria-pressed="true"] { background: var(--raised); }
 .model-provider .app-icon { width: 28px; height: 28px; }
@@ -355,6 +361,16 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .connect-done { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: 13px; }
 .connect-done svg { width: 14px; height: 14px; }
 
+.team-card { display: grid; gap: 6px; max-width: 520px; margin: 12px 0 0; padding: 0; list-style: none; }
+.team-card button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); text-align: start; }
+.team-card button:hover { border-color: var(--line-strong); }
+.team-card .app-text { flex: 1 1 0; min-width: 0; }
+.team-card em { flex: none; color: var(--text-2); font-size: 13px; font-style: normal; }
+.team-card [data-state="waiting"] { background: var(--warn-surface); border-color: var(--warn-line); }
+.team-card [data-state="waiting"] em, .team-card [data-state="failed"] em { color: var(--warn); }
+.team-card [data-state="done"] em { color: var(--success); }
+.team-card svg { flex: none; width: 14px; height: 14px; }
+
 .approval { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .approval-pending { background: var(--warn-surface); border-color: var(--warn-line); }
 .approval-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -365,6 +381,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .approval .settings-note { margin-top: 8px; }
 .approval pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; background: var(--code); border-radius: 8px; margin: 12px 0 0; padding: 10px 12px; font: 12px/1.55 var(--font-mono); color: var(--text-2); }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.approval-all { display: grid; gap: 6px; margin-top: 12px; }
 .timer { margin-right: auto; color: var(--warn); font: 12px var(--font-mono); }
 .approval .inline-error { margin-top: 8px; }
 
@@ -925,8 +942,10 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 /* Counterpart rows: actions show on hover or keyboard focus; archived ones fold away. */
 .counterpart-row { position: relative; }
-.counterpart-row .counterpart-link { width: 100%; }
-.row-actions { position: absolute; inset-block: 0; right: 4px; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease-out); }
+.counterpart-row .counterpart-link { width: 100%; padding-right: 36px; }
+.row-new { position: absolute; inset-block: 0; right: 4px; width: 28px; height: 28px; margin-block: auto; color: var(--text-3); }
+.row-new:hover { background: var(--line-strong); color: var(--text); }
+.row-actions { position: absolute; inset-block: 0; right: 34px; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease-out); }
 .counterpart-row:hover .row-actions, .counterpart-row:focus-within .row-actions { opacity: 1; pointer-events: auto; }
 .row-actions .icon-button { width: 28px; height: 28px; background: var(--rail-hover); }
 .counterpart-row:has(.counterpart-link[aria-current]) .row-actions .icon-button { background: var(--raised); }
@@ -1031,6 +1050,15 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .audit-list small, .audit-list .link-button { color: var(--text-3); font-size: 12px; text-align: start; }
 .audit-list time { font-variant-numeric: tabular-nums; }
 .audit-list ~ .button { align-self: flex-start; margin-inline: 8px; }
+.usage-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.usage-card p, .usage-card dl { margin: 0; }
+.usage-head { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.usage-head .app-icon { width: 28px; height: 28px; }
+.usage-limit p, .usage-amounts > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.usage-limit small { color: var(--text-3); font-size: 12px; }
+.usage-limit meter { width: 100%; height: 12px; }
+.usage-amounts dt { color: var(--text-2); }
+.usage-amounts dd { margin: 0; font-weight: 500; }
 .spend-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); font-size: 13px; }
 .spend-total strong { color: var(--text); font-size: 24px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .spend-readout { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }

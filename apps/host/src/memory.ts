@@ -46,8 +46,10 @@ export interface RememberOptions {
   now?: number;
 }
 
-/** A run `r` that a new email started, not one of the owner's own app routines. */
-const EMAIL_STARTED = "(json_extract(r.body, '$.origin.event') = 'new_email' AND json_extract(r.body, '$.origin.routineId') IS NULL)";
+/** A run `r` that a new email started, not one of the owner's own app routines, or a part another bot gave out from a chat with a stranger's words. */
+const EMAIL_STARTED = "((json_extract(r.body, '$.origin.event') = 'new_email' AND json_extract(r.body, '$.origin.routineId') IS NULL) OR json_extract(r.body, '$.origin.outside') = 1)";
+/** Leaves out a memory `ref` made from a chat with a stranger's words, which the bot's other chats would act on without asking. */
+const FROM_OWN_CHAT = `NOT EXISTS (SELECT 1 FROM runs t JOIN runs r ON r.conversation_id = t.conversation_id WHERE t.id = ref AND ${EMAIL_STARTED})`;
 
 export class MemoryStore {
   private readonly db: DatabaseSync;
@@ -203,7 +205,7 @@ export class MemoryStore {
     const words = searchText(query).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
     if (words.length) {
       add(this.db.prepare(`SELECT kind, ref, text FROM memory_search WHERE memory_search MATCH ?
-        AND (kind, ref) IN (SELECT kind, ref FROM visible_memories WHERE scope = ?)
+        AND (kind, ref) IN (SELECT kind, ref FROM visible_memories WHERE scope = ? AND ${FROM_OWN_CHAT})
         ORDER BY rank LIMIT ${CANDIDATES}`)
         .all(words.map((word) => `"${word}"*`).join(" OR "), scope).map(memoryRow));
     }
@@ -215,7 +217,7 @@ export class MemoryStore {
           AND id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'fact')
         UNION ALL
         SELECT 'summary', through_run_id, json_extract(body, '$.summary'), vector FROM history_compactions WHERE vector_model = ? AND vector IS NOT NULL
-          AND through_run_id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'summary')
+          AND through_run_id IN (SELECT ref FROM visible_memories WHERE scope = ? AND kind = 'summary' AND ${FROM_OWN_CHAT})
       `).all(semantic.model, scope, semantic.model, scope).map((row) => ({ ...memoryRow(row), score: dot(semantic.vector, vectorOf(row.vector)) }));
       // Only memories close enough in meaning: without a floor, every query would return the nearest ten, however far.
       const best = Math.max(...scored.map(({ score }) => score));
@@ -382,7 +384,7 @@ export class MemoryStore {
       const task = this.runSummary(throughRunId, prevRunId);
       const messageRows = this.db.prepare(`
         SELECT CASE
-          WHEN m.role = 'user' AND (json_extract(r.body, '$.origin.type') = 'connector' OR json_extract(r.body, '$.origin.page') IS NOT NULL) THEN ?
+          WHEN m.role = 'user' AND (json_extract(r.body, '$.origin.type') IN ('connector', 'team') OR json_extract(r.body, '$.origin.page') IS NOT NULL) THEN ?
           ELSE m.body END AS body
         FROM messages m JOIN runs r ON r.id = m.run_id
         WHERE r.conversation_id = ? AND r.status = 'finished'

@@ -8,7 +8,8 @@ import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { CodexEngine, EngineProcess } from "@opendual/core/providers/codex";
 import { ProviderError } from "@opendual/core/types";
-import type { CodexStatus, ModelOption } from "@opendual/protocol";
+import type { CodexStatus, ModelOption, ServiceUsage } from "@opendual/protocol";
+import { z } from "zod";
 
 /** How to start Codex: the program, and arguments that go before Codex's own (tests run a script through node). */
 export interface CodexCommand {
@@ -117,6 +118,33 @@ async function chatGptAccount(command: CodexCommand, env: NodeJS.ProcessEnv): Pr
     server.close();
   }
 }
+
+const limitSchema = z.object({ usedPercent: z.number(), windowDurationMins: z.int().positive().nullish(), resetsAt: z.number().nullish() }).nullish();
+const limitsSchema = z.object({ rateLimits: z.object({
+  primary: limitSchema, secondary: limitSchema, credits: z.object({ hasCredits: z.boolean(), unlimited: z.boolean(), balance: z.string().nullish() }).nullish(),
+}) });
+
+/** How much of the owner's ChatGPT plan is used, as Codex reports it. Every app on the plan counts, not only OpenDual. */
+export async function chatGptLimits(command: CodexCommand, env: NodeJS.ProcessEnv): Promise<Pick<ServiceUsage, "limits" | "amounts">> {
+  const server = await appServer(command, env, AbortSignal.timeout(15_000));
+  try {
+    const { primary, secondary, credits } = limitsSchema.parse(await server.request("account/rateLimits/read", {})).rateLimits;
+    const balance = Number(credits?.balance ?? NaN);
+    return {
+      limits: [primary, secondary].flatMap((limit) => limit ? [{
+        minutes: limit.windowDurationMins ?? null, usedPercent: Math.min(100, Math.max(0, limit.usedPercent)),
+        resetsAt: limit.resetsAt ? Math.round(limit.resetsAt * 1_000) : null,
+      }] : []),
+      amounts: credits?.unlimited ? [{ label: "Extra credits", value: "Unlimited" }]
+        : credits?.hasCredits && Number.isFinite(balance) ? [{ label: "Extra credits", value: balance.toLocaleString("en", { maximumFractionDigits: 2 }) }] : [],
+    };
+  } finally {
+    server.close();
+  }
+}
+
+/** Whether a sign-in is kept in this folder. Enough to list ChatGPT as a choice, without starting Codex to ask it. */
+export const chatGptSaved = (home: string): boolean => existsSync(join(home, "auth.json"));
 
 const SIGN_IN_MS = 10 * 60_000;
 

@@ -25,10 +25,25 @@ export type PromptPreview = z.infer<typeof promptPreviewSchema>;
 export const spendingSchema = z.object({
   days: z.array(z.string()),
   rows: z.array(z.object({
-    day: z.string(), counterpartId: z.uuid(), provider: z.string(), model: z.string(), inputTokens: z.int(), outputTokens: z.int(),
+    day: z.string(), counterpartId: z.uuid(), provider: z.string(), model: z.string(),
+    /** The service's preset id. Missing for tokens from before it was recorded. */
+    service: z.string().optional(), inputTokens: z.int(), outputTokens: z.int(),
   })),
 });
 export type Spending = z.infer<typeof spendingSchema>;
+
+/** What each AI service set up here says is left, and what OpenDual used of it. */
+export const serviceUsageSchema = z.array(z.object({
+  id: z.string(), name: z.string(),
+  /** A plan's limits: how much of each window is used, and when it starts over. */
+  limits: z.array(z.object({ minutes: z.int().positive().nullable(), usedPercent: z.number().min(0).max(100), resetsAt: z.int().nullable() })),
+  /** Money or credits, in words. */
+  amounts: z.array(z.object({ label: z.string(), value: z.string() })),
+  tokens: z.object({ today: z.int(), month: z.int() }),
+  /** Why there are no limits or credits to show. */
+  note: z.string().nullable(),
+}));
+export type ServiceUsage = z.infer<typeof serviceUsageSchema>[number];
 
 /** Live behaviour eval runs, newest first: each case's attempts with what the checks and the judge found. */
 export const evalRunsSchema = z.array(z.object({

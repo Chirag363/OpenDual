@@ -82,6 +82,7 @@ export async function desktopSmoke(service: HostService, host: Supervisor, crede
     assert.deepEqual(await service.audit(profile.id), []);
     assert.ok((await service.audit(DEFAULT_COUNTERPART_ID)).some((entry) => entry.result === "allowed" && entry.outcome === "done"));
     assert.equal((await service.spending()).days.length, 30);
+    assert.ok((await service.serviceUsage())?.length);
     const model = { kind: "configured", provider: "anthropic", modelId: "smoke-model" } as const;
     assert.deepEqual((await service.setChatModel(chat.id, model)).model, model);
     const told = await aboutItself(service);

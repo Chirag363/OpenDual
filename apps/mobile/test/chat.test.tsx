@@ -1,7 +1,12 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { counterpartProfileSchema, settingsSchema, workspaceStatusSchema } from "@opendual/protocol";
 import { call, say } from "@opendual/core/providers/scripted";
 import { expect, it, vi } from "vitest";
 import { computer, mount } from "./screens.tsx";
+import { ChatModel } from "../src/ChatModel";
 import { ChatScreen } from "../src/ChatScreen";
+import { UsageScreen } from "../src/UsageScreen";
 import { NotesScreen } from "../src/NotesScreen";
 
 it("sends a message, then shows the answer and its steps in plain words", async () => {
@@ -19,6 +24,27 @@ it("sends a message, then shows the answer and its steps in plain words", async 
   await phone.sees(/Latest request · Done[\s\S]*Saved a fact to memory/);
 });
 
+it("allows everything in a bot's part from one question, and is not asked there again", async () => {
+  const save = (path: string) => call({ name: "write_file", input: { path, content: "9:10" } });
+  const { host, client } = await computer([call({ name: "ask_team", input: { parts: [{ bot: "Scout", task: "Write up the trains" }] } }), save("one.md"), save("two.md"), say("Saved both."), say("All done.")], {});
+  const scout = crypto.randomUUID();
+  await client.call({ op: "createBot", counterpartId: scout, templateId: "custom", name: "Scout", responsibilities: ["Travel"] });
+  const { path } = await host.request("/v1/workspace", workspaceStatusSchema);
+  await host.request(`/v1/counterparts/${scout}`, counterpartProfileSchema, { revision: 1, workspace: { root: path, access: "write" } }, "PUT");
+  const people = (await client.counterparts())!.counterparts;
+  const chat = await client.call({ op: "createConversation", title: "Travel" });
+  const open = vi.fn();
+  const phone = await mount(<ChatScreen client={client} conversation={chat} counterpart={people.find(({ id }) => id !== scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} onPart={open} />);
+  await phone.sees("Live");
+  await client.call({ op: "send", conversationId: chat.id, text: "Write up the trains", attachments: [] });
+  await phone.press("Scout: Write up the trains. Needs your answer");
+  const part = open.mock.calls[0]![0];
+  const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await theirs.press("Allow all for this session");
+  await theirs.sees("Saved both.");
+  await phone.sees("All done.");
+});
+
 it("saves notes for every bot, and asks before leaving unsaved ones", async () => {
   const { client } = await computer();
   const back = vi.fn();
@@ -31,4 +57,64 @@ it("saves notes for every bot, and asks before leaving unsaved ones", async () =
   await phone.press("Save notes");
   await expect.poll(() => back.mock.calls.length).toBe(1);
   expect(await client.call({ op: "ownerNotes" })).toEqual({ text: "Short updates.", shared: true });
+});
+
+it("shows the chat's model by name, and picks another one by service", async () => {
+  const { host, client } = await computer();
+  const models = createServer((_request, response) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ data: [{ id: "maker/small-1" }, { id: "maker/large-1" }] })));
+  await new Promise<void>((resolve) => { models.listen(0, "127.0.0.1", resolve); });
+  try {
+    const settings = await host.request("/v1/settings", settingsSchema);
+    await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: `http://127.0.0.1:${(models.address() as AddressInfo).port}/v1`, model: "maker/small-1" }, "PUT");
+    const conversation = await client.call({ op: "createConversation", title: "Travel" });
+    const phone = await mount(<ChatModel client={client} conversationId={conversation.id} name="Trips" />);
+    await phone.sees("small-1");
+    await phone.press("AI model for this chat: maker/small-1, Other OpenAI-compatible server. Change");
+    await phone.sees("Trips’s usual model");
+    await phone.press("maker/large-1");
+    await phone.sees(/^large-1\s*$/);
+    await phone.press(/^AI model for this chat: maker\/large-1/);
+    await phone.press(/^Trips’s usual model/);
+    await phone.sees(/^small-1\s*$/);
+    // Its button opens the service this chat uses, with what it used today.
+    const bot = (await client.counterparts())!.counterparts[0]!;
+    const screen = await mount(<ChatScreen client={client} conversation={conversation} counterpart={bot} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+    await screen.press("Usage in this chat");
+    await screen.sees("Used today");
+    await screen.sees("0 tokens");
+  } finally {
+    models.close();
+    models.closeAllConnections();
+  }
+});
+
+it("shows what is left of each service, without where it runs", async () => {
+  const { host, client } = await computer();
+  const settings = await host.request("/v1/settings", settingsSchema);
+  await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: "https://private.example/v1", model: "m" }, "PUT");
+  const back = vi.fn();
+  const phone = await mount(<UsageScreen client={client} onBack={back} />);
+  await phone.sees(/Other OpenAI-compatible server[\s\S]*cannot read your credits[\s\S]*No tokens recorded in the last 30 days/);
+  expect(phone.text()).not.toContain("private.example");
+  await phone.back();
+  expect(back).toHaveBeenCalled();
+});
+
+it("shows who does what in a shared task, and opens a part's own chat", async () => {
+  const { client } = await computer([call({ name: "ask_team", input: { parts: [{ bot: "Scout", task: "Find trains to Pune" }] } }), say("The 9:10 train."), say("Take the 9:10.")], {});
+  const [lead, scout] = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [id, name] of [[lead, "Trips"], [scout, "Scout"]] as const) await client.call({ op: "createBot", counterpartId: id, templateId: "custom", name, responsibilities: ["Travel"] });
+  const people = (await client.counterparts())!.counterparts;
+  const chat = await client.call({ op: "createConversation", title: "Travel", counterpartId: lead });
+  const open = vi.fn();
+  const phone = await mount(<ChatScreen client={client} conversation={chat} counterpart={people.find(({ id }) => id === lead)!} onBack={vi.fn()} onUnpaired={async () => undefined} onPart={open} />);
+  await phone.sees("Live");
+  await phone.type("Message Trips", "Get me to Pune");
+  await phone.press("Send message");
+  await phone.sees("Take the 9:10.");
+  await phone.press("Scout: Find trains to Pune. Done");
+  const part = open.mock.calls[0]![0];
+  expect(part).toMatchObject({ counterpartId: scout, title: "Find trains to Pune" });
+  const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await theirs.sees(/Trips asked for this: Find trains to Pune[\s\S]*The 9:10 train\./);
 });

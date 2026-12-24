@@ -1,9 +1,9 @@
 import type { CompanionClient } from "@opendual/companion-client";
 import { CompanionError } from "@opendual/companion-client";
 import { dualGroups, mergeConversations, statusOf } from "@opendual/conversation";
-import { DEFAULT_COUNTERPART_ID, type Conversation } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Attachment, type Conversation } from "@opendual/protocol";
 import type { CompanionCounterparts, PhoneCounterpart } from "@opendual/protocol/companion";
-import { ChevronRight, MessageSquarePlus, Plus, Search, X } from "lucide-react-native";
+import { ChevronRight, Gauge, MessageSquarePlus, Plus, Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Avatar } from "./Avatar";
@@ -23,6 +23,9 @@ export interface OpenChat {
   counterpart: PhoneCounterpart;
   /** A message to start with. */
   draft?: string;
+  attachments?: Attachment[];
+  /** The chat it was opened from, which Back returns to. */
+  from?: OpenChat;
 }
 
 export function profileOf(people: CompanionCounterparts, id: string): PhoneCounterpart | undefined {
@@ -153,13 +156,14 @@ function buildGroups(items: Conversation[]): ChatGroup[] {
   return groups;
 }
 
-export function ConversationsScreen({ client, data, onOpen, onBot, onAddBot, onUnpair, computer, onSwitch, onSetup }: {
+export function ConversationsScreen({ client, data, onOpen, onBot, onAddBot, onUnpair, computer, onSwitch, onSetup, onUsage }: {
   client: CompanionClient;
   /** The name of the computer these chats are on. */
   computer: string;
   onSwitch: () => void;
   /** Opens setup for a computer whose Dual has not been set up. */
   onSetup: () => void;
+  onUsage: () => void;
   data: ConversationsData;
   onOpen: (chat: OpenChat) => void;
   /** Opens a bot's own page. */
@@ -209,7 +213,11 @@ export function ConversationsScreen({ client, data, onOpen, onBot, onAddBot, onU
   const statusBg = status.tone === "waiting" ? tokens.warnSurface : status.tone === "working" ? tokens.accentSurface : tokens.raised;
   const statusInk = status.tone === "waiting" ? tokens.warn : status.tone === "working" ? tokens.accentInk : tokens.text2;
 
-  const headerActions = (
+  const headerActions = <>
+    <Pressable accessibilityRole="button" accessibilityLabel="Usage: what is left of your AI plan and credits" onPress={onUsage}
+      style={({ pressed }) => ({ width: 48, height: 48, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+      <Gauge size={22} color={tokens.text2} />
+    </Pressable>
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`New chat with ${current.name}`}
@@ -226,7 +234,7 @@ export function ConversationsScreen({ client, data, onOpen, onBot, onAddBot, onU
     >
       {creating ? <ActivityIndicator size="small" color={tokens.onPrimary} /> : <Plus size={21} color={tokens.onPrimary} strokeWidth={2.4} />}
     </Pressable>
-  );
+  </>;
 
   const listHeader = (
     <View style={styles.listHeader}>

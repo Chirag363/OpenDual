@@ -89,8 +89,7 @@ export function chatSummarizer(options: ChatSummarizerOptions) {
         }
         store.recordBackgroundUsage({
           counterpartId: item.counterpartId,
-          provider: chosen.provider,
-          model: chosen.model,
+          settings: chosen,
           kind: "summary",
           inputTokens: result.inputTokens,
           outputTokens: result.outputTokens,

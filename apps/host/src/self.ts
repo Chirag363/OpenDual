@@ -7,11 +7,12 @@ import { defineTool, type Tool } from "@opendual/core/tools";
 import { catalogApps, popularApps } from "@opendual/protocol/app-catalog";
 import { CONNECT_APP, connectChoices, connectInputSchema } from "@opendual/protocol/connect";
 import { mcpPresets } from "@opendual/protocol/mcp-catalog";
-import { computerOf, DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
+import { ASK_TEAM, computerOf, DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import { accountNames, type AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
 import { nativeSettings, type Grantable } from "./counterpart-run.ts";
 import { guide, topicIds } from "./guide.ts";
+import { teammates } from "./team.ts";
 import type { SqliteStore } from "./sqlite-store.ts";
 
 /** Phone access, as the process that runs it reports it. */
@@ -123,6 +124,15 @@ export function selfKnowledge(options: SelfOptions) {
     return `Scheduled with you: ${parts.join(", ")}.${next}`;
   }
 
+  function teamLine(profile: CounterpartProfile): string | undefined {
+    const team = teammates(store, profile.id);
+    if (!team.length || !grantable) return undefined;
+    // ponytail: the first 20 bots; the owner can name any other one in the chat.
+    const each = team.slice(0, 20).map(({ name, role, responsibilities, paused }) => `${plain(name)} (${plain(role)}${paused ? ", paused" : ""})${responsibilities.length ? `: ${responsibilities.slice(0, 3).map(plain).join(", ")}` : ""}`);
+    return `Your teammates, the owner's other bots: ${each.join("; ")}. When a task needs their work or their access, split it: tell the owner in a line or two who does what, give out the parts that don't wait for each other in one go (${ASK_TEAM}), and go on with what comes back. `
+      + "Check their results against each other and against the owner's limits before you act on them. Booking, paying or sending still needs the owner's yes, with the facts in front of them.";
+  }
+
   function phoneLine(phone: PhoneFacts | undefined): string | undefined {
     if (!phone) return undefined;
     if (!phone.enabled) return "Phone: access is off. The owner turns it on in Settings → Phone.";
@@ -140,7 +150,7 @@ export function selfKnowledge(options: SelfOptions) {
     const connections = options.now() - offeredAt < OFFERED_MS ? undefined : outside.connections;
     return [
       versionLine, modelLine(settings), appsLine(profile, connections), folderLine(profile, settings), browserLine(profile),
-      automationsLine(profile, settings), main ? phoneLine(outside.phone) : undefined,
+      automationsLine(profile, settings), teamLine(profile), main ? phoneLine(outside.phone) : undefined,
     ].filter((line) => line !== undefined);
   }
 

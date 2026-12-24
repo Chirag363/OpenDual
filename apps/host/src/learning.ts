@@ -96,8 +96,7 @@ export function factLearner(options: FactLearnerOptions) {
     }), signal);
     store.recordBackgroundUsage({
       counterpartId: owner.counterpartId,
-      provider: chosen.provider,
-      model: chosen.model,
+      settings: chosen,
       kind: "learning",
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,

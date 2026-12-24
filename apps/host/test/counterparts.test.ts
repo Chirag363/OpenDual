@@ -20,6 +20,12 @@ test("a chat on another provider leaves the default provider's fast model behind
       ({ id: "c", title: "", createdAt: 1, model: { kind: "configured", provider, modelId: "own" } }) as Conversation;
     expect(nativeSettings(profile, settings, chat("anthropic")).fastModel).toBe("small");
     expect(nativeSettings(profile, settings, chat("codex"))).toMatchObject({ provider: "codex", model: "own", fastModel: undefined });
+    // Two services with the same protocol: the chat's own address wins, and only the main one has a fast model.
+    const router = { provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1", model: "big", fastModel: "small" } as Settings;
+    const at = (baseUrl?: string) => ({ ...chat("anthropic"), model: { kind: "configured", provider: "openai-compatible", modelId: "own", baseUrl } }) as Conversation;
+    expect(nativeSettings(profile, router, at("https://api.deepseek.com/v1"))).toMatchObject({ baseUrl: "https://api.deepseek.com/v1", fastModel: undefined });
+    expect(nativeSettings(profile, router, at())).toMatchObject({ baseUrl: router.baseUrl, fastModel: "small" });
+    expect(nativeSettings(profile, { ...router, baseUrl: undefined }, at("https://api.openai.com/v1")).fastModel).toBe("small");
   } finally {
     store.close();
   }

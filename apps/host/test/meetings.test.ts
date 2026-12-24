@@ -294,3 +294,26 @@ it("says so when OpenMeet is too old to keep private findings private, and takes
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(await app.chats()).toEqual([]);
 });
+
+it("asks before a bot doing a part for another writes in a meeting, and when the owner writes in that chat later", async () => {
+  const meet = await fakeOpenMeet();
+  const write = call({ name: "openmeet__message_operator", input: { text: "Booked" } });
+  const app = await dual(await folder(meet.url), ({ tools, last }) => tools.includes("ask_team")
+    ? last ? say("Done.") : call({ name: "ask_team", input: { parts: [{ bot: "Clerk", task: "Tell them it is booked" }] } })
+    : last ? say("I could not.") : write);
+  const { servers } = await app.api<{ servers: Array<{ name: string; id: string }> }>("abilities");
+  const clerk = await app.api<{ id: string }>("counterparts", { id: crypto.randomUUID(), templateId: "custom", templateVersion: 1, name: "Clerk", servers: servers.map(({ name, id }) => ({ name, id })) });
+  const chat = await app.api<Conversation>("conversations", { title: "Trip" });
+  const lead = await app.send({ type: "owner.message", conversationId: chat.id, text: "Book it and tell them" });
+  const [part] = await until(async () => { const parts = await app.api<Array<{ conversationId: string }>>(`runs/${lead.id}/team`); return parts.length ? parts : undefined; });
+  const refuse = async () => {
+    const asked = await until(async () => (await app.api<Approval[]>(`conversations/${part!.conversationId}/approvals`)).find(({ status }) => status === "pending"));
+    expect(asked).toMatchObject({ tool: "openmeet__message_operator", counterpart: { id: clerk.id } });
+    await app.send({ type: "approval.answer", approvalId: asked.id, decision: "reject" });
+  };
+  await refuse();
+  await until(async () => (await app.runs(chat.id))[0]!.status === "finished");
+  await app.send({ type: "owner.message", conversationId: part!.conversationId, text: "ok, go on" });
+  await refuse();
+  expect(meet.state.said).toEqual([]);
+});

@@ -18,13 +18,14 @@ import { ChatScreen } from "./ChatScreen";
 import { addComputer, loadComputers, removeComputer, showComputer, type Computer, type Computers } from "./computers";
 import { ComputerList } from "./ComputerList";
 import { Banner, BottomSheet, SkeletonRows } from "./components";
-import { ConversationsScreen, useConversationsData, type OpenChat } from "./ConversationsScreen";
+import { ConversationsScreen, profileOf, useConversationsData, type OpenChat } from "./ConversationsScreen";
 import { InboxScreen } from "./InboxScreen";
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
 import { SetupScreen, type SetupDone } from "./SetupScreen";
 import { SettingsScreen } from "./SecondaryScreens";
+import { UsageScreen } from "./UsageScreen";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -77,6 +78,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   const [chat, setChat] = useState<OpenChat | null>(null);
   /** The bot whose page is open, or "new" while adding one. */
   const [bot, setBot] = useState<string>();
+  const [usage, setUsage] = useState(false);
   const [switching, setSwitching] = useState(false);
   /** A form fills the tab, so the tabs are put away until it closes. */
   const [form, setForm] = useState(false);
@@ -87,12 +89,12 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (chat || settingUp || bot || form) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
+      if (chat || settingUp || bot || form || usage) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
       if (tab !== "chats") { setTab("chats"); return true; }
       return false;
     });
     return () => back.remove();
-  }, [chat, tab, settingUp, bot, form]);
+  }, [chat, tab, settingUp, bot, form, usage]);
 
   /** Goes straight to a new bot's own chat, with its first job written out. */
   async function openNew({ bot, draft }: SetupDone) {
@@ -116,8 +118,13 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   if (chat) {
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        <ChatScreen client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft}
-          onBack={() => setChat(null)} onUnpaired={onPairAgain} />
+        <ChatScreen key={chat.conversation.id} client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft} firstAttachments={chat.attachments}
+          onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain}
+          onPart={(part, unsent) => setChat({
+            conversation: { id: part.conversationId, title: part.title }, from: { ...chat, ...unsent },
+            // A bot archived since is no longer listed, but its chat still opens.
+            counterpart: profileOf(data.people, part.counterpartId) ?? { id: part.counterpartId, name: part.name, role: "", templateId: "custom", color: undefined, avatar: undefined },
+          })} />
       </View>
     );
   }
@@ -129,11 +136,13 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     return <View style={page}><BotScreen key={bot} client={client} data={data} id={bot} onOpen={setChat} onBack={() => setBot(undefined)} /></View>;
   }
 
+  if (usage) return <UsageScreen client={client} onBack={() => setUsage(false)} />;
+
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <View style={form ? page : { flex: 1, backgroundColor: tokens.bg }}>
         {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onBot={setBot} onAddBot={() => setBot("new")} onUnpair={onPairAgain}
-          computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
+          computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} onUsage={() => setUsage(true)} />}
         {tab === "inbox" && <InboxScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain} />}
         {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} onForm={setForm} />}
         {tab === "settings" && <SettingsScreen client={client} deviceName={computer.name} computer={computer.label} computers={computers}

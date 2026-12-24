@@ -2,9 +2,10 @@
 // time per lane. It owns the run lifecycle: queueing, starting, approvals, finishing, and recovery after a
 // crash. Storage, time, ids and memory are adapters the host passes in, so this stays portable.
 import type { Approval, ApprovalDecision, Attachment, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
+import { CHAT_GRANT, presetOf } from "@opendual/protocol";
 import { firstPlainText, messageContent } from "./attachments.ts";
 import { INTERRUPTED_CALL, type HistoryRequest, type RunResult } from "./loop.ts";
-import { handOffPolicy, type Answer, type ApprovalRequest, type Policy } from "./policy.ts";
+import { decide, handOffPolicy, type Answer, type ApprovalRequest, type Policy } from "./policy.ts";
 import type { Store } from "./store.ts";
 import type { Tool } from "./tools.ts";
 import { TASK_PAUSED, type EventSink, type MessageParam, type Provider, type RunEvent, type ToolResultBlock } from "./types.ts";
@@ -13,6 +14,8 @@ import { TASK_PAUSED, type EventSink, type MessageParam, type Provider, type Run
 const RESUME_WITHIN_MS = 24 * 60 * 60_000;
 /** A task that keeps being cut off may be what stops the host, so it is not taken up forever. */
 const MAX_RESUMES = 10;
+/** How long "allow all" lasts in a chat, unless the owner presses Stop there or OpenDual restarts first. */
+const CHAT_ALLOWED_MS = 24 * 60 * 60_000;
 
 /** What the model and the owner read for a request the host could not finish. */
 export const INTERRUPTED_NOTE =
@@ -163,6 +166,11 @@ export class Orchestrator {
   private readonly store: RunStore;
   private readonly active = new Map<string, ActiveRun>();
   private readonly waiting = new Map<string, WaitingApproval>();
+  /**
+   * Chats where the owner allowed everything that would ask, until when, and for which revision of the bot: changing what
+   * it may use ends it. Kept in memory, so a restart ends it too.
+   */
+  private readonly allowedChats = new Map<string, { until: number; revision?: number }>();
   private closing = false;
   private failed = false;
 
@@ -182,7 +190,9 @@ export class Orchestrator {
   start(): void {
     const unfinished = this.store.unfinishedRuns();
     for (const run of unfinished) {
-      if (run.lane === "realtime" || (run.status === "running" && !this.resume(run))) this.finish(run, "interrupted");
+      // Ending one can stop others, such as the parts other bots do for it.
+      if (this.store.getRun(run.id)?.status === "finished") continue;
+      if (run.lane === "realtime" || (run.status === "running" && !this.resume(run, unfinished))) this.finish(run, "interrupted");
     }
     const kicked = new Set<string>();
     for (const { conversationId, lane } of unfinished) {
@@ -194,10 +204,14 @@ export class Orchestrator {
   }
 
   /** Puts a run that was cut off back in its queue, with every step it finished. False when it should end instead. */
-  private resume(run: Run): boolean {
+  private resume(run: Run, unfinished: readonly Run[]): boolean {
     const own = this.store.listMessages(run.conversationId).filter((stored) => stored.runId === run.id);
     const last = own.at(-1);
-    if (!last || chooseRunner(run) !== "agent" || (run.resumes ?? 0) >= MAX_RESUMES || this.now() - last.createdAt > RESUME_WITHIN_MS) return false;
+    if (!last) return false;
+    // While other bots do its parts nothing is added here, so their latest step counts as its own.
+    const parts = unfinished.filter(({ origin }) => origin.type === "team" && origin.runId === run.id);
+    const active = Math.max(last.createdAt, ...parts.map((part) => this.store.listMessages(part.conversationId).at(-1)?.createdAt ?? 0));
+    if (chooseRunner(run) !== "agent" || (run.resumes ?? 0) >= MAX_RESUMES || this.now() - active > RESUME_WITHIN_MS) return false;
     const open = openCalls(last.message);
     const events = this.eventsOf(run);
     const session = events.slice(events.findLastIndex(({ type }) => type === "run.started") + 1);
@@ -277,15 +291,16 @@ export class Orchestrator {
   }
 
   stop(run: Run): void {
-    if (run.status === "queued") {
-      const current = this.store.getRun(run.id);
-      if (current?.status === "queued") this.finish(current, "stopped");
-    }
+    this.allowedChats.delete(run.conversationId);
     const active = this.active.get(laneKey(run.conversationId, run.lane));
     if (active?.id === run.id) {
       active.stopped = true;
       active.controller.abort();
     }
+    const current = this.store.getRun(run.id);
+    if (current?.status === "queued") this.finish(current, "stopped");
+    // Marked as running but not: a previous host left it. Ending it as interrupted also closes the calls it left open.
+    else if (current?.status === "running" && active?.id !== run.id) this.finish(current, "interrupted");
   }
 
   /**
@@ -296,9 +311,20 @@ export class Orchestrator {
   answer(approval: Approval, decision: ApprovalDecision, onApprove?: () => Pick<Approval, "choice">): Approval | undefined {
     const waiter = this.waiting.get(approval.id);
     if (approval.status !== "pending" || !waiter || waiter.signal.aborted || this.now() >= approval.expiresAt) return;
-    const updated = this.updateApproval(approval, decision === "approve" ? "approved" : "rejected", decision === "approve" ? onApprove : undefined);
+    if (decision === "approve_chat" && !approval.forChat) return;
+    const updated = this.updateApproval(approval, decision === "reject" ? "rejected" : "approved", decision === "reject" ? undefined : onApprove);
     waiter.settle(updated.status === "approved");
+    if (decision === "approve_chat") {
+      this.allowedChats.set(approval.conversationId, { until: this.now() + CHAT_ALLOWED_MS, revision: this.store.getRun(approval.runId)?.counterpart?.revision });
+    }
     return updated;
+  }
+
+  /** Whether the owner allowed everything in this chat, and still does. What they have forbidden since stays forbidden. */
+  private allowsChat(run: Run, request: ApprovalRequest): boolean {
+    const given = this.allowedChats.get(run.conversationId);
+    return given !== undefined && given.until > this.now() && given.revision === run.counterpart?.revision
+      && decide(this.options.settings().policy, request.tool, request.actionClass) !== "deny";
   }
 
   private kick(conversationId: string, lane: Lane): void {
@@ -336,7 +362,7 @@ export class Orchestrator {
         const runner = chooseRunner(run);
         run.counterpart = {
           id: scope.id, name: scope.name, revision: scope.revision,
-          provider: chosen.provider, model: runner === "realtime" ? chosen.fastModel ?? chosen.model : chosen.model, runner,
+          provider: chosen.provider, service: presetOf(chosen).id, model: runner === "realtime" ? chosen.fastModel ?? chosen.model : chosen.model, runner,
         };
       }
     } catch {
@@ -390,8 +416,12 @@ export class Orchestrator {
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approve: async (request) => {
-          const grant = unasked || request.alwaysAsk === "owner" || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
-          return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace);
+          const mayStand = !unasked && request.alwaysAsk !== "owner" && request.actionClass !== "commitment";
+          // An automation in the chat runs while the owner is away, so what they allowed as they watched does not cover it.
+          const forChat = mayStand && (run.origin.type === "message" || run.origin.type === "team");
+          if (forChat && !request.signal.aborted && this.allowsChat(run, request)) return { grant: CHAT_GRANT };
+          const grant = mayStand && !request.signal.aborted ? this.options.standingGrant?.(run, request) : undefined;
+          return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace, forChat);
         },
         handOff: (task) => {
           if (controller.signal.aborted) return undefined;
@@ -411,7 +441,7 @@ export class Orchestrator {
     else if (result.outcome !== "stopped" || !left()) this.finish(run, result.outcome, result.error);
   }
 
-  private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController, workspace?: string): Promise<boolean> {
+  private ask(run: Run, request: ApprovalRequest, timeout: number, controller: AbortController, workspace?: string, forChat = false): Promise<boolean> {
     if (request.signal.aborted) return Promise.resolve(false);
     const at = this.now();
     const approval: Approval = {
@@ -422,7 +452,7 @@ export class Orchestrator {
       id: this.options.newId(), runId: run.id, conversationId: run.conversationId,
       tool: request.tool, actionClass: request.actionClass, input: request.input,
       status: "pending", createdAt: at, resolvedAt: null,
-      expiresAt: at + timeout,
+      expiresAt: at + timeout, ...(forChat && { forChat }),
     };
     return new Promise((resolve) => {
       const settle = (approved: boolean) => {

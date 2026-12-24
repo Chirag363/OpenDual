@@ -118,7 +118,7 @@ it("shows the current provider and model in an attached composer control", () =>
   const html = renderToStaticMarkup(<ModelPicker api={{} as DesktopApi} profile={profile} chat={chat} settings={settings}
     working={false} savedChat={() => {}} savedProfile={() => {}} savedPending={() => {}} reload={() => {}} openSettings={() => {}} />);
   expect(html).toContain('aria-expanded="false"');
-  expect(html).toContain("Anthropic · claude-test");
+  expect(html).toContain("Anthropic (Claude) · claude-test");
   expect(html).not.toContain("<dialog");
 });
 
@@ -126,5 +126,5 @@ it("filters provider models and preserves automatic and saved selections", () =>
   expect(modelChoices([{ id: "gpt-5", name: "GPT Five" }], "codex", "codex", "default", "").map((item) => item.id)).toEqual(["default", "gpt-5"]);
   expect(modelChoices([{ id: "gpt-5", name: "GPT Five" }], "codex", "codex", "default", "five").map((item) => item.id)).toEqual(["gpt-5"]);
   expect(modelChoices([], "anthropic", "anthropic", "saved-model", "").map((item) => item.id)).toEqual(["saved-model"]);
-  expect(modelChoices([], "openai-compatible", "anthropic", "saved-model", "")).toEqual([]);
+  expect(modelChoices([], "openrouter", "opencode", "saved-model", "")).toEqual([]);
 });
