@@ -295,8 +295,11 @@ it("takes up a task that waited a day on its parts, and stops the parts of one i
   add("part", 3 * day - 1, "lead");
   add("worn", 3 * day, undefined, 10);
   add("orphan", 3 * day - 1, "worn");
+  app.store.appendMessage("orphan", 3 * day - 1, { role: "assistant", content: [{ type: "tool_use", id: "open", name: "save", input: {} } as never] });
   app.orchestrator.start();
-  expect(["worn", "orphan"].map((id) => app.runs.get(id)?.outcome)).toEqual(["interrupted", "stopped"]);
+  expect(["worn", "orphan"].map((id) => app.runs.get(id)?.outcome)).toEqual(["interrupted", "interrupted"]);
+  // The call it left open has a result, so the next request in that chat is valid.
+  expect(app.messages.filter(({ runId }) => runId === "orphan").map(({ message }) => message.content)).toEqual(expect.arrayContaining([[expect.objectContaining({ type: "tool_result", tool_use_id: "open" })]]));
   await vi.waitFor(() => expect([...held.started].sort()).toEqual(["lead", "part"]));
   for (const id of ["lead", "part"]) held.release(id);
   await Promise.all(["lead", "part"].map((id) => app.finished(id)));

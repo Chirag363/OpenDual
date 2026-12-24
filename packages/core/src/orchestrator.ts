@@ -290,8 +290,9 @@ export class Orchestrator {
       active.controller.abort();
     }
     const current = this.store.getRun(run.id);
-    // One marked as running that is not: a previous host left it, and it has not been taken up yet.
-    if (current?.status === "queued" || (current?.status === "running" && active?.id !== run.id)) this.finish(current, "stopped");
+    if (current?.status === "queued") this.finish(current, "stopped");
+    // Marked as running but not: a previous host left it. Ending it as interrupted also closes the calls it left open.
+    else if (current?.status === "running" && active?.id !== run.id) this.finish(current, "interrupted");
   }
 
   /**
