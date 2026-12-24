@@ -22,18 +22,13 @@ export const tokensText = ({ today, month }: { today: number; month: number }) =
   month ? `${compact.format(today)} tokens today · ${compact.format(month)} in 30 days` : "No tokens recorded in the last 30 days";
 
 /**
- * The few words beside a message box: what is left of each limit, or the credits and what was spent today. `cost` is
- * today's estimate, where there is one; without it the tokens say how much was used.
+ * What a chat's usage button opens: what is left of each limit, or the credits and what was spent. `cost` is today's
+ * estimate, where there is one; without it the tokens say how much was used.
  */
-export function usageNow({ limits, amounts, tokens }: ServiceUsage, cost?: string): string {
-  if (limits.length) return limits.map(({ minutes, usedPercent }) => `${limitName(minutes).replace(/ limit$/, "")} ${100 - Math.round(usedPercent)}% left`).join(" · ");
-  const told = amounts.slice(0, 2).map(({ label, value }) => `${label} ${value}`);
-  if (!amounts.some(({ label }) => label.startsWith("Spent"))) told.push(`${cost ?? `${compact.format(tokens.today)} tokens`} today`);
-  return told.join(" · ");
+export function usageRows({ limits, amounts, tokens }: ServiceUsage, now: number, cost?: string): Array<{ label: string; value: string; note?: string }> {
+  if (limits.length) return limits.map(({ minutes, usedPercent, resetsAt }) => ({ label: limitName(minutes), value: `${100 - Math.round(usedPercent)}% left`, note: resetText(resetsAt, now) }));
+  return amounts.some(({ label }) => label.startsWith("Spent")) ? amounts : [...amounts, { label: "Used today", value: cost ?? `${compact.format(tokens.today)} tokens` }];
 }
-/** The same, with when each limit starts over. */
-export const usageDetail = (usage: ServiceUsage, now: number, cost?: string): string => usage.limits.length
-  ? usage.limits.map((limit) => `${usageNow({ ...usage, limits: [limit] })}. ${resetText(limit.resetsAt, now)}`.trim()).join("\n") : usageNow(usage, cost);
 /** What to show after another read: one that could not reach the plan has no limits, and does not replace those known. */
 export const keepLimits = (last: ServiceUsage | undefined, next: ServiceUsage): ServiceUsage =>
   last?.id === next.id && last.limits.length && !next.limits.length ? last : next;

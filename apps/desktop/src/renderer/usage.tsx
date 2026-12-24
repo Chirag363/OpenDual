@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { keepLimits, limitName, resetText, tokensText, usageDetail, usageLow, usageNow } from "@opendual/conversation";
+import { Gauge } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { keepLimits, limitName, resetText, tokensText, usageLow, usageRows } from "@opendual/conversation";
 import type { ServiceUsage } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -26,10 +27,18 @@ export function UsageCard({ usage, now }: { usage: ServiceUsage; now: number }) 
   </article>;
 }
 
-/** What is left of the service this chat uses, beside the message box. The full page is one press away. */
+/** A button beside the message box that opens what is left of the service this chat uses. */
 export function UsageNow({ usage, cost, open }: { usage: ServiceUsage; cost?: string; open: () => void }) {
-  return <button type="button" className={`composer-usage ${usageLow(usage) ? "composer-usage-low" : ""}`} title={`${usage.name}\n${usageDetail(usage, Date.now(), cost)}`}
-    aria-label={`${usage.name}: ${usageNow(usage, cost)}. Open usage`} onClick={open}>{usageNow(usage, cost)}</button>;
+  const id = useId();
+  const low = usageLow(usage);
+  return <>
+    <button type="button" className={`icon-button composer-usage ${low ? "composer-usage-low" : ""}`} popoverTarget={id} title="Usage" aria-label={low ? "Usage, running low" : "Usage"}><Gauge aria-hidden="true" /></button>
+    <div id={id} popover="auto" className="usage-popover" role="group" aria-label={`${usage.name} usage`}>
+      <strong>{usage.name}</strong>
+      <dl className="usage-amounts">{usageRows(usage, Date.now(), cost).map(({ label, value, note }, index) => <div key={index}><dt>{label}{note && <small>{note}</small>}</dt><dd>{value}</dd></div>)}</dl>
+      <button type="button" className="link-button" popoverTarget={id} popoverTargetAction="hide" onClick={open}>See all usage</button>
+    </div>
+  </>;
 }
 
 const USAGE_MS = 5 * 60_000;

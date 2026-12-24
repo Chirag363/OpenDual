@@ -310,9 +310,12 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .attach-problem { margin: 0; padding-inline: 8px; }
 .menu-soon { margin-left: auto; color: var(--text-3); font-size: 12px; }
 .composer-model { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 260px; padding: 5px 8px; border-radius: 8px; color: var(--text-2); font-size: 12px; }
-.composer-usage { min-width: 0; padding: 5px 8px; border-radius: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
-.composer-usage:hover { background: var(--raised); color: var(--text); }
+.composer-usage { color: var(--text-3); }
 .composer-usage-low { color: var(--warn); }
+.usage-popover { position-area: block-start span-inline-end; inset: auto; width: 260px; margin: 0 0 8px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-float); color: var(--text); font-size: 13px; }
+.usage-popover dl { display: grid; gap: 10px; margin: 10px 0; }
+.usage-popover dt small { display: block; color: var(--text-3); font-size: 12px; }
+.usage-popover .link-button { color: var(--text-2); font-size: 12px; }
 .composer-model:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 .composer-model span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-model svg { width: 14px; height: 14px; flex: none; }

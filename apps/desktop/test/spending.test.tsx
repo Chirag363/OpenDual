@@ -1,4 +1,4 @@
-import { keepLimits, limitName, usageNow } from "@opendual/conversation";
+import { keepLimits, limitName, usageRows } from "@opendual/conversation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Spending } from "@opendual/protocol";
@@ -39,20 +39,22 @@ it("draws one bar a day, scaled to the busiest", () => {
   expect(html).toContain("busiest day");
 });
 
-it("says beside the message box what is left of a plan, or of an API key and what it used today", () => {
+it("opens from beside the message box what is left of a plan, or of an API key and what it used today", () => {
   const usage = { id: "codex", name: "ChatGPT subscription", note: null, tokens: { today: 1_500, month: 9_000 }, amounts: [],
     limits: [{ minutes: 300, usedPercent: 41.6, resetsAt: null }, { minutes: 10_080, usedPercent: 7, resetsAt: null }] };
   const plan = renderToStaticMarkup(<UsageNow usage={usage} open={() => {}} />);
-  expect(plan).toContain(">5-hour 58% left · Weekly 93% left<");
+  expect(plan).toMatch(/popoverTarget="([^"]+)".*<div id="\1" popover="auto"/i);
+  for (const text of ["5-hour limit", "58% left", "Weekly limit", "93% left", "See all usage"]) expect(plan).toContain(text);
   expect(plan).not.toContain("composer-usage-low");
   expect(renderToStaticMarkup(<UsageNow usage={{ ...usage, limits: [{ minutes: 300, usedPercent: 88, resetsAt: null }] }} open={() => {}} />)).toContain("composer-usage-low");
   const key = { ...usage, limits: [] };
-  expect(usageNow(key)).toBe("1.5K tokens today");
+  const rows = (of: Parameters<typeof usageRows>[0], cost?: string) => usageRows(of, 0, cost).map(({ label, value }) => `${label} ${value}`);
+  expect(rows(key)).toEqual(["Used today 1.5K tokens"]);
   expect(keepLimits(usage, key)).toBe(usage);
   expect(keepLimits(usage, { ...key, id: "deepseek" }).id).toBe("deepseek");
-  expect(usageNow(key, "About $0.42")).toBe("About $0.42 today");
-  expect(usageNow({ ...key, amounts: [{ label: "Credits left", value: "$4.20" }] })).toBe("Credits left $4.20 · 1.5K tokens today");
-  expect(usageNow({ ...key, amounts: [{ label: "Left on this key", value: "$9.00" }, { label: "Spent today", value: "$0.40" }, { label: "Spent this month", value: "$3.00" }] })).toBe("Left on this key $9.00 · Spent today $0.40");
+  expect(rows(key, "About $0.42")).toEqual(["Used today About $0.42"]);
+  expect(rows({ ...key, amounts: [{ label: "Credits left", value: "$4.20" }] })).toEqual(["Credits left $4.20", "Used today 1.5K tokens"]);
+  expect(rows({ ...key, amounts: [{ label: "Left on this key", value: "$9.00" }, { label: "Spent today", value: "$0.40" }] })).toEqual(["Left on this key $9.00", "Spent today $0.40"]);
 });
 
 it("shows a plan's limits, credits and tokens in words", () => {
