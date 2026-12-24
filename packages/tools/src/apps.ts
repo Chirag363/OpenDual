@@ -227,9 +227,11 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
 
   const run = async (account: string, action: string, args: Record<string, unknown>, reading: boolean, signal: AbortSignal) => {
     const grant = names.get(account)!;
-    const [tool, connections] = await Promise.all([catalog.tool(action), catalog.connections()]);
+    const live = (connections: readonly AppConnection[]) => connections.some((item) => item.id === grant.account && item.app === grant.app && item.status === "ACTIVE");
+    const [tool, connected] = await Promise.all([catalog.tool(action), catalog.connections().then(live)]);
     if (tool.app !== grant.app) throw new Error(`${action} is not an action of ${grant.app}.`);
-    if (!connections.some((item) => item.id === grant.account && item.app === grant.app && item.status === "ACTIVE")) {
+    // An account connected a moment ago is not in the remembered list yet.
+    if (!connected && !live(await catalog.connections(true))) {
       throw new Error(`${account} is not connected. The owner can reconnect it in Settings, Status.`);
     }
     if (reading && !onlyReads(action, tool.readOnly)) {

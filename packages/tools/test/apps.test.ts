@@ -167,6 +167,16 @@ describe("a counterpart's granted accounts", () => {
     ]);
   });
 
+  it("uses an account connected a moment ago, which the remembered list does not have yet", async () => {
+    const connections = { items: [] as object[] };
+    stub({ ...routes, "GET /connected_accounts": connections });
+    const catalog = appCatalog("k", {});
+    await catalog.connections();
+    connections.items.push({ id: "ca_new", status: "ACTIVE", toolkit: { slug: "gmail" } });
+    const tool = grantedAppTools(catalog, [grant("ca_new", "read")]).find(({ name }) => name === "read_from_app")!;
+    expect(await tool.run(tool.input.parse({ account: "gmail", action: "GMAIL_FETCH_EMAILS" }), { signal })).toContain("hi");
+  });
+
   it("refuses accounts that are not granted or not connected, and actions of another app", async () => {
     stub(routes);
     const { use } = toolsFor([grant("ca_work", "write"), grant("ca_old", "read"), grant("ca_gone", "read")]);
