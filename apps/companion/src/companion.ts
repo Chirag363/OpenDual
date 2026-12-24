@@ -10,10 +10,10 @@ import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
   activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
-  streamEventSchema,
+  streamEventSchema, appRoutinesSchema, routineOverviewSchema, routineSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
-import { companionCounterpartsSchema, companionRequestSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
+import { companionCounterpartsSchema, companionRequestSchema, phoneAutomationsSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
@@ -188,6 +188,29 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       });
       case "stop": return client.send(presence, { type: "run.stop", runId: request.runId });
       case "decide": return client.send(presence, { type: "approval.answer", approvalId: request.approvalId, decision: request.decision });
+      case "automations": {
+        const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);
+        return phoneAutomationsSchema.parse({ items, apps });
+      }
+      case "createAutomation": {
+        const { conversationId, name, prompt, cron, timeZone } = request;
+        await client.request(`/v1/conversations/${conversationId}/routines`, routineSchema, { ...(name && { name }), prompt, cron, timeZone, draftOnly: true });
+        return {};
+      }
+      case "changeAutomation": {
+        const { op: _op, t: _t, id: _id, automationId, ...changes } = request;
+        await client.request(`/v1/routines/${automationId}`, routineSchema, changes, "PUT");
+        return {};
+      }
+      case "runAutomation":
+        await client.request(`/v1/routines/${request.automationId}/run`, routineSchema, {}, "POST");
+        return {};
+      case "deleteAutomation":
+        await client.request(`/v1/routines/${request.automationId}`, routineSchema, undefined, "DELETE");
+        return {};
+      case "switchAppAutomation":
+        await client.request(`/v1/app-routines/${request.automationId}`, appRoutinesSchema, { enabled: request.enabled }, "PUT");
+        return {};
     }
   }
 
@@ -251,6 +274,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         ...("counterpartId" in message ? { counterpartId: message.counterpartId } : {}),
         ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
         ...("runId" in message ? { runId: message.runId } : {}),
+        ...("automationId" in message ? { automationId: message.automationId } : {}),
         ...("approvalId" in message ? { approvalId: message.approvalId, decision: message.decision } : {}),
         ...(message.op === "send" ? {
           chars: message.text.length,

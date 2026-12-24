@@ -9,7 +9,7 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
-import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, inboxSchema, runSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -412,6 +412,38 @@ describe("counterparts", () => {
     }
     // Once there is a Dual, a phone cannot replace it.
     expect((await device.request({ ...input, dual: { ...input.dual, title: "Someone else" } })).reply).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it("makes, changes, runs and deletes an automation, which can only draft", async () => {
+    const { app, host, device } = await withAtlas([say("Your briefing.")]);
+    const chat = value("createConversation", await device.request({ op: "createConversation", title: "Plans" }));
+    const made = { op: "createAutomation", conversationId: chat.id, prompt: "SECRET PROMPT", cron: "0 8 * * *", timeZone: "UTC" };
+    for (const extra of [{ saves: true }, { actions: true }, { draftOnly: false }]) expect((await device.request({ ...made, ...extra })).status).toBe(400);
+    expect((await device.request(made)).reply).toMatchObject({ ok: true, value: {} });
+
+    const list = async () => value("automations", await device.request({ op: "automations" })).items;
+    const [item] = await list();
+    expect(item).toMatchObject({ routine: { kind: "cron", draftOnly: true, prompt: "SECRET PROMPT" }, conversation: { id: chat.id, title: "Plans" }, last: null });
+    const automationId = item!.routine.id;
+    expect((await device.request({ op: "changeAutomation", automationId, name: "Morning", cron: "30 9 * * 1-5", enabled: false })).reply).toMatchObject({ ok: true });
+    expect((await list())[0]!.routine).toMatchObject({ name: "Morning", cron: "30 9 * * 1-5", enabled: false, draftOnly: true });
+    expect((await device.request({ op: "changeAutomation", automationId, saves: true })).status).toBe(400);
+    expect((await device.request({ op: "changeAutomation", automationId, cron: "never" })).reply).toMatchObject({ ok: false, status: 400 });
+
+    expect((await device.request({ op: "runAutomation", automationId })).reply).toMatchObject({ ok: true });
+    await expect.poll(async () => (await list())[0]!.last, { timeout: 10_000 }).toBe("done");
+    expect((await host.request("/v1/inbox", inboxSchema)).recent).toHaveLength(1);
+    expect((await device.request({ op: "deleteAutomation", automationId })).reply).toMatchObject({ ok: true });
+    expect(await list()).toEqual([]);
+
+    const audit = await readFile(join(app.dataDir, "audit.jsonl"), "utf8");
+    expect(audit).toContain(automationId);
+    expect(audit).not.toContain("SECRET PROMPT");
+  });
+
+  it("never sends the phone the account an app automation uses", () => {
+    const item = { id: crypto.randomUUID(), conversationId: crypto.randomUUID(), counterpartId: DEFAULT_COUNTERPART_ID, app: "gmail", account: "ca_private", prompt: "Draft", enabled: true, title: "Mail", last: null };
+    expect(companionResults.automations.parse({ items: [], apps: [item] }).apps[0]).not.toHaveProperty("account");
   });
 
   it("keeps the list when a newer desktop uses a colour this app does not know", () => {

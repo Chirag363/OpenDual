@@ -8,6 +8,7 @@ import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
+  appRoutineSchema, createRoutineSchema, routineOverviewSchema, updateRoutineSchema,
 } from "./index.ts";
 
 const sealed = {
@@ -32,6 +33,16 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   withChatMessage({ ...sealed, op: z.literal("send"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("decide"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision }),
+  z.strictObject({ ...sealed, op: z.literal("automations") }),
+  // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
+  z.strictObject({
+    ...sealed, op: z.literal("createAutomation"), conversationId: idSchema,
+    ...createRoutineSchema.pick({ name: true, prompt: true, cron: true, timeZone: true }).shape,
+  }),
+  z.strictObject({ ...sealed, op: z.literal("changeAutomation"), automationId: idSchema, ...updateRoutineSchema.shape }),
+  z.strictObject({ ...sealed, op: z.literal("runAutomation"), automationId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("deleteAutomation"), automationId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("switchAppAutomation"), automationId: idSchema, enabled: z.boolean() }),
 ]);
 
 export const conversationStateSchema = z.object({ messages: messagesSchema, runs: runsSchema, approvals: approvalsSchema });
@@ -63,6 +74,15 @@ export const setupChoicesSchema = z.object({
 export type SetupChoices = z.infer<typeof setupChoicesSchema>;
 export type PhoneCounterpart = CompanionCounterparts["counterparts"][number];
 
+/** Every automation, and the ones an app event starts. The connected account behind one stays on the computer. */
+export const phoneAutomationsSchema = z.object({
+  items: z.array(routineOverviewSchema.element.omit({ upcoming: true }).extend({
+    conversation: conversationSchema.pick({ id: true, title: true, counterpartId: true }),
+  })),
+  apps: z.array(z.object(appRoutineSchema.omit({ account: true }).shape)),
+});
+export type PhoneAutomations = z.infer<typeof phoneAutomationsSchema>;
+
 /** What each operation returns on success. */
 export const companionResults = {
   pair: z.object({ name: z.string() }),
@@ -75,6 +95,12 @@ export const companionResults = {
   send: runSchema,
   stop: runSchema,
   decide: approvalSchema,
+  automations: phoneAutomationsSchema,
+  createAutomation: z.object({}),
+  changeAutomation: z.object({}),
+  runAutomation: z.object({}),
+  deleteAutomation: z.object({}),
+  switchAppAutomation: z.object({}),
 } as const;
 
 export const companionResponseSchema = z.discriminatedUnion("ok", [
