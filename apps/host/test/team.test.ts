@@ -136,6 +136,13 @@ it("stops asking in a helper's chat once the owner allows everything there, and 
   const proposal = await waiting(run.conversationId);
   expect(["one.md", "two.md"].map((name) => existsSync(join(app.files, name)))).toEqual([true, true]);
   expect((await app.client.request(`/v1/counterparts/${scout.id}/audit`, auditSchema)).map(({ result, grant }) => [result, grant])).toEqual([["allowed", "this chat"], ["approved", undefined]]);
+  // Changing what the bot may use ends it: the owner agreed to what it could do then.
+  const current = (await app.client.request("/v1/counterparts", counterpartProfileSchema.array())).find(({ id }) => id === scout.id)!;
+  await app.client.request(`/v1/counterparts/${scout.id}`, counterpartProfileSchema, { revision: current.revision, web: true }, "PUT");
+  app.models.Scout = scriptedProvider([write("three.md"), say("Saved.")]);
+  await app.act({ type: "owner.message", conversationId: part.conversationId, text: "One more" });
+  await waiting(part.conversationId);
+  expect(existsSync(join(app.files, "three.md"))).toBe(false);
   // A new bot needs the owner's own answer, whatever a presence sends.
   expect(proposal.forChat).toBeUndefined();
   await expect(app.act({ type: "approval.answer", approvalId: proposal.id, decision: "approve_chat" })).rejects.toThrow("your answer each time");

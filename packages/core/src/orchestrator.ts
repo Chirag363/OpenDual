@@ -166,8 +166,11 @@ export class Orchestrator {
   private readonly store: RunStore;
   private readonly active = new Map<string, ActiveRun>();
   private readonly waiting = new Map<string, WaitingApproval>();
-  /** Chats where the owner allowed everything that would ask, and until when. Kept in memory, so a restart ends it. */
-  private readonly allowedChats = new Map<string, number>();
+  /**
+   * Chats where the owner allowed everything that would ask, until when, and for which revision of the bot: changing what
+   * it may use ends it. Kept in memory, so a restart ends it too.
+   */
+  private readonly allowedChats = new Map<string, { until: number; revision?: number }>();
   private closing = false;
   private failed = false;
 
@@ -312,16 +315,15 @@ export class Orchestrator {
     const updated = this.updateApproval(approval, decision === "reject" ? "rejected" : "approved", decision === "reject" ? undefined : onApprove);
     waiter.settle(updated.status === "approved");
     if (decision === "approve_chat") {
-      this.allowedChats.set(approval.conversationId, this.now() + CHAT_ALLOWED_MS);
-      // What the same request already asked beside this one is answered too.
-      for (const other of this.store.pendingApprovals(approval.runId)) if (other.forChat) this.answer(other, "approve");
+      this.allowedChats.set(approval.conversationId, { until: this.now() + CHAT_ALLOWED_MS, revision: this.store.getRun(approval.runId)?.counterpart?.revision });
     }
     return updated;
   }
 
   /** Whether the owner allowed everything in this chat, and still does. What they have forbidden since stays forbidden. */
-  private allowsChat(conversationId: string, request: ApprovalRequest): boolean {
-    return (this.allowedChats.get(conversationId) ?? 0) > this.now()
+  private allowsChat(run: Run, request: ApprovalRequest): boolean {
+    const given = this.allowedChats.get(run.conversationId);
+    return given !== undefined && given.until > this.now() && given.revision === run.counterpart?.revision
       && decide(this.options.settings().policy, request.tool, request.actionClass) !== "deny";
   }
 
@@ -417,7 +419,7 @@ export class Orchestrator {
           const mayStand = !unasked && request.alwaysAsk !== "owner" && request.actionClass !== "commitment";
           // An automation in the chat runs while the owner is away, so what they allowed as they watched does not cover it.
           const forChat = mayStand && (run.origin.type === "message" || run.origin.type === "team");
-          if (forChat && !request.signal.aborted && this.allowsChat(run.conversationId, request)) return { grant: CHAT_GRANT };
+          if (forChat && !request.signal.aborted && this.allowsChat(run, request)) return { grant: CHAT_GRANT };
           const grant = mayStand && !request.signal.aborted ? this.options.standingGrant?.(run, request) : undefined;
           return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace, forChat);
         },

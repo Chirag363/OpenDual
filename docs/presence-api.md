@@ -40,7 +40,7 @@ Every local presence currently shares the one host token, so a capability is a d
 |---|---|---|---|
 | `owner.message` | `conversationId`, `text` | yes | `202` with the queued run |
 | `owner.speech` | `conversationId`, `text` (a final transcript; interim segments stay in the presence) | yes | `202` with the queued run, in the real-time lane |
-| `approval.answer` | `approvalId`, `decision` (`approve`, `reject`, or `approve_chat` for an approval with `forChat`: it also answers what else would ask in that chat, for 24 hours or until a run there is stopped), `counterpart?` (see [Proposed counterparts](#proposed-counterparts)) | yes | `200` with the approval; `409` if it is no longer pending |
+| `approval.answer` | `approvalId`, `decision` (`approve`, `reject`, or `approve_chat` for an approval with `forChat`: it also answers what else would ask in that chat, for 24 hours, or until a run there is stopped, the counterpart changes or the host restarts), `counterpart?` (see [Proposed counterparts](#proposed-counterparts)) | yes | `200` with the approval; `409` if it is no longer pending |
 | `run.stop` | `runId` | yes | `202` with the run |
 | `meeting.started` | `conversationId`, `meetingId`, `title?`, `participants` | no | `501` for now |
 | `meeting.ended` | `conversationId`, `meetingId` | no | `501` for now |

@@ -62,7 +62,7 @@ export function auditTitle(entry: AuditEntry, name: string): string {
 /** Who or what decided, and how it ended. */
 export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
   const decided: Record<string, string> = {
-    allowed: entry.grant ? `Always allowed in ${entry.grant}` : "Allowed by your approval rules", approved: "You approved it",
+    allowed: entry.grant ? `You allowed this in ${entry.grant}` : "Allowed by your approval rules", approved: "You approved it",
     rejected: "You declined it", expired: "You did not answer in time", denied: "Your approval rules do not allow it", stopped: "Stopped before you answered",
   };
   const text = decided[entry.result] ?? entry.result;
