@@ -58,11 +58,13 @@ describe("apps", () => {
 
   it("classes a run of app tools by its most cautious tool, the owner's classes first", async () => {
     stub({
-      "GET /tools/GMAIL_FETCH_EMAILS": { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint"], toolkit: { slug: "gmail" } },
+      // As Composio really marks a read: open-world, like every tool that calls an online service.
+      "GET /tools/GMAIL_FETCH_EMAILS": { slug: "GMAIL_FETCH_EMAILS", name: "Fetch", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { query: { type: "string", description: "Search, such as a link:" }, security: { type: "string" } } } },
       "GET /tools/GMAIL_SEND_EMAIL": { slug: "GMAIL_SEND_EMAIL", name: "Send", tags: ["openWorldHint"], toolkit: { slug: "gmail" } },
       "GET /tools/GOOGLECALENDAR_EVENTS_LIST": { slug: "GOOGLECALENDAR_EVENTS_LIST", name: "Events", tags: ["readOnlyHint"], toolkit: { slug: "googlecalendar" } },
       // Read-only by its tags, but it reaches any address, or it belongs to an app the owner never connected.
-      "GET /tools/WEB_FETCH_URL": { slug: "WEB_FETCH_URL", name: "Fetch a page", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" } },
+      "GET /tools/WEB_FETCH_URL": { slug: "WEB_FETCH_URL", name: "Fetch a page", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { page: { properties: { source_url: { type: "string" } } } } } },
+      "GET /tools/GMAIL_UNCLEAR": { slug: "GMAIL_UNCLEAR", name: "Unclear", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" } },
       "GET /tools/SEARCH_WEB": { slug: "SEARCH_WEB", name: "Search", tags: ["readOnlyHint"], toolkit: { slug: "composio_search" } },
       "GET /connected_accounts": { items: [
         { id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }, { id: "c2", status: "ACTIVE", toolkit: { slug: "googlecalendar" } },
@@ -74,6 +76,7 @@ describe("apps", () => {
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_CREATE_EMAIL_DRAFT")).toBe("write");
     expect(await run("GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL")).toBe("external");
     expect(await run("WEB_FETCH_URL")).toBe("external");
+    expect(await run("GMAIL_UNCLEAR")).toBe("external");
     expect(await run("SEARCH_WEB")).toBe("external");
     // Unknown to Composio, not a slug at all, or nothing to run: all external, which asks first.
     expect(await run("GMAIL_MISSING")).toBe("external");
@@ -118,7 +121,7 @@ describe("apps", () => {
 
 describe("a counterpart's granted accounts", () => {
   const gmail = (slug: string, tags: string[]) => ({ slug, name: slug, description: slug, tags, toolkit: { slug: "gmail" }, input_parameters: { type: "object" } });
-  const fetchMail = gmail("GMAIL_FETCH_EMAILS", ["readOnlyHint"]);
+  const fetchMail = gmail("GMAIL_FETCH_EMAILS", ["readOnlyHint", "openWorldHint"]);
   const sendMail = gmail("GMAIL_SEND_EMAIL", ["openWorldHint"]);
   const routes = {
     "GET /connected_accounts": { items: [

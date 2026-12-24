@@ -112,20 +112,24 @@ const toolSchema = z.object({
   input_parameters: z.record(z.string(), z.unknown()).nullish(), is_deprecated: z.boolean().nullish(),
 });
 
+/** An input that takes a web address, at any depth of an action's schema. */
+const TAKES_ADDRESS = /"[^"]*(?:url|(?<![cd])uri|link|domain|website|host|endpoint|webhook)[^"]*":/i;
+
 /**
- * Composio's hints: a read-only tool that does not also create, update or delete anything, and does not reach out
- * to the open world (a tool that fetches any address or searches the web could carry data out in its arguments).
+ * Composio's hints: a read-only tool that does not also create, update or delete anything. It marks nearly every tool
+ * as open-world, since each one calls an online service, so that hint alone says little: such a tool still reads,
+ * unless it takes a web address, which could carry data out to anyone.
  */
-function readOnly(tags: readonly string[] | null | undefined): boolean {
-  return Boolean(tags?.includes("readOnlyHint"))
-    && !tags!.some((tag) => tag === "createHint" || tag === "updateHint" || tag === "destructiveHint" || tag === "openWorldHint");
+function readOnly({ tags, input_parameters: input }: Pick<z.infer<typeof toolSchema>, "tags" | "input_parameters">): boolean {
+  if (!tags?.includes("readOnlyHint") || tags.some((tag) => tag === "createHint" || tag === "updateHint" || tag === "destructiveHint")) return false;
+  return !tags.includes("openWorldHint") || (input != null && !TAKES_ADDRESS.test(JSON.stringify(input)));
 }
 
 /** One app's tools, as Composio describes them. ponytail: the first 1,000 only; page with next_cursor if an app has more. */
 export async function listAppTools(key: string, appSlug: string): Promise<AppTool[]> {
   const params = new URLSearchParams({ toolkit_slug: slugSchema.parse(appSlug), limit: "1000" });
   const { items } = await call(key, `/tools?${params}`, z.object({ items: z.array(toolSchema) }));
-  return items.map((item) => ({ slug: item.slug, name: item.name, description: item.description ?? "", readOnly: readOnly(item.tags) }));
+  return items.map((item) => ({ slug: item.slug, name: item.name, description: item.description ?? "", readOnly: readOnly(item) }));
 }
 
 const toolSlugSchema = z.string().regex(/^[A-Z0-9_]{1,128}$/);
@@ -152,7 +156,7 @@ export function appCatalog(key: string, overrides: Readonly<Record<string, AppTo
       let found = known.get(slug);
       if (!found) {
         found = call(key, `/tools/${encodeURIComponent(toolSlugSchema.parse(slug))}`, toolSchema)
-          .then((tool) => ({ readOnly: readOnly(tool.tags), app: tool.toolkit?.slug }));
+          .then((tool) => ({ readOnly: readOnly(tool), app: tool.toolkit?.slug }));
         found.catch(() => known.delete(slug));
         known.set(slug, found);
       }
@@ -253,7 +257,7 @@ export function grantedAppTools(catalog: AppCatalog, grants: readonly AppGrant[]
         const params = new URLSearchParams({ toolkit_slug: grant.app, query, limit: "40" });
         const { items } = await call(catalog.key, `/tools?${params}`, z.object({ items: z.array(toolSchema) }), { signal });
         const usable = items.filter((item) => item.toolkit?.slug === grant.app && !item.is_deprecated)
-          .map((item) => ({ item, reads: onlyReads(item.slug, readOnly(item.tags)) }))
+          .map((item) => ({ item, reads: onlyReads(item.slug, readOnly(item)) }))
           .filter(({ reads }) => reads || grant.access === "write").slice(0, MAX_ACTIONS);
         if (!usable.length) return "No matching action. Try other words.";
         return JSON.stringify(usable.map(({ item, reads }) => ({
