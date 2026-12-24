@@ -7,7 +7,7 @@ import { Check } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Avatar } from "./Avatar";
-import { Banner, Button, Field, Header, Select } from "./components";
+import { Banner, Button, Field, Header, Select, useLeave } from "./components";
 import { errorText } from "./remote";
 import { fonts, useTheme } from "./theme";
 
@@ -53,6 +53,8 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
     ...(area !== (opened.areaId ?? "") && { areaId: area || null }),
   };
 
+  const { back, sheet } = useLeave(Object.keys(changes).length > 0, () => { if (!busy) onCancel(); });
+
   async function save() {
     if (!Object.keys(changes).length) return onDone();
     setBusy(true);
@@ -70,7 +72,7 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <Header title={`Edit ${bot.name}`} onBack={() => { if (!busy) onCancel(); }} />
+      <Header title={`Edit ${bot.name}`} onBack={back} />
       {problem ? <Banner tone="error" text={bot.revision === opened.revision ? problem
         : "This bot has changed since you opened it. Save again to keep your changes too, or go back to see it."} /> : null}
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -98,6 +100,7 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
         </>}
         <Button label="Save changes" loading={busy} disabled={!name.trim() || !role.trim() || long} onPress={() => void save()} />
       </ScrollView>
+      {sheet}
     </View>
   );
 }

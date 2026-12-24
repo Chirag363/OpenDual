@@ -170,6 +170,22 @@ export function useBack(onBack: () => void) {
   }, []);
 }
 
+/** Leaving a form: asks first when something typed would be lost. `sheet` is that question, for the screen to show. */
+export function useLeave(changed: boolean, leave: () => void): { back: () => void; sheet: ReactNode } {
+  const [asking, setAsking] = useState(false);
+  const back = () => { if (changed) setAsking(true); else leave(); };
+  useBack(back);
+  return {
+    back,
+    sheet: (
+      <BottomSheet visible={asking} title="Leave without saving?" onClose={() => setAsking(false)}>
+        <Button label="Keep writing" onPress={() => setAsking(false)} />
+        <Button label="Leave" variant="secondary" onPress={leave} />
+      </BottomSheet>
+    ),
+  };
+}
+
 /** A labelled text box. */
 export function Field({ label, style, multiline, ...input }: { label: string } & TextInputProps) {
   const { tokens } = useTheme();

@@ -4,7 +4,7 @@ import { nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, ski
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import type { PhoneAutomations } from "@opendual/protocol/companion";
 import { Plus } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { AutomationForm } from "./AutomationForm";
 import { Avatar } from "./Avatar";
@@ -31,12 +31,18 @@ function factsOf(item: Item): { when: string; more: string; text: string; note?:
   };
 }
 
-export function AutomationsScreen({ client, data, onOpen }: { client: CompanionClient; data: ConversationsData; onOpen: (chat: OpenChat) => void }) {
+export function AutomationsScreen({ client, data, onOpen, onForm }: {
+  client: CompanionClient; data: ConversationsData; onOpen: (chat: OpenChat) => void;
+  /** A form is open, or closed again: the tabs under it would throw away what is being written. */
+  onForm?: (open: boolean) => void;
+}) {
   const { tokens } = useTheme();
   const { people } = data;
   const read = useCallback(() => client.call({ op: "automations" }), [client]);
   const { value, problem, refreshing, busy, load, act } = useRemote(read, "Could not load your automations.", 30_000);
   const [form, setForm] = useState<{ editing?: CronRoutine }>();
+  const writing = !!form;
+  useEffect(() => { onForm?.(writing); return () => onForm?.(false); }, [onForm, writing]);
   const [chosen, setChosen] = useState<Item>();
   const [deleting, setDeleting] = useState(false);
 

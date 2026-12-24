@@ -75,6 +75,8 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   /** The bot whose page is open, or "new" while adding one. */
   const [bot, setBot] = useState<string>();
   const [switching, setSwitching] = useState(false);
+  /** A form fills the tab, so the tabs are put away until it closes. */
+  const [form, setForm] = useState(false);
   const data = useConversationsData(client);
   /** Setup opened by the owner, or put off. A computer nobody has used yet opens it by itself. */
   const [setup, setSetup] = useState<"open" | "later">();
@@ -82,12 +84,12 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (chat || settingUp || bot) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
+      if (chat || settingUp || bot || form) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
       if (tab !== "chats") { setTab("chats"); return true; }
       return false;
     });
     return () => back.remove();
-  }, [chat, tab, settingUp, bot]);
+  }, [chat, tab, settingUp, bot, form]);
 
   /** Goes straight to a new bot's own chat, with its first job written out. */
   async function openNew({ bot, draft }: SetupDone) {
@@ -130,11 +132,11 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
         {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onBot={setBot} onAddBot={() => setBot("new")} onUnpair={onPairAgain}
           computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
         {tab === "inbox" && <InboxScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain} />}
-        {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} />}
+        {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} onForm={setForm} />}
         {tab === "settings" && <SettingsScreen client={client} deviceName={computer.name} computer={computer.label} computers={computers}
-          onShow={onShow} onAdd={onAdd} onUnpair={onRemove} />}
+          onShow={onShow} onAdd={onAdd} onUnpair={onRemove} onForm={setForm} />}
       </View>
-      <TabBar tab={tab} setTab={setTab} pending={data.waiting.length} />
+      {!form && <TabBar tab={tab} setTab={setTab} pending={data.waiting.length} />}
       <BottomSheet visible={switching} title="Computers and servers" onClose={() => setSwitching(false)}>
         <ComputerList computers={computers} onShow={(id) => { setSwitching(false); onShow(id); }} onAdd={() => { setSwitching(false); onAdd(); }} />
       </BottomSheet>

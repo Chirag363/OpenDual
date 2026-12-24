@@ -2,7 +2,7 @@
 import type { CompanionClient } from "@opendual/companion-client";
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Banner, BottomSheet, Button, ErrorState, Field, Header, SkeletonRows, useBack } from "./components";
+import { Banner, Button, ErrorState, Field, Header, SkeletonRows, useLeave } from "./components";
 import { useRemote } from "./remote";
 import { fonts, useTheme } from "./theme";
 
@@ -12,11 +12,9 @@ export function NotesScreen({ client, computer, onBack }: { client: CompanionCli
   const { value, problem, busy, load, act } = useRemote(read, "Could not load your notes.");
   /** What is being written. Undefined until something is, so notes changed elsewhere still show. */
   const [typed, setTyped] = useState<string>();
-  const [leaving, setLeaving] = useState(false);
   const text = typed ?? value?.text ?? "";
   const changed = typed !== undefined && typed !== value?.text;
-  const back = () => { if (changed) setLeaving(true); else onBack(); };
-  useBack(back);
+  const { back, sheet } = useLeave(changed, onBack);
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title="Notes for every bot" subtitle={computer} onBack={back} />
@@ -33,10 +31,7 @@ export function NotesScreen({ client, computer, onBack }: { client: CompanionCli
           }} />
         </ScrollView>
       )}
-      <BottomSheet visible={leaving} title="Leave without saving?" onClose={() => setLeaving(false)}>
-        <Button label="Keep writing" onPress={() => setLeaving(false)} />
-        <Button label="Leave" variant="secondary" onPress={onBack} />
-      </BottomSheet>
+      {sheet}
     </View>
   );
 }

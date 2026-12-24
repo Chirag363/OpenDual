@@ -1,5 +1,5 @@
 import type { CompanionClient } from "@opendual/companion-client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import { BottomSheet, Button, Card, Header, ListRow, SegmentedControl } from "./components";
@@ -9,12 +9,15 @@ import { NotesScreen } from "./NotesScreen";
 import { fonts, useTheme, type ThemePreference } from "./theme";
 import appConfig from "../app.json";
 
-export function SettingsScreen({ client, deviceName, computer, computers, onShow, onAdd, onUnpair }: {
+export function SettingsScreen({ client, deviceName, computer, computers, onShow, onAdd, onUnpair, onForm }: {
   client: CompanionClient; deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
+  /** The notes are open, or closed again. */
+  onForm?: (open: boolean) => void;
 }) {
   const { tokens, preference, setPreference } = useTheme();
   const [confirming, setConfirming] = useState(false);
   const [notes, setNotes] = useState(false);
+  useEffect(() => { onForm?.(notes); return () => onForm?.(false); }, [onForm, notes]);
   if (notes) return <NotesScreen client={client} computer={computer} onBack={() => setNotes(false)} />;
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
