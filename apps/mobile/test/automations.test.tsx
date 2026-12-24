@@ -1,0 +1,43 @@
+import { routineOverviewSchema } from "@opendual/protocol";
+import { expect, it, vi } from "vitest";
+import { computer, mount } from "./screens.tsx";
+import { AutomationsScreen } from "../src/AutomationsScreen";
+import { solo, type ConversationsData } from "../src/ConversationsScreen";
+
+const data = { people: solo, who: solo.counterparts[0]!.id } as ConversationsData;
+
+it("makes an automation on the phone, pauses, edits and deletes it", async () => {
+  const { host, client } = await computer();
+  const saved = () => host.request("/v1/routines", routineOverviewSchema);
+  const open = vi.fn();
+  const screen = await mount(<AutomationsScreen client={client} data={data} onOpen={open} />);
+  await screen.sees("No automations yet");
+  await screen.press("New automation");
+  await screen.type("Name", "Morning briefing");
+  await screen.press("Hour later");
+  await screen.press("Repeat: Every day");
+  await screen.press("Weekdays");
+  await screen.press("Save automation");
+  await screen.sees(/Morning briefing[\s\S]*Weekdays at 9:00/);
+  expect((await saved())[0]).toMatchObject({ routine: { cron: "0 9 * * 1-5", draftOnly: true }, conversation: { title: "Morning briefing" } });
+
+  await screen.toggle("Run Morning briefing", false);
+  await screen.sees("Paused");
+  expect((await saved())[0]!.routine).toMatchObject({ enabled: false });
+
+  await screen.press(/^Morning briefing\./);
+  await screen.press("Edit");
+  await screen.type("What should happen?", "List my meetings.");
+  await screen.press("Save changes");
+  await screen.sees("List my meetings.");
+
+  await screen.press(/^Morning briefing\./);
+  await screen.press("Open its chat");
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ conversation: expect.objectContaining({ title: "Morning briefing" }) }));
+
+  await screen.press(/^Morning briefing\./);
+  await screen.press("Delete");
+  await screen.press("Delete");
+  await screen.sees("No automations yet");
+  expect(await saved()).toEqual([]);
+});
