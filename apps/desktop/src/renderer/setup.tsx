@@ -6,7 +6,6 @@ import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
 import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { areaChoices, areaProblem, chosenBots, nameArea, planBot, planFor, setupInput, toggleArea, usesFiles, webBots, type Plan, type PlanBot } from "@opendual/conversation";
-import { OpenDualMark } from "./brand-mark.tsx";
 import { RuleFields, VoiceFields } from "./dual.tsx";
 import { FolderPicker } from "./folder.tsx";
 import { tasksFor } from "./identity.tsx";
@@ -185,7 +184,6 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
     <div className="setup">
       <main className="setup-main" ref={main}>
         <header className="setup-top">
-          <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
           <p id="setup-step">Step {index + 1} of {steps.length}<span aria-hidden="true"> · </span><span>{stepNames[step]}</span></p>
         </header>
         {step === "profile" && <Profile api={api} settings={settings} busy={busy} typed={setOwner} save={(owner, about) => void saveProfile(owner, about)} />}
