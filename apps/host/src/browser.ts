@@ -97,6 +97,20 @@ export interface OpenBrowser {
 /** The tabs the owner and the bot work in, without one that only reads a page on the side. */
 export const tabsOf = (browser: Pick<OpenBrowser, "context" | "aside">): Page[] => browser.context.pages().filter((page) => !browser.aside.has(page));
 
+/**
+ * Has the browser itself refuse new tabs from `page`, whatever its links, forms and scripts do. One that opened while
+ * `page` closes would look like the bot's own tab. Only the answer's headers change, so the request still goes through the proxy.
+ */
+async function noPopups(context: BrowserContext, page: Page): Promise<void> {
+  const session = await context.newCDPSession(page);
+  session.on("Fetch.requestPaused", ({ requestId, responseStatusCode, responseHeaders = [] }) => {
+    const sandbox = { name: "Content-Security-Policy", value: "sandbox allow-scripts allow-same-origin allow-forms" };
+    void (responseStatusCode === undefined ? session.send("Fetch.continueRequest", { requestId })
+      : session.send("Fetch.continueResponse", { requestId, responseCode: responseStatusCode, responseHeaders: [...responseHeaders, sandbox] })).catch(() => {});
+  });
+  await session.send("Fetch.enable", { patterns: [{ resourceType: "Document", requestStage: "Response" }] });
+}
+
 /** The browser is in use, so a page was not read on the side. It says nothing about the page. */
 export class BrowserBusy extends Error {}
 
@@ -439,8 +453,7 @@ export class Browsers {
     page.on("download", (download) => void download.cancel().catch(() => {}));
     try {
       return await untilAborted(async () => {
-        // One that opens while this tab closes would look like the bot's own.
-        await page.addInitScript(() => { window.open = () => null; });
+        await noPopups(browser.context, page);
         const response = await page.goto(address, { waitUntil: "domcontentloaded" });
         if (response && response.status() >= 400) throw new Error(`The site answered with error ${response.status()}.`);
         await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
