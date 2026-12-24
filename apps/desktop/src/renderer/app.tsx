@@ -51,6 +51,8 @@ const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_C
 export function App({ api }: { api: DesktopApi }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [who, setWho] = useState(savedWho);
+  const whoNow = useRef(who);
+  useEffect(() => { whoNow.current = who; }, [who]);
   const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
   const activity = inbox.active;
   const [seen, setSeen] = useState(savedSeen);
@@ -314,10 +316,12 @@ export function App({ api }: { api: DesktopApi }) {
       if (!id) {
         const title = (draft.trim() || attachments[0]?.name || "New conversation").replace(/\s+/g, " ").slice(0, 72);
         const created = await api.create(title, who);
-        setConversations((items) => mergeConversations(items, [created]));
+        // The owner may have gone to another bot meanwhile; its list and its open chat stay as they are.
+        const here = whoNow.current === who;
+        if (here) setConversations((items) => mergeConversations(items, [created]));
         setDrafts((items) => ({ ...items, [created.id]: draft, [draftKey]: items[draftKey] === draft ? "" : items[draftKey] ?? "" }));
         id = created.id;
-        select((currentId) => currentId ?? created.id);
+        if (here) select((currentId) => currentId ?? created.id);
       }
       const pendingModel = draftModels[draftKey];
       if (pendingModel) {
