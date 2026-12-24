@@ -30,7 +30,7 @@ async function ask(baseUrl: string, path: string, apiKey: string): Promise<unkno
 
 const deepSeekSchema = z.object({ balance_infos: z.array(z.object({ currency: z.enum(["USD", "CNY"]), total_balance: z.coerce.number() })) });
 const openRouterSchema = z.object({ data: z.object({ limit_remaining: z.number().nullish(), usage_daily: z.number(), usage_monthly: z.number() }) });
-const goLimitSchema = z.object({ percent: z.number(), resetsAt: z.string() }).nullish();
+const goLimitSchema = z.object({ percent: z.number(), resetsAt: z.string().nullish() }).nullish();
 const openCodeGoSchema = z.object({ usage: z.object({ rolling: goLimitSchema, weekly: goLimitSchema, monthly: goLimitSchema }) });
 
 /** The services that tell an ordinary API key about its credits, or about the plan behind it. */
@@ -48,7 +48,7 @@ const balances: Record<string, (baseUrl: string, apiKey: string) => Promise<Part
   "opencode-go": async (baseUrl, apiKey) => {
     const { rolling, weekly, monthly } = openCodeGoSchema.parse(await ask(baseUrl, "/inference/go/v1/usage", apiKey)).usage;
     return { limits: ([[rolling, 300], [weekly, 10_080], [monthly, 43_200]] as const).flatMap(([limit, minutes]) => limit
-      ? [{ minutes, usedPercent: Math.min(100, Math.max(0, limit.percent)), resetsAt: Date.parse(limit.resetsAt) || null }] : []) };
+      ? [{ minutes, usedPercent: Math.min(100, Math.max(0, limit.percent)), resetsAt: Date.parse(limit.resetsAt ?? "") || null }] : []) };
   },
 };
 

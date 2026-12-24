@@ -1161,7 +1161,7 @@ export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process
     const openCode = openCodeUrl(settings.baseUrl);
     if (openCode) {
       // OpenCode asks every agent to say which one it is, and to give each conversation an id of its own.
-      const headers = ({ session = randomUUID() }: { session?: string }) => ({ "user-agent": version ? `OpenDual/${version}` : "OpenDual", "x-opencode-session": session });
+      const headers = ({ session = "" }: { session?: string }) => ({ "user-agent": version ? `OpenDual/${version}` : "OpenDual", "x-opencode-session": session });
       let resolved: Provider | undefined;
       return { id: `opencode:${settings.model}`, async turn(request) {
         if (!resolved) {
@@ -1169,7 +1169,8 @@ export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process
           if (!model) throw new Error("This OpenCode model is not available in a supported API format. Choose another model.");
           resolved = openaiCompatibleProvider({ baseUrl: openCode, model: settings.model, apiKey, api: model.api, returnsReasoning: model.returnsReasoning, headers });
         }
-        return resolved.turn(request);
+        // A call outside any chat is a conversation of its own, and stays the same one when it is tried again.
+        return resolved.turn({ ...request, session: request.session ?? randomUUID() });
       } };
     }
     return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey });

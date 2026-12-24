@@ -41,11 +41,11 @@ it("shows an OpenCode Go plan's limits, and says when the key has no plan", asyn
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (url: URL) => {
     asked.push(url.href);
-    return Response.json({ usage: { rolling: { status: "ok", percent: 30, resetsAt: "2026-12-24T15:00:00.000Z" }, weekly: { status: "rate-limited", percent: 100, resetsAt: "2026-12-28T00:00:00.000Z" } } });
+    return Response.json({ usage: { rolling: { status: "ok", percent: 30, resetsAt: "2026-12-24T15:00:00.000Z" }, weekly: { status: "rate-limited", percent: 100, resetsAt: "2026-12-28T00:00:00.000Z" }, monthly: { status: "ok", percent: 5, resetsAt: null } } });
   });
   const ask = () => serviceUsage(go, { days: spending.days, rows: [] }, { keyFor: () => "k", chatGpt: async () => plan });
   expect(await ask()).toMatchObject([{ note: null, amounts: [], limits: [
-    { minutes: 300, usedPercent: 30, resetsAt: Date.parse("2026-12-24T15:00:00Z") }, { minutes: 10_080, usedPercent: 100 },
+    { minutes: 300, usedPercent: 30, resetsAt: Date.parse("2026-12-24T15:00:00Z") }, { minutes: 10_080, usedPercent: 100 }, { minutes: 43_200, usedPercent: 5, resetsAt: null },
   ] }]);
   expect(asked).toEqual(["https://opencode.ai/inference/go/v1/usage"]);
   vi.stubGlobal("fetch", async () => new Response("OpenCode Go subscription required.", { status: 403 }));
