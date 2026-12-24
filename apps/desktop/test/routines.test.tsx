@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { quietNow } from "../src/renderer/quiet.ts";
-import { OneOffRow, RoutineRow, type CronEntry, type OneOffEntry, cronForPicker, describeCron, oneOffText, scheduleFor, suggestion, weekOf } from "../src/renderer/routines.tsx";
+import { cronForPicker, describeCron, oneOffText, scheduleFor, suggestion } from "@opendual/conversation";
+import { OneOffRow, RoutineRow, type CronEntry, type OneOffEntry, weekOf } from "../src/renderer/routines.tsx";
 
 const today = new Date(2026, 10, 1, 8);
 const entry: CronEntry = {
