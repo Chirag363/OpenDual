@@ -3,7 +3,7 @@ import { Check, Plug } from "lucide-react";
 import { DEFAULT_COUNTERPART_ID, type Abilities, type CounterpartProfile, type StreamEvent, type UpdateCounterpart } from "@opendual/protocol";
 import type { CatalogApp } from "@opendual/protocol/app-catalog";
 import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
-import { presetLogo, type McpPreset } from "@opendual/protocol/mcp-catalog";
+import { presetLogo, presetOf, type McpPreset } from "@opendual/protocol/mcp-catalog";
 import type { AppsState, DesktopApi, McpServerInfo } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { appRows, withApp } from "./abilities.tsx";
@@ -134,6 +134,7 @@ export function ConnectServerCard({ server, ...props }: CardProps & { server: Mc
   const [servers, setServers] = useState<McpServerInfo[]>();
   const [asking, setAsking] = useState(false);
   const [token, setToken] = useState("");
+  const [address, setAddress] = useState("");
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState("");
   const { allow, saving, problem: refused, asks } = useAllow(props);
@@ -156,7 +157,7 @@ export function ConnectServerCard({ server, ...props }: CardProps & { server: Mc
     setAdding(true);
     setProblem("");
     try {
-      setServers((await api.addMcpServer({ name: server.name, url: server.url, ...(token.trim() && { token: token.trim() }) })).servers);
+      setServers((await api.addMcpServer({ name: server.name, url: server.url ?? address.trim(), ...(token.trim() && { token: token.trim() }) })).servers);
       setAsking(false);
     } catch (error) {
       setProblem(errorText(error, "Could not add the server."));
@@ -166,7 +167,7 @@ export function ConnectServerCard({ server, ...props }: CardProps & { server: Mc
     }
   }
 
-  const added = servers?.find((item) => item.target === server.url);
+  const added = servers?.find((item) => presetOf(item.target, item.name) === server);
   // Its name may be taken by a server of the owner's own, which must not be replaced.
   const taken = !added && servers?.some((item) => item.name === server.name);
   // A server that was removed and added again is a new one, which the Dual is not allowed to use yet.
@@ -176,10 +177,12 @@ export function ConnectServerCard({ server, ...props }: CardProps & { server: Mc
     : taken ? `You already have another server called ${server.name}` : busy ? later : `${server.about}. Connecting it restarts OpenDual, which stops work in progress.`;
   return <Card logo={presetLogo(server)} name={server.title} detail={detail} problem={problem || refused}
     more={asking && !added && <form className="connect-token" onSubmit={(event) => { event.preventDefault(); void add(); }}>
-      <input type="password" autoFocus required autoComplete="off" maxLength={4096} aria-label={`${server.title} token`} placeholder={`Paste your ${server.title} token`} value={token} disabled={adding}
+      {!server.url && <input type="url" autoFocus required maxLength={2048} aria-label={`${server.title} address`} placeholder={`Paste your ${server.title} address`} value={address} disabled={adding}
+        onChange={(event) => setAddress(event.target.value)} />}
+      <input type="password" autoFocus={Boolean(server.url)} required autoComplete="off" maxLength={4096} aria-label={`${server.title} token`} placeholder={`Paste your ${server.title} token`} value={token} disabled={adding}
         onChange={(event) => setToken(event.target.value)} />
-      <button type="submit" className="button button-primary" disabled={adding || busy || !token.trim()}>Add</button>
-      {server.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(server.tokenUrl!)}>Get a token</button>}
+      <button type="submit" className="button button-primary" disabled={adding || busy || !token.trim() || !(server.url ?? address.trim())}>Add</button>
+      {server.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(server.tokenUrl!)}>{server.url ? "Get a token" : "Where to find these"}</button>}
     </form>}>
     {!servers || taken ? null : added ? (asks && !allowed ? <button type="button" className="button button-primary" aria-label={`Let ${bot!.name} use ${server.title}`} disabled={saving || busy} onClick={() => void allow(async () => {
       const now = (await api.abilities()).servers.find((item) => item.name === added.name);
