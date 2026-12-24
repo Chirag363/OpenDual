@@ -112,17 +112,29 @@ const toolSchema = z.object({
   input_parameters: z.record(z.string(), z.unknown()).nullish(), is_deprecated: z.boolean().nullish(),
 });
 
-/** An input that takes a web address, at any depth of an action's schema. */
-const TAKES_ADDRESS = /"[^"]*(?:url|(?<![cd])uri|link|domain|website|host|endpoint|webhook)[^"]*":/i;
+const ADDRESS_NAME = /(?<!ho)url|(?<![cdt])uri|link|domain|website|host|endpoint|webhook|^(?:site|href|src|email)$/i;
+const ADDRESS_FORMATS: unknown[] = ["uri", "url", "hostname", "email"];
+
+/**
+ * Whether an action has an input, at any depth, that takes an address outside the app. Numbers and switches cannot.
+ * ponytail: goes by names and declared formats; an address only its description mentions is missed.
+ */
+function takesAddress(schema: unknown, name = ""): boolean {
+  if (typeof schema !== "object" || schema === null) return false;
+  const { type, format } = schema as { type?: unknown; format?: unknown };
+  if (type === "boolean" || type === "integer" || type === "number") return false;
+  if (ADDRESS_NAME.test(name) || ADDRESS_FORMATS.includes(format)) return true;
+  return Object.entries(schema).some(([key, inner]) => takesAddress(inner, key));
+}
 
 /**
  * Composio's hints: a read-only tool that does not also create, update or delete anything. It marks nearly every tool
  * as open-world, since each one calls an online service, so that hint alone says little: such a tool still reads,
- * unless it takes a web address, which could carry data out to anyone.
+ * unless it takes an address, which could carry data out to anyone.
  */
 function readOnly({ tags, input_parameters: input }: Pick<z.infer<typeof toolSchema>, "tags" | "input_parameters">): boolean {
   if (!tags?.includes("readOnlyHint") || tags.some((tag) => tag === "createHint" || tag === "updateHint" || tag === "destructiveHint")) return false;
-  return !tags.includes("openWorldHint") || (input != null && !TAKES_ADDRESS.test(JSON.stringify(input)));
+  return !tags.includes("openWorldHint") || (input != null && !takesAddress(input));
 }
 
 /** One app's tools, as Composio describes them. ponytail: the first 1,000 only; page with next_cursor if an app has more. */
