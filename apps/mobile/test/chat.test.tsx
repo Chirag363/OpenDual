@@ -1,6 +1,10 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { settingsSchema } from "@opendual/protocol";
 import { call, say } from "@opendual/core/providers/scripted";
 import { expect, it, vi } from "vitest";
 import { computer, mount } from "./screens.tsx";
+import { ChatModel } from "../src/ChatModel";
 import { ChatScreen } from "../src/ChatScreen";
 import { NotesScreen } from "../src/NotesScreen";
 
@@ -31,4 +35,27 @@ it("saves notes for every bot, and asks before leaving unsaved ones", async () =
   await phone.press("Save notes");
   await expect.poll(() => back.mock.calls.length).toBe(1);
   expect(await client.call({ op: "ownerNotes" })).toEqual({ text: "Short updates.", shared: true });
+});
+
+it("shows the chat's model by name, and picks another one by service", async () => {
+  const { host, client } = await computer();
+  const models = createServer((_request, response) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ data: [{ id: "maker/small-1" }, { id: "maker/large-1" }] })));
+  await new Promise<void>((resolve) => { models.listen(0, "127.0.0.1", resolve); });
+  try {
+    const settings = await host.request("/v1/settings", settingsSchema);
+    await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: `http://127.0.0.1:${(models.address() as AddressInfo).port}/v1`, model: "maker/small-1" }, "PUT");
+    const conversation = await client.call({ op: "createConversation", title: "Travel" });
+    const phone = await mount(<ChatModel client={client} conversationId={conversation.id} name="Trips" />);
+    await phone.sees("small-1");
+    await phone.press("AI model for this chat: maker/small-1, Other OpenAI-compatible server. Change");
+    await phone.sees("Trips’s usual model");
+    await phone.press("maker/large-1");
+    await phone.sees(/^large-1\s*$/);
+    await phone.press(/^AI model for this chat: maker\/large-1/);
+    await phone.press(/^Trips’s usual model/);
+    await phone.sees(/^small-1\s*$/);
+  } finally {
+    models.close();
+    models.closeAllConnections();
+  }
 });

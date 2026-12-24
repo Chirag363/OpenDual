@@ -20,6 +20,8 @@ const sealed = {
 /** What a phone may change about a bot. Like setup, it has no field for access: that is only ever chosen at the computer. */
 const { name, role, style, responsibilities, color, areaId, paused, status } = counterpartProfileSchema.shape;
 
+const serviceId = z.string().regex(/^[a-z0-9-]{1,40}$/);
+
 export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("pair"), name: z.string().trim().min(1).max(60) }),
   z.strictObject({ ...sealed, op: z.literal("counterparts") }),
@@ -54,9 +56,11 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("actions"), counterpartId: idSchema, before: cursorSchema.optional() }),
   z.strictObject({ ...sealed, op: z.literal("ownerNotes") }),
   z.strictObject({ ...sealed, op: z.literal("saveOwnerNotes"), ...ownerProfileSchema.shape }),
-  // The models of the service chosen at the computer. Which service, its address and its key have no operation.
+  // Among the services set up at the computer, by id. Adding one, its address and its key have no operation.
   z.strictObject({ ...sealed, op: z.literal("chatModel"), conversationId: idSchema }),
-  z.strictObject({ ...sealed, op: z.literal("setChatModel"), conversationId: idSchema, modelId: configuredModelSchema.shape.modelId.nullable() }),
+  z.strictObject({ ...sealed, op: z.literal("modelServices") }),
+  z.strictObject({ ...sealed, op: z.literal("serviceModels"), service: serviceId }),
+  z.strictObject({ ...sealed, op: z.literal("setChatModel"), conversationId: idSchema, choice: z.strictObject({ service: serviceId, modelId: configuredModelSchema.shape.modelId }).nullable() }),
   z.strictObject({ ...sealed, op: z.literal("inbox") }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
@@ -122,6 +126,10 @@ export const phoneAutomationsSchema = z.object({
 });
 export type PhoneAutomations = z.infer<typeof phoneAutomationsSchema>;
 
+/** A model and the service that runs it, named but without its address. */
+const phoneModelSchema = z.object({ service: z.object({ id: z.string(), name: z.string() }), modelId: z.string() });
+export type PhoneModel = z.infer<typeof phoneModelSchema>;
+
 /** What each operation returns on success. */
 export const companionResults = {
   pair: z.object({ name: z.string() }),
@@ -145,7 +153,9 @@ export const companionResults = {
   ownerNotes: ownerProfileSchema.extend({ shared: z.boolean() }),
   saveOwnerNotes: z.object({}),
   /** `own` is the model chosen for this chat, and `usual` what it uses without one. */
-  chatModel: z.object({ own: z.string().nullable(), usual: z.string(), models: z.array(modelOptionSchema) }),
+  chatModel: z.object({ own: phoneModelSchema.nullable(), usual: phoneModelSchema }),
+  modelServices: z.array(z.object({ id: z.string(), name: z.string() })),
+  serviceModels: z.array(modelOptionSchema),
   setChatModel: z.object({}),
   inbox: inboxSchema,
   automations: phoneAutomationsSchema,

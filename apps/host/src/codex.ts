@@ -118,6 +118,9 @@ async function chatGptAccount(command: CodexCommand, env: NodeJS.ProcessEnv): Pr
   }
 }
 
+/** Whether a sign-in is kept in this folder. Enough to list ChatGPT as a choice, without starting Codex to ask it. */
+export const chatGptSaved = (home: string): boolean => existsSync(join(home, "auth.json"));
+
 const SIGN_IN_MS = 10 * 60_000;
 
 /**

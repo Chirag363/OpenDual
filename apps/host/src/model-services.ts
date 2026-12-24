@@ -7,15 +7,14 @@ export interface ServiceFacts {
   /** The key for an OpenAI-compatible server, when there is one. */
   keyFor: (baseUrl: string | undefined) => string | undefined;
   /** Whether OpenDual is signed in to a ChatGPT plan. */
-  chatGpt: () => Promise<boolean>;
+  chatGpt: boolean;
 }
 
 /** The service in Settings first, then every other one with a key or a sign-in. */
 // ponytail: a server without a key, or one no preset names, is listed only while Settings use it. Save addresses beside keys if owners switch between those.
-export async function modelServices(settings: Pick<Settings, "provider" | "baseUrl">, { env, keyFor, chatGpt }: ServiceFacts): Promise<ModelService[]> {
+export function modelServices(settings: Pick<Settings, "provider" | "baseUrl">, { env, keyFor, chatGpt }: ServiceFacts): ModelService[] {
   const main = presetOf(settings);
-  const signedIn = main.provider === "codex" || await chatGpt();
-  const others = presets.filter(({ id, provider, baseUrl }) => id !== main.id && (provider === "codex" ? signedIn
+  const others = presets.filter(({ id, provider, baseUrl }) => id !== main.id && (provider === "codex" ? chatGpt
     : provider === "anthropic" ? environmentKeys.anthropic.some((name) => env[name])
     : baseUrl !== undefined && keyFor(baseUrl) !== undefined));
   return [{ ...main, baseUrl: main.baseUrl ?? settings.baseUrl }, ...others]
