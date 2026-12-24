@@ -55,7 +55,8 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
   // Reasoning items must go back with the tool calls they led to. They are kept here, by call id, instead of in the
   // saved conversation, so another provider never receives OpenAI-only data. After a restart they are simply gone.
   const reasoning = new Map<string, ReasoningItem[]>();
-  // The same for chat completions: each turn's reasoning_content, by thoughtKey.
+  // The same for chat completions: each turn's reasoning_content, by its conversation and thoughtKey. One provider serves
+  // every chat and bot on the same model, and a chat must never be given what another one thought.
   const thoughts = options.returnsReasoning ?? root.hostname === "api.deepseek.com" ? new Map<string, string>() : undefined;
   return {
     id: `openai-compatible:${options.model}@${root.host}`,
@@ -116,7 +117,8 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
 
   async function once(request: TurnRequest, onShown: () => void): Promise<Message> {
     const turn = responses ? new ResponsesBuilder(options.model) : new TurnBuilder(options.model);
-    const body = responses ? responsesRequest(request, options.model, reasoning) : chatRequest(request, options.model, endpoint.hostname === "api.openai.com", thoughts);
+    const body = responses ? responsesRequest(request, options.model, reasoning) : chatRequest(request, options.model, endpoint.hostname === "api.openai.com",
+      thoughts && ((key) => thoughts.get(`${request.session}\n${key}`)));
     await stream(body, turn, request, (delta) => {
       onShown();
       request.onText?.(delta);
@@ -127,13 +129,17 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
       for (const key of reasoning.keys()) if (reasoning.size > 1_000) reasoning.delete(key);
     }
     const message = turn.message();
-    if (thoughts && turn instanceof TurnBuilder && turn.reasoning) {
-      thoughts.set(thoughtKey(message.content), turn.reasoning);
-      for (const key of thoughts.keys()) if (thoughts.size > 1_000) thoughts.delete(key);
+    if (thoughts && request.session && turn instanceof TurnBuilder && turn.reasoning) {
+      thoughts.set(`${request.session}\n${thoughtKey(message.content)}`, turn.reasoning);
+      let size = [...thoughts.values()].reduce((sum, thought) => sum + thought.length, 0);
+      for (const [key, thought] of thoughts) if (thoughts.size > 1_000 || size > MAX_THOUGHTS) { thoughts.delete(key); size -= thought.length; }
     }
     return message;
   }
 }
+
+/** Characters of reasoning kept for all chats together; the oldest goes first. */
+const MAX_THOUGHTS = 8_000_000;
 
 /** Finds a turn's reasoning again in the saved conversation: by its first tool call, or by its text when it made none. */
 const thoughtKey = (blocks: readonly { type: string; id?: string; text?: string }[]): string =>
@@ -308,10 +314,10 @@ export class ResponsesBuilder {
 
 /** The chat completions request for one turn. Exported for the translation tests. */
 export function chatRequest(request: Pick<TurnRequest, "system" | "messages" | "tools" | "maxTokens">, model: string, openai = false,
-  thoughts?: ReadonlyMap<string, string>) {
+  thoughtOf?: (key: string) => string | undefined) {
   return {
     model,
-    messages: chatMessages(request.system, request.messages, thoughts),
+    messages: chatMessages(request.system, request.messages, thoughtOf),
     // OpenAI's reasoning models reject max_tokens; the other servers know only max_tokens.
     [openai ? "max_completion_tokens" : "max_tokens"]: request.maxTokens,
     stream: true,
@@ -325,16 +331,16 @@ function chatTool(tool: ToolSpec) {
 }
 
 /**
- * Core messages as chat messages. Thinking blocks are dropped; tool results become `tool` messages. With `thoughts`, every
+ * Core messages as chat messages. Thinking blocks are dropped; tool results become `tool` messages. With `thoughtOf`, every
  * assistant turn carries reasoning_content. A turn from before a restart, or from another model, has none left: it gets a
  * blank, since these services check that the field is there and some refuse an empty one.
  */
-export function chatMessages(system: string, messages: readonly MessageParam[], thoughts?: ReadonlyMap<string, string>): ChatMessage[] {
+export function chatMessages(system: string, messages: readonly MessageParam[], thoughtOf?: (key: string) => string | undefined): ChatMessage[] {
   const out: ChatMessage[] = system ? [{ role: "system", content: system }] : [];
   for (const message of messages) {
     const blocks = message.content ?? "";
     if (typeof blocks === "string") {
-      out.push(message.role === "assistant" ? { role: "assistant", content: blocks, ...(thoughts && { reasoning_content: thoughts.get(blocks) ?? " " }) } : { role: message.role, content: blocks });
+      out.push(message.role === "assistant" ? { role: "assistant", content: blocks, ...(thoughtOf && { reasoning_content: thoughtOf(blocks) ?? " " }) } : { role: message.role, content: blocks });
       continue;
     }
     // ponytail: text, images, tool_use and tool_result cross over; documents are dropped until a tool sends them.
@@ -345,7 +351,7 @@ export function chatMessages(system: string, messages: readonly MessageParam[], 
         : []);
       // A turn with neither (thinking only, from another provider) would be rejected as empty.
       if (text || calls.length) out.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}),
-        ...(thoughts && { reasoning_content: thoughts.get(calls[0]?.id ?? text) ?? " " }) });
+        ...(thoughtOf && { reasoning_content: thoughtOf(calls[0]?.id ?? text) ?? " " }) });
       continue;
     }
     // Tool results must directly follow the assistant turn that called them, so they go before any user text.

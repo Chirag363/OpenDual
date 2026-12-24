@@ -43,14 +43,15 @@ describe("OpenCode Console", () => {
     const ask = { system: "", tools: [], maxTokens: 20, signal: AbortSignal.timeout(1000) };
     const first = await provider.turn({ ...ask, session: "chat-1", messages: [{ role: "user", content: "hello" }] });
     expect(JSON.stringify(first.content)).not.toContain("think");
-    await provider.turn({ ...ask, messages: [
+    await provider.turn({ ...ask, session: "chat-1", messages: [
       { role: "assistant", content: "from before a restart" }, { role: "user", content: "hello" },
       { role: "assistant", content: first.content }, { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "ok" }] },
     ] });
+    await provider.turn({ ...ask, messages: [{ role: "user", content: "hello" }] });
     const headers = calls.slice(1).map(({ init }) => init.headers as Record<string, string>);
-    expect(calls.map(({ url }) => url)).toEqual([`${go}/models`, `${go}/chat/completions`, `${go}/chat/completions`]);
+    expect(calls.map(({ url }) => url)).toEqual([`${go}/models`, `${go}/chat/completions`, `${go}/chat/completions`, `${go}/chat/completions`]);
     expect(headers[0]).toMatchObject({ "user-agent": "OpenDual/1.2.3", "x-opencode-session": "chat-1", authorization: "Bearer k" });
-    expect(headers[1]!["x-opencode-session"]).toMatch(/^[0-9a-f-]{36}$/); // a call outside any chat is a conversation of its own
+    expect(headers[2]!["x-opencode-session"]).toMatch(/^[0-9a-f-]{36}$/); // a call outside any chat is a conversation of its own
     const sent = (JSON.parse(String(calls[2]!.init.body)) as { messages: { role: string; reasoning_content?: string }[] }).messages;
     expect(sent.map((message) => message.reasoning_content)).toEqual([" ", undefined, "think", undefined]);
   });
