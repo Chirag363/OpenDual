@@ -24,7 +24,8 @@ export interface OpenAICompatibleOptions {
   headers?: (request: Pick<TurnRequest, "session">) => Record<string, string>;
   /**
    * Chat completions only: send the model's `reasoning_content` back with its earlier turns. Services that need it
-   * refuse a request with tools (400) when a turn comes back without it; others may refuse the field itself.
+   * refuse a request with tools (400) when a turn comes back without it; others may refuse the field itself. DeepSeek's
+   * own address always gets it.
    */
   returnsReasoning?: boolean;
 }
@@ -55,7 +56,7 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
   // saved conversation, so another provider never receives OpenAI-only data. After a restart they are simply gone.
   const reasoning = new Map<string, ReasoningItem[]>();
   // The same for chat completions: each turn's reasoning_content, by thoughtKey.
-  const thoughts = options.returnsReasoning ? new Map<string, string>() : undefined;
+  const thoughts = options.returnsReasoning ?? root.hostname === "api.deepseek.com" ? new Map<string, string>() : undefined;
   return {
     id: `openai-compatible:${options.model}@${root.host}`,
     // Only OpenAI itself: other servers that speak its API have no search of their own.
