@@ -296,7 +296,8 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 8px; }
 .composer-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .attach-wrap { position: relative; display: inline-flex; }
-.attach-menu { top: auto; bottom: calc(100% + 4px); right: auto; left: 0; min-width: 180px; }
+/* Two classes, so it wins over .menu further down. */
+.menu.attach-menu { top: auto; bottom: calc(100% + 4px); right: auto; left: 0; min-width: 180px; }
 /* The picker itself is out of sight: the menu's choices open it. */
 .composer input.attach-file-input[type="file"] { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; border: 0; opacity: 0; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
 .attach-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 2px 8px 4px; list-style: none; }
