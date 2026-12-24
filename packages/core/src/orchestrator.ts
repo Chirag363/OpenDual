@@ -183,7 +183,9 @@ export class Orchestrator {
   start(): void {
     const unfinished = this.store.unfinishedRuns();
     for (const run of unfinished) {
-      if (run.lane === "realtime" || (run.status === "running" && !this.resume(run))) this.finish(run, "interrupted");
+      // Ending one can stop others, such as the parts other bots do for it.
+      if (this.store.getRun(run.id)?.status === "finished") continue;
+      if (run.lane === "realtime" || (run.status === "running" && !this.resume(run, unfinished))) this.finish(run, "interrupted");
     }
     const kicked = new Set<string>();
     for (const { conversationId, lane } of unfinished) {
@@ -195,10 +197,14 @@ export class Orchestrator {
   }
 
   /** Puts a run that was cut off back in its queue, with every step it finished. False when it should end instead. */
-  private resume(run: Run): boolean {
+  private resume(run: Run, unfinished: readonly Run[]): boolean {
     const own = this.store.listMessages(run.conversationId).filter((stored) => stored.runId === run.id);
     const last = own.at(-1);
-    if (!last || chooseRunner(run) !== "agent" || (run.resumes ?? 0) >= MAX_RESUMES || this.now() - last.createdAt > RESUME_WITHIN_MS) return false;
+    if (!last) return false;
+    // While other bots do its parts nothing is added here, so their latest step counts as its own.
+    const parts = unfinished.filter(({ origin }) => origin.type === "team" && origin.runId === run.id);
+    const active = Math.max(last.createdAt, ...parts.map((part) => this.store.listMessages(part.conversationId).at(-1)?.createdAt ?? 0));
+    if (chooseRunner(run) !== "agent" || (run.resumes ?? 0) >= MAX_RESUMES || this.now() - active > RESUME_WITHIN_MS) return false;
     const open = openCalls(last.message);
     const events = this.eventsOf(run);
     const session = events.slice(events.findLastIndex(({ type }) => type === "run.started") + 1);
@@ -278,15 +284,14 @@ export class Orchestrator {
   }
 
   stop(run: Run): void {
-    if (run.status === "queued") {
-      const current = this.store.getRun(run.id);
-      if (current?.status === "queued") this.finish(current, "stopped");
-    }
     const active = this.active.get(laneKey(run.conversationId, run.lane));
     if (active?.id === run.id) {
       active.stopped = true;
       active.controller.abort();
     }
+    const current = this.store.getRun(run.id);
+    // One marked as running that is not: a previous host left it, and it has not been taken up yet.
+    if (current?.status === "queued" || (current?.status === "running" && active?.id !== run.id)) this.finish(current, "stopped");
   }
 
   /**
@@ -391,7 +396,7 @@ export class Orchestrator {
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approve: async (request) => {
-          const grant = unasked || run.origin.type === "team" || request.alwaysAsk === "owner" || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
+          const grant = unasked || request.alwaysAsk === "owner" || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
           return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace);
         },
         handOff: (task) => {

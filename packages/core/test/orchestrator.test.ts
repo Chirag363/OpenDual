@@ -278,6 +278,30 @@ it("ends an old, worn-out or already answered task instead of taking it up", asy
   expect(held.started).toEqual([]);
 });
 
+it("takes up a task that waited a day on its parts, and stops the parts of one it cannot take up", async () => {
+  const held = heldRunner();
+  const app = setup({ agent: held.runner }, {
+    // As the host does: a task that ends stops its parts.
+    onPublish: ({ data }) => { if (data.type === "run.updated" && data.run.id === "worn" && data.run.status === "finished") app.orchestrator.stop(app.runs.get("orphan")!); },
+  });
+  const day = 24 * 60 * 60_000;
+  app.clock.time = 3 * day;
+  const base = { lane: "normal" as const, status: "running" as const, createdAt: 1, startedAt: 1, finishedAt: null, outcome: null, error: null };
+  const add = (id: string, at: number, lead?: string, resumes = 0) => {
+    app.store.saveRun({ ...base, id, conversationId: id, resumes, origin: lead ? { type: "team", runId: lead, by: "Trips", task: "Go" } : typed });
+    app.store.appendMessage(id, at, { role: "user", content: "Go." });
+  };
+  add("lead", day);
+  add("part", 3 * day - 1, "lead");
+  add("worn", 3 * day, undefined, 10);
+  add("orphan", 3 * day - 1, "worn");
+  app.orchestrator.start();
+  expect(["worn", "orphan"].map((id) => app.runs.get(id)?.outcome)).toEqual(["interrupted", "stopped"]);
+  await vi.waitFor(() => expect([...held.started].sort()).toEqual(["lead", "part"]));
+  for (const id of ["lead", "part"]) held.release(id);
+  await Promise.all(["lead", "part"].map((id) => app.finished(id)));
+});
+
 it("says how a task really ended when the host closed right after its last words", async () => {
   const app = setup({});
   const end = (id: string, events: object[]) => {

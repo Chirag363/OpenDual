@@ -39,7 +39,7 @@ function memoryStore() {
 }
 
 /** An orchestrator on in-memory adapters, a fake clock and counting ids. Runners not given throw if chosen. */
-export function setup(runners: Partial<Runners>, options: { settings?: Settings | (() => Settings); system?: () => string; standingGrant?: OrchestratorOptions["standingGrant"] } = {}) {
+export function setup(runners: Partial<Runners>, options: { settings?: Settings | (() => Settings); system?: () => string; standingGrant?: OrchestratorOptions["standingGrant"]; onPublish?: (event: StreamEvent) => void } = {}) {
   const adapters = memoryStore();
   const { store, runs } = adapters;
   const published: StreamEvent[] = [];
@@ -70,7 +70,7 @@ export function setup(runners: Partial<Runners>, options: { settings?: Settings 
     standingGrant: options.standingGrant,
     store, clock, newId: () => `id${++ids}`, memory, settings: () => typeof options.settings === "function" ? options.settings() : options.settings ?? settings,
     runners: { agent: unexpected, scheduled: unexpected, realtime: unexpected, ...runners },
-    publish: (event) => published.push(event),
+    publish: (event) => { published.push(event); options.onPublish?.(event); },
   });
   const finished = (id: string) => vi.waitFor(() => {
     const run = runs.get(id);
