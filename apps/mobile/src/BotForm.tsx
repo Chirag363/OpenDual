@@ -1,0 +1,103 @@
+// Changing a bot's name, look, area and job. How it speaks comes from the owner's Dual.
+import type { CompanionClient } from "@opendual/companion-client";
+import { colorKey, palette, type Color } from "@opendual/conversation";
+import { DEFAULT_COUNTERPART_ID, type Area } from "@opendual/protocol";
+import type { PhoneBot } from "@opendual/protocol/companion";
+import { Check } from "lucide-react-native";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Avatar } from "./Avatar";
+import { Banner, Button, Field, Header, Select } from "./components";
+import { errorText } from "./remote";
+import { fonts, useTheme } from "./theme";
+
+export const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+const colorNames: Record<Color, string> = { sky: "Blue", coral: "Coral", lilac: "Lilac", lime: "Lime", amber: "Amber" };
+
+/** The area a bot belongs to. The empty choice is none. */
+export function AreaField({ areas, value, onChange }: { areas: Area[]; value: string; onChange: (id: string) => void }) {
+  if (!areas.length) return null;
+  return <Select label="Area" value={areas.some(({ id }) => id === value) ? value : ""} onChange={onChange}
+    options={[...areas.map(({ id, name }) => ({ value: id, label: name })), { value: "", label: "None" }]} />;
+}
+
+export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefused }: {
+  client: CompanionClient; bot: PhoneBot; areas: Area[];
+  /** It has work in progress, which saving stops. */
+  working: boolean;
+  onDone: () => void; onCancel: () => void;
+  /** Reads the bot again, so another try is made against its latest version. */
+  onRefused: () => void;
+}) {
+  const { tokens } = useTheme();
+  const [name, setName] = useState(bot.name);
+  const [role, setRole] = useState(bot.role);
+  const [color, setColor] = useState(colorKey(bot));
+  const [area, setArea] = useState(bot.areaId ?? "");
+  const [handles, setHandles] = useState(bot.responsibilities.join("\n"));
+  const [style, setStyle] = useState(bot.style);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  // The default Dual's job and instructions are the owner's Dual itself.
+  const isDefault = bot.id === DEFAULT_COUNTERPART_ID;
+  const long = lines(handles).some((line) => line.length > 500) || lines(handles).length > 30;
+
+  async function save() {
+    setBusy(true);
+    setProblem("");
+    try {
+      await client.call({
+        op: "changeBot", counterpartId: bot.id, revision: bot.revision, name: name.trim(), color,
+        ...(!isDefault && { role: role.trim(), responsibilities: lines(handles), style: style.trim() }),
+        // Left alone unless changed: the area it was in may be gone.
+        ...(!isDefault && area !== (bot.areaId ?? "") && { areaId: area || null }),
+      });
+      onDone();
+    } catch (error) {
+      setProblem(errorText(error, "Could not save the changes."));
+      setBusy(false);
+      onRefused();
+    }
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <Header title={`Edit ${bot.name}`} onBack={() => { if (!busy) onCancel(); }} />
+      {problem ? <Banner tone="error" text={problem} /> : null}
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <Field label="Name" value={name} maxLength={80} onChangeText={setName} />
+        <View style={styles.look}>
+          <Avatar profile={{ ...bot, color }} size={48} />
+          <View accessibilityRole="radiogroup" accessibilityLabel="Colour" style={styles.colors}>
+            {(Object.keys(palette) as Color[]).map((key) => (
+              <Pressable key={key} accessibilityRole="radio" accessibilityState={{ checked: key === color }} accessibilityLabel={colorNames[key]} onPress={() => setColor(key)} style={styles.swatch}>
+                <View style={[styles.dot, { backgroundColor: palette[key], borderColor: key === color ? tokens.text : tokens.line }]}>
+                  {key === color && <Check size={16} color="#1e1e1a" strokeWidth={3} />}
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        {!isDefault && <>
+          <Field label="Job" value={role} maxLength={80} onChangeText={setRole} />
+          <AreaField areas={areas} value={area} onChange={setArea} />
+          <Field label="What it handles, one per line" multiline value={handles} onChangeText={setHandles} />
+          {long && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: tokens.warn }]}>Keep it to 30 lines of up to 500 characters.</Text>}
+          <Field label="Anything else it should know" multiline value={style} maxLength={500} placeholder="Optional" onChangeText={setStyle} />
+          <Text style={[styles.note, { color: tokens.text2 }]}>Its tone and standards come from your Dual.</Text>
+          {working && <Text style={[styles.note, { color: tokens.warn }]}>Saving stops what {bot.name} is working on now.</Text>}
+        </>}
+        <Button label="Save changes" loading={busy} disabled={!name.trim() || !role.trim() || long} onPress={() => void save()} />
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: { padding: 16, gap: 18, paddingBottom: 32 },
+  look: { flexDirection: "row", alignItems: "center", gap: 12 },
+  colors: { flex: 1, flexDirection: "row", flexWrap: "wrap" },
+  swatch: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  dot: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  note: { fontSize: 13, lineHeight: 19, fontFamily: fonts.sans },
+});
