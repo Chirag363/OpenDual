@@ -19,6 +19,7 @@ it("sets up OpenCode Console and ties its key to that server", () => {
   const settings = serverSettings("Owner", "Europe/London", "opencode", "model-id");
   expect(settings).toMatchObject({ provider: "openai-compatible", baseUrl: "https://opencode.ai/inference/openai/v1" });
   expect(keyEnvironment(settings, "k")).toEqual({ OPENAI_API_KEY: "k", OPENDUAL_OPENAI_KEY_ORIGIN: settings.baseUrl });
+  expect(serverSettings("Owner", "Europe/London", "opencode-go", "m").baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
   expect(keyEnvironment(serverSettings("Owner", "Europe/London", "openai", "m"), "k")).toEqual({ OPENAI_API_KEY: "k" });
   expect(() => serverSettings("Owner", "Europe/London", "other", "m")).toThrow();
 });

@@ -9,6 +9,7 @@ export const presets: Preset[] = [
   { id: "codex", name: "ChatGPT subscription", provider: "codex" },
   { id: "openai", name: "OpenAI", provider: "openai-compatible", baseUrl: "https://api.openai.com/v1", keys: "https://platform.openai.com/api-keys" },
   { id: "opencode", name: "OpenCode Console", provider: "openai-compatible", baseUrl: "https://opencode.ai/inference/openai/v1", hint: "Choose a chat or Responses model. Your first message checks the API key.", keys: "https://opencode.ai/auth" },
+  { id: "opencode-go", name: "OpenCode Go", provider: "openai-compatible", baseUrl: "https://opencode.ai/inference/go/openai/v1", hint: "Uses your OpenCode Go plan. Subscribe and create a key in the OpenCode console. Your first message checks the key and the plan.", keys: "https://opencode.ai/console" },
   { id: "openrouter", name: "OpenRouter", provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1", keys: "https://openrouter.ai/keys" },
   { id: "gemini", name: "Google Gemini", provider: "openai-compatible", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keys: "https://aistudio.google.com/apikey" },
   { id: "groq", name: "Groq", provider: "openai-compatible", baseUrl: "https://api.groq.com/openai/v1" },

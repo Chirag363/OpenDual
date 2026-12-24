@@ -91,7 +91,7 @@ export function realtimeRunner(options: RealtimeRunnerOptions): Runner {
     const policy = settings.policy.classes.read === "ask" && !Object.hasOwn(settings.policy.tools ?? {}, "hand_off")
       ? { ...settings.policy, tools: { ...settings.policy.tools, hand_off: "allow" as const } } : settings.policy;
     return runAgent({
-      runId: run.id, provider, breaker, policy,
+      runId: run.id, session: run.conversationId, provider, breaker, policy,
       system: `${context.system}\n\nAnswer briefly. Use hand_off for work that needs a longer turn.`,
       history, tools: [handOff], signal: context.signal, tokensLeft: context.tokensLeft,
       limits: { maxSteps: MAX_STEPS, maxOutputTokens: MAX_OUTPUT_TOKENS, maxTokensPerTurn: MAX_TOKENS_PER_TURN, deadlineMs: DEADLINE_MS },

@@ -198,7 +198,7 @@ case "$operation" in
         zone_default=$(timedatectl show -p Timezone --value 2>/dev/null || true)
         read -r -p "Time zone [${zone_default:-Europe/London}]: " zone
         zone=${zone:-${zone_default:-Europe/London}}
-        read -r -p 'Provider (anthropic, openai, opencode or codex for your ChatGPT plan): ' provider
+        read -r -p 'Provider (anthropic, openai, opencode, opencode-go, or codex for your ChatGPT plan): ' provider
         key=
         if [[ $provider == codex ]]; then
             codex_signin

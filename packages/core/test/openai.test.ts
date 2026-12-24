@@ -7,6 +7,10 @@ import { chatMessages, chatRequest, embed, listModels, openaiCompatibleProvider,
 import { ProviderError, type MessageParam, type TurnRequest } from "../src/types.ts";
 
 describe("core messages to chat completions", () => {
+  it("sends no reasoning field to a server that did not ask for it", () => {
+    expect(JSON.stringify(chatMessages("", [{ role: "assistant", content: "hi" }, { role: "assistant", content: [{ type: "text", text: "hi" }] }]))).not.toContain("reasoning");
+  });
+
   it("drops thinking, maps tool_use to tool_calls and tool_result to tool messages before user text", () => {
     const history = [
       { role: "user", content: "hi" },

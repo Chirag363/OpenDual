@@ -29,7 +29,7 @@ export function checkConnection(settings: Pick<Settings, "provider" | "baseUrl" 
   if ("models" in outcome) {
     const listed = !outcome.models.length || outcome.models.some((model) => model.id === settings.model)
       || (settings.provider === "codex" && settings.model === "default");
-    return listed ? { ok: true, text: preset.id === "opencode" ? "Model list loaded. Your first message checks the API key." : `Connected to ${preset.name}.` }
+    return listed ? { ok: true, text: preset.id.startsWith("opencode") ? "Model list loaded. Your first message checks the API key." : `Connected to ${preset.name}.` }
       : { ok: false, text: `Connected, but ${preset.name} does not offer ${settings.model}.`, next: "Choose a model from the list." };
   }
   const error = outcome.error.replace(/^Could not list models: /, "");

@@ -19,7 +19,7 @@ it("uses a logo where there is one, and the first letter where there is not", ()
   expect(renderToStaticMarkup(<Logo id="gmail" name="Gmail" />)).toContain("<img");
   expect(renderToStaticMarkup(<Logo id="groq" name="Groq" />)).toContain("<img");
   expect(renderToStaticMarkup(<Logo id="unknown" name="Unknown" />)).toMatch(/>U<\/span>/);
-  for (const { id } of presets.filter(({ id }) => id !== "custom" && id !== "opencode")) expect(logoOf(id), id).toBeTruthy();
+  for (const { id } of presets.filter(({ id }) => id !== "custom" && !id.startsWith("opencode"))) expect(logoOf(id), id).toBeTruthy();
 });
 
 it("ships logos that are only drawings: nothing that runs or loads from elsewhere", () => {

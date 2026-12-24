@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { stdout } from "node:process";
 import { ProviderBreaker } from "@opendual/core/guards";
@@ -17,6 +18,7 @@ export async function directChat(terminal: Terminal): Promise<void> {
   const provider = providerFor(defaultSettings());
   const breaker = new ProviderBreaker();
   const history: MessageParam[] = [];
+  const session = randomUUID();
 
   for (;;) {
     const text = (await terminal.ask("you › "))?.trim();
@@ -27,7 +29,7 @@ export async function directChat(terminal: Terminal): Promise<void> {
     terminal.onInterrupt(() => controller.abort());
     stdout.write("dual › ");
     const result = await runAgent({
-      provider, breaker, system: ASSISTANT_SYSTEM, history, tools, signal: controller.signal, redactProviderError: secretRedactor(process.env),
+      session, provider, breaker, system: ASSISTANT_SYSTEM, history, tools, signal: controller.signal, redactProviderError: secretRedactor(process.env),
       onText: (delta) => stdout.write(terminalText(delta)),
       onEvent: jsonlSink(join(dataDir, "events.jsonl")),
       approver: async ({ tool, actionClass, input, signal }) => {

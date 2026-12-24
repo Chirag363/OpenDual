@@ -75,7 +75,7 @@ it("lists the service in Settings first, then every other one with a key or a si
   const env = { ANTHROPIC_API_KEY: "a", OPENDUAL_OPENAI_KEYS: JSON.stringify({ "https://opencode.ai": "oc-key", "https://openrouter.ai": "or-key", "https://gone.example": "k" }) };
   const list = (settings: Parameters<typeof modelServices>[0], chatGpt: boolean) =>
     modelServices(settings, { env, keyFor: (url) => openaiKeyFor(url, env), chatGpt }).map(({ id, baseUrl }) => baseUrl ? `${id} ${new URL(baseUrl).host}` : id);
-  expect(list({ provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1/" }, true)).toEqual(["openrouter openrouter.ai", "anthropic", "codex", "opencode opencode.ai"]);
-  expect(list({ provider: "openai-compatible", baseUrl: "http://10.0.0.2/v1" }, false)).toEqual(["custom 10.0.0.2", "anthropic", "opencode opencode.ai", "openrouter openrouter.ai"]);
-  expect(list({ provider: "codex", baseUrl: undefined }, false)).toEqual(["codex", "anthropic", "opencode opencode.ai", "openrouter openrouter.ai"]);
+  expect(list({ provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1/" }, true)).toEqual(["openrouter openrouter.ai", "anthropic", "codex", "opencode opencode.ai", "opencode-go opencode.ai"]);
+  expect(list({ provider: "openai-compatible", baseUrl: "http://10.0.0.2/v1" }, false)).toEqual(["custom 10.0.0.2", "anthropic", "opencode opencode.ai", "opencode-go opencode.ai", "openrouter openrouter.ai"]);
+  expect(list({ provider: "codex", baseUrl: undefined }, false)).toEqual(["codex", "anthropic", "opencode opencode.ai", "opencode-go opencode.ai", "openrouter openrouter.ai"]);
 });

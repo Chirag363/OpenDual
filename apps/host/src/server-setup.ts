@@ -16,7 +16,7 @@ try {
   try {
     settings = serverSettings(name, timeZone, provider, model);
   } catch {
-    throw new SetupError(`Unknown provider or time zone. Provider must be anthropic, openai or opencode; the time zone looks like Europe/London.`);
+    throw new SetupError(`Unknown provider or time zone. Provider must be anthropic, openai, opencode, opencode-go or codex; the time zone looks like Europe/London.`);
   }
   const environment = keyEnvironment(settings, key ?? "");
   Object.assign(process.env, environment);
