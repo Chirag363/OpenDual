@@ -4,7 +4,8 @@
 import { z } from "zod";
 import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
-import { activitySchema, appGrantSchema, counterpartProfileSchema, counterpartTemplateSchema, usageSchema } from "./counterparts.ts";
+import { activitySchema, appGrantSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, usageSchema } from "./counterparts.ts";
+import { auditSchema } from "./records.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
@@ -47,6 +48,10 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
     ...sealed, op: z.literal("createBot"), counterpartId: idSchema, templateId: counterpartTemplateSchema.shape.id, name,
     ...z.strictObject({ role, responsibilities, areaId }).partial().shape,
   }),
+  z.strictObject({ ...sealed, op: z.literal("memory"), counterpartId: idSchema }),
+  // Sharing a fact with another bot is chosen at the computer, beside what each bot may use.
+  z.strictObject({ ...sealed, op: z.literal("changeMemory"), counterpartId: idSchema, action: z.enum(["forget", "pin", "unpin"]), factId: memoryChangeSchema.options[0].shape.factId }),
+  z.strictObject({ ...sealed, op: z.literal("actions"), counterpartId: idSchema, before: cursorSchema.optional() }),
   z.strictObject({ ...sealed, op: z.literal("inbox") }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
@@ -128,6 +133,9 @@ export const companionResults = {
   archivedBots: z.array(phoneCounterpartSchema),
   changeBot: z.object({}),
   createBot: z.object({}),
+  memory: z.array(savedFactsSchema.element.pick({ id: true, owner: true, text: true, recipients: true, source: true, pinned: true })),
+  changeMemory: z.object({}),
+  actions: auditSchema,
   inbox: inboxSchema,
   automations: phoneAutomationsSchema,
   createAutomation: z.object({}),

@@ -442,6 +442,27 @@ describe("counterparts", () => {
     expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET STYLE");
   });
 
+  it("shows what a bot remembers and did, and forgets or pins a fact but never shares it", async () => {
+    const { app, host, atlas, device } = await withAtlas([call({ name: "remember", input: { fact: "SECRET FACT" } }), say("Saved.")]);
+    const chat = await host.request("/v1/conversations", conversationSchema, { title: "Review", counterpartId: atlas.id });
+    await host.send(desktop, { type: "owner.message", conversationId: chat.id, text: "Remember this" });
+    const about = { counterpartId: atlas.id };
+    const facts = async () => value("memory", await device.request({ op: "memory", ...about }));
+    await expect.poll(async () => (await facts()).map(({ text }) => text), { timeout: 10_000 }).toEqual(["SECRET FACT"]);
+    const [fact] = await facts();
+    expect(Object.keys(fact!).sort()).toEqual(["id", "owner", "pinned", "recipients", "source", "text"]);
+    const change = { op: "changeMemory", ...about, factId: fact!.id };
+    expect((await device.request({ ...change, action: "share", recipient: DEFAULT_COUNTERPART_ID })).status).toBe(400);
+    expect((await device.request({ ...change, action: "pin" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(await facts()).toMatchObject([{ pinned: true }]);
+    const actions = value("actions", await device.request({ op: "actions", ...about }));
+    expect(actions).toMatchObject([{ tool: "remember", title: "Review", conversationId: chat.id, result: "allowed" }]);
+    expect(value("actions", await device.request({ op: "actions", ...about, before: actions[0]!.seq }))).toEqual([]);
+    expect((await device.request({ ...change, action: "forget" })).reply).toMatchObject({ ok: true });
+    expect(await facts()).toEqual([]);
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET FACT");
+  });
+
   it("makes, changes, runs and deletes an automation, which can only draft", async () => {
     const { app, host, device } = await withAtlas([say("Your briefing.")]);
     const chat = value("createConversation", await device.request({ op: "createConversation", title: "Plans" }));

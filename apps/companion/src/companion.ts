@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, computerOf, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, usageSchema, type CounterpartProfile, type Usage, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
+  activitySchema, auditSchema, computerOf, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema, usageSchema, type CounterpartProfile, type Usage, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
   streamEventSchema, appRoutinesSchema, inboxSchema, routineOverviewSchema, routineSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
@@ -221,6 +221,12 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         await client.request("/v1/counterparts", counterpartProfileSchema, { id: counterpartId, templateVersion: template.version, ...bot });
         return {};
       }
+      case "memory": return companionResults.memory.parse(await client.request(`/v1/counterparts/${request.counterpartId}/memory`, savedFactsSchema));
+      case "changeMemory":
+        await client.request(`/v1/counterparts/${request.counterpartId}/memory`, savedFactsSchema, { action: request.action, factId: request.factId }, "PUT");
+        return {};
+      case "actions":
+        return client.request(`/v1/counterparts/${request.counterpartId}/audit${request.before === undefined ? "" : `?before=${request.before}`}`, auditSchema);
       case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);
