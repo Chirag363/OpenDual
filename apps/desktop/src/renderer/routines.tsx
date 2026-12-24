@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Info, MoreHorizontal } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type OwnerRoutine, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
+import { cronForPicker, endingText, nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, scheduleFor, skipped, suggestion, weekDays, type CronRoutine, type OneOff } from "@opendual/conversation";
+import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { accountName } from "./app-name.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -10,101 +11,17 @@ import { Frame } from "./manage.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 
 type Entry = RoutineOverview[number];
-type CronRoutine = Extract<OwnerRoutine, { kind: "cron" }>;
-type OneOff = Exclude<OwnerRoutine, CronRoutine>;
 export type CronEntry = Entry & { routine: CronRoutine };
 export type OneOffEntry = Entry & { routine: OneOff };
 const owner = ({ conversation }: Entry) => conversation.counterpartId ?? DEFAULT_COUNTERPART_ID;
-const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const date = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
-export function scheduleFor(clock: string, repeat: string) {
-  const [hour, minute] = clock.split(":").map(Number);
-  return `${minute} ${hour} * * ${repeat}`;
-}
 
 /** The choices of a "Repeat" list. */
 export const RepeatOptions = () => <>
   <option value="*">Every day</option><option value="1-5">Weekdays</option>
-  {days.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
+  {weekDays.map((day, index) => <option key={day} value={index}>Every {day}</option>)}
 </>;
-
-export function suggestion(template?: string) {
-  if (template === "senior-developer") return { repeat: "5", prompt: "Draft a weekly project summary from our chat. Include progress, blockers and next steps." };
-  if (template === "researcher") return { repeat: "1", prompt: "Summarize this week's research from our chat and list open questions." };
-  return { repeat: "*", prompt: "Prepare my daily briefing from our chat. Highlight priorities and anything waiting for me." };
-}
-
-/** A short human reading of a cron schedule, falling back to the expression when the picker cannot phrase it. */
-export function describeCron(cron: string) {
-  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
-  if (dayOfMonth === "*" && month === "*" && dayOfWeek === "*") {
-    const minutes = /^(?:\*|\d+-59)\/(\d+)$/.exec(minute)?.[1];
-    const hours = /^\*\/(\d+)$/.exec(hour)?.[1];
-    if (minutes && hour === "*") return `Every ${minutes} minutes`;
-    if (/^\d+$/.test(minute) && (hour === "*" || hours)) return hours ? `Every ${hours} hours` : "Every hour";
-  }
-  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return cron;
-  const clock = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
-  if (dayOfMonth !== "*" || month !== "*") return `Custom · ${cron}`;
-  const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
-    : /^[0-6]$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : cron;
-  return `${repeat} · ${clock}`;
-}
-
-/** The picker state for an existing cron schedule, or undefined when only a raw expression can show it. */
-export function cronForPicker(cron: string): { clock: string; repeat: string } | undefined {
-  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
-  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return;
-  if (dayOfWeek !== "*" && dayOfWeek !== "1-5" && !/^[0-6]$/.test(dayOfWeek)) return;
-  return { clock: `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`, repeat: dayOfWeek };
-}
-
-/** Fallback title from the start of the prompt so unnamed automations never duplicate the counterpart name. */
-export function promptTitle(prompt: string): string {
-  const clean = prompt.trim().replace(/\s+/g, " ");
-  if (clean.length <= 56) return clean || "Automation";
-  const cut = clean.slice(0, 56).replace(/\s+\S*$/, "");
-  return `${cut || clean.slice(0, 56)}…`;
-}
-
-/** Plain-language schedule: "Every day at 7:00 AM". */
-export function plainSchedule(cron: string): string {
-  const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
-  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return describeCron(cron);
-  const sample = new Date(2026, 0, 1, Number(hour), Number(minute));
-  const clock = time.format(sample);
-  const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
-    : /^[0-6]$/.test(dayOfWeek) ? `Every ${days[Number(dayOfWeek)]}` : undefined;
-  return repeat ? `${repeat} at ${clock}` : describeCron(cron);
-}
-
-/** Relative day label for the next run: "today", "tomorrow", or a short date. */
-function nextDayLabel(dueAt: number, now = Date.now()): string {
-  const startOfDay = (ms: number) => {
-    const d = new Date(ms);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  };
-  const diffDays = Math.round((startOfDay(dueAt) - startOfDay(now)) / 86_400_000);
-  if (diffDays === 0) return "today";
-  if (diffDays === 1) return "tomorrow";
-  return date.format(dueAt);
-}
-
-/** The owner-facing line for one-off scheduled work, unwrapping the instructions the scheduler stores. */
-export function oneOffText(routine: OneOff): { label: string; text: string } {
-  if (routine.kind === "meeting") return { label: "Meeting prep", text: routine.meeting.title };
-  let text = routine.prompt;
-  try {
-    const tail = JSON.parse(routine.prompt.slice(routine.prompt.lastIndexOf("\n") + 1)) as unknown;
-    if (typeof tail === "string") text = tail;
-    else if (tail && typeof tail === "object" && "what" in tail && typeof tail.what === "string") text = tail.what;
-  } catch {
-    // The stored prompt is not the wrapped form; show it as it is.
-  }
-  return { label: routine.kind === "reminder" ? "Reminder" : "Follow-up", text };
-}
 
 export function weekOf(items: RoutineOverview, today: Date) {
   const events = items.flatMap((item) => item.upcoming.map((at) => ({ item, at }))).sort((a, b) => a.at - b.at);
@@ -115,18 +32,6 @@ export function weekOf(items: RoutineOverview, today: Date) {
     return { start, events: events.filter(({ at }) => at >= start.getTime() && at < end.getTime()) };
   });
 }
-
-export const skipped = {
-  unavailable: "Could not read this account. Check the connection in Settings.",
-  access: "Check account access and read permissions.",
-  model: "Choose an API model for this chat.",
-  archived: "Skipped while archived",
-  paused: "Skipped while its bot was paused",
-  "daily-limit": "Skipped because its bot used up its daily tokens",
-  "previous-active": "Skipped because the previous request was still in progress",
-  "counterpart-limit": "This bot reached its daily limit",
-  "host-limit": "This computer reached its daily limit",
-};
 
 function RowMenu({ label, busy, edit, run, askDelete }: {
   label: string; busy: boolean; edit?: () => void; run?: () => void; askDelete: () => void;
@@ -175,11 +80,8 @@ export function RoutineRow({ item, name, profile, archived, busy, toggle, run, r
   const enabled = routine.enabled !== false;
   const title = routine.name?.trim() || promptTitle(routine.prompt);
   const schedule = archived ? `${plainSchedule(routine.cron)}. Archived` : !enabled ? `${plainSchedule(routine.cron)}. Paused` : `${plainSchedule(routine.cron)}. Next: ${nextDayLabel(routine.dueAt)}`;
-  const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
   const { watch } = routine;
-  const result = watch ? `Checked ${watch.checkedAt ? `${nextDayLabel(watch.checkedAt)} at ${time.format(watch.checkedAt)}` : "not yet"}`
-    : last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet";
-  const access = watch ? `Watches ${URL.canParse(watch.url) ? new URL(watch.url).hostname : "a page"}` : routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed";
+  const { result, access } = routineFacts(routine, last, owner(item) === DEFAULT_COUNTERPART_ID);
   return <article className="routine-row">
     <div className="routine-main">
       <div className="routine-head">
@@ -504,7 +406,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
               <span aria-hidden="true">·</span>
               <span>{archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"}</span>
               <span aria-hidden="true">·</span>
-              <span>{item.last ? `Last: ${item.last.replaceAll("_", " ")}` : "No runs yet"}</span>
+              <span>{item.last ? `Last: ${endingText(item.last)}` : "No runs yet"}</span>
               <span aria-hidden="true">·</span>
               <span>Drafts only</span>
             </div>

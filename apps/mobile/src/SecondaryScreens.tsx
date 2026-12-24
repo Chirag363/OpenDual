@@ -1,69 +1,24 @@
-import { useState } from "react";
+import type { CompanionClient } from "@opendual/companion-client";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Badge, Banner, BottomSheet, Button, Card, EmptyState, Header, ListRow, SegmentedControl } from "./components";
+import { ChevronRight } from "lucide-react-native";
+import { BottomSheet, Button, Card, Header, ListRow, SegmentedControl } from "./components";
 import { ComputerList } from "./ComputerList";
 import type { Computers } from "./computers";
-import { profileOf, type ConversationsData, type OpenChat } from "./ConversationsScreen";
+import { NotesScreen } from "./NotesScreen";
 import { fonts, useTheme, type ThemePreference } from "./theme";
 import appConfig from "../app.json";
 
-export function InboxScreen({ data, onOpen, onUnpair }: {
-  data: ConversationsData; onOpen: (chat: OpenChat) => void; onUnpair: () => Promise<void>;
-}) {
-  const { tokens } = useTheme();
-  const { people, waiting, loading, problem, offline, load } = data;
-  const unpaired = problem?.unpaired ?? false;
-  return (
-    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <Header title="Inbox" />
-      {(problem || offline !== "") && (
-        <Banner tone="warn" text={problem?.text ?? `Couldn’t refresh. ${offline}`}
-          actionLabel={unpaired ? "Pair again" : "Retry"} onAction={unpaired ? () => void onUnpair() : () => void load()} />
-      )}
-      {loading && !waiting.length && !people.activity.length ? (
-        <EmptyState title="Checking for anything waiting" body="Approvals that need you will appear here." />
-      ) : waiting.length ? (
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
-          {waiting.map((item) => {
-            const counterpart = profileOf(people, item.counterpartId);
-            if (!counterpart) return null;
-            return (
-              <Card key={item.conversationId}>
-                <ListRow title={counterpart.name} subtitle={item.title}
-                  right={<Badge label="Needs approval" tone="warn" />}
-                  accessibilityLabel={`${counterpart.name}, ${item.title}. Needs your approval.`}
-                  onPress={() => onOpen({ conversation: { id: item.conversationId, title: item.title }, counterpart })} />
-              </Card>
-            );
-          })}
-          <Text style={{ color: tokens.text3, fontSize: 13, fontFamily: fonts.sans }}>Open an item to approve or decline it in the chat.</Text>
-        </ScrollView>
-      ) : (
-        <EmptyState title="Nothing waiting for you"
-          body="When a Dual needs your approval, it will show up here. Open Chats to continue a conversation." />
-      )}
-    </View>
-  );
-}
-
-export function RoutinesScreen() {
-  const { tokens } = useTheme();
-  return (
-    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <Header title="Routines" />
-      <ScrollView contentContainerStyle={{ paddingTop: 12 }}>
-        <EmptyState title="Routines aren’t available on the phone yet"
-          body="Automations are set up and run from your computer or server. This list cannot load on the phone until a later step; nothing is missing from your computer." />
-      </ScrollView>
-    </View>
-  );
-}
-
-export function SettingsScreen({ deviceName, computer, computers, onShow, onAdd, onUnpair }: {
-  deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
+export function SettingsScreen({ client, deviceName, computer, computers, onShow, onAdd, onUnpair, onForm }: {
+  client: CompanionClient; deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
+  /** The notes are open, or closed again. */
+  onForm?: (open: boolean) => void;
 }) {
   const { tokens, preference, setPreference } = useTheme();
   const [confirming, setConfirming] = useState(false);
+  const [notes, setNotes] = useState(false);
+  useEffect(() => { onForm?.(notes); return () => onForm?.(false); }, [onForm, notes]);
+  if (notes) return <NotesScreen client={client} computer={computer} onBack={() => setNotes(false)} />;
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title="Settings" />
@@ -81,6 +36,9 @@ export function SettingsScreen({ deviceName, computer, computers, onShow, onAdd,
             System follows your phone’s light or dark setting.
           </Text>
         </View>
+        <Card>
+          <ListRow title="Notes for every bot" subtitle="How you like to work, and rules to follow" onPress={() => setNotes(true)} right={<ChevronRight size={18} color={tokens.text3} />} />
+        </Card>
         <Card>
           <ListRow title="This phone" subtitle={deviceName} />
           <ListRow title="Version" subtitle={appConfig.expo.version} />

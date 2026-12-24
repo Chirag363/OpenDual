@@ -4,16 +4,21 @@
 import { z } from "zod";
 import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
-import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
+import { activitySchema, appGrantSchema, configuredModelSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, usageSchema } from "./counterparts.ts";
+import { auditSchema } from "./records.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
+  appRoutineSchema, createRoutineSchema, inboxSchema, modelOptionSchema, ownerProfileSchema, routineOverviewSchema, updateRoutineSchema,
 } from "./index.ts";
 
 const sealed = {
   t: z.number(),
   id: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
 };
+
+/** What a phone may change about a bot. Like setup, it has no field for access: that is only ever chosen at the computer. */
+const { name, role, style, responsibilities, color, areaId, paused, status } = counterpartProfileSchema.shape;
 
 export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("pair"), name: z.string().trim().min(1).max(60) }),
@@ -32,22 +37,67 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   withChatMessage({ ...sealed, op: z.literal("send"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("decide"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision }),
+  z.strictObject({ ...sealed, op: z.literal("bot"), counterpartId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("archivedBots") }),
+  z.strictObject({
+    ...sealed, op: z.literal("changeBot"), counterpartId: idSchema, revision: counterpartProfileSchema.shape.revision,
+    ...z.strictObject({ name, role, style, responsibilities, color, areaId, paused, status }).partial().shape,
+  }),
+  // The phone picks the id, so a create sent again after a lost answer finds the same bot.
+  z.strictObject({
+    ...sealed, op: z.literal("createBot"), counterpartId: idSchema, templateId: counterpartTemplateSchema.shape.id, name,
+    ...z.strictObject({ role, responsibilities, areaId }).partial().shape,
+  }),
+  z.strictObject({ ...sealed, op: z.literal("memory"), counterpartId: idSchema }),
+  // Sharing a fact with another bot is chosen at the computer, beside what each bot may use.
+  z.strictObject({ ...sealed, op: z.literal("changeMemory"), counterpartId: idSchema, action: z.enum(["forget", "pin", "unpin"]), factId: memoryChangeSchema.options[0].shape.factId }),
+  z.strictObject({ ...sealed, op: z.literal("actions"), counterpartId: idSchema, before: cursorSchema.optional() }),
+  z.strictObject({ ...sealed, op: z.literal("ownerNotes") }),
+  z.strictObject({ ...sealed, op: z.literal("saveOwnerNotes"), ...ownerProfileSchema.shape }),
+  // The models of the service chosen at the computer. Which service, its address and its key have no operation.
+  z.strictObject({ ...sealed, op: z.literal("chatModel"), conversationId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("setChatModel"), conversationId: idSchema, modelId: configuredModelSchema.shape.modelId.nullable() }),
+  z.strictObject({ ...sealed, op: z.literal("inbox") }),
+  z.strictObject({ ...sealed, op: z.literal("automations") }),
+  // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
+  z.strictObject({
+    ...sealed, op: z.literal("createAutomation"), conversationId: idSchema,
+    ...createRoutineSchema.pick({ name: true, prompt: true, cron: true, timeZone: true }).shape,
+  }),
+  z.strictObject({ ...sealed, op: z.literal("changeAutomation"), automationId: idSchema, ...updateRoutineSchema.shape }),
+  z.strictObject({ ...sealed, op: z.literal("runAutomation"), automationId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("deleteAutomation"), automationId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("switchAppAutomation"), automationId: idSchema, enabled: z.boolean() }),
 ]);
 
 export const conversationStateSchema = z.object({ messages: messagesSchema, runs: runsSchema, approvals: approvalsSchema });
+
+const phoneCounterpartSchema = z.object({
+  id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
+  color: counterpartProfileSchema.shape.color.catch(undefined),
+  avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
+  areaId: idSchema.nullish(),
+  paused: z.boolean().optional(),
+});
+
+/** One bot in full. What it may use is said in general: never the folder, the account or the server behind it. */
+export const phoneBotSchema = phoneCounterpartSchema.extend({
+  revision: z.int(), status: z.enum(["active", "archived"]), style: z.string(), responsibilities: z.array(z.string()), playbook: z.string().optional(),
+  /** Null for the default Dual, which uses everything by the owner's rules. */
+  uses: z.object({
+    files: z.enum(["none", "read", "write"]), web: z.boolean(), browser: z.boolean(),
+    apps: z.array(z.object({ app: appGrantSchema.shape.app, access: appGrantSchema.shape.access })), servers: z.array(z.string()),
+  }).nullable(),
+  usage: usageSchema,
+});
+export type PhoneBot = z.infer<typeof phoneBotSchema>;
 
 /**
  * Who the owner can talk to from a phone, and what each is doing. Only what the phone shows: a counterpart's folder,
  * model and grants stay on the computer. A colour newer than the app reads as none rather than losing the list.
  */
 export const companionCounterpartsSchema = z.object({
-  counterparts: z.array(z.object({
-    id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
-    color: counterpartProfileSchema.shape.color.catch(undefined),
-    avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
-    areaId: idSchema.nullish(),
-    paused: z.boolean().optional(),
-  })),
+  counterparts: z.array(phoneCounterpartSchema),
   activity: activitySchema,
   /** The owner's Dual and its areas: null until it is set up, absent on a computer from before there was one. */
   dual: z.object({ title: dualSchema.shape.title, areas: z.array(z.object(areaSchema.shape)) }).nullish(),
@@ -63,6 +113,15 @@ export const setupChoicesSchema = z.object({
 export type SetupChoices = z.infer<typeof setupChoicesSchema>;
 export type PhoneCounterpart = CompanionCounterparts["counterparts"][number];
 
+/** Every automation, and the ones an app event starts. The connected account behind one stays on the computer. */
+export const phoneAutomationsSchema = z.object({
+  items: z.array(routineOverviewSchema.element.omit({ upcoming: true }).extend({
+    conversation: conversationSchema.pick({ id: true, title: true, counterpartId: true }),
+  })),
+  apps: z.array(z.object(appRoutineSchema.omit({ account: true }).shape)),
+});
+export type PhoneAutomations = z.infer<typeof phoneAutomationsSchema>;
+
 /** What each operation returns on success. */
 export const companionResults = {
   pair: z.object({ name: z.string() }),
@@ -75,6 +134,26 @@ export const companionResults = {
   send: runSchema,
   stop: runSchema,
   decide: approvalSchema,
+  bot: phoneBotSchema,
+  archivedBots: z.array(phoneCounterpartSchema),
+  changeBot: z.object({}),
+  createBot: z.object({}),
+  memory: z.array(savedFactsSchema.element.pick({ id: true, owner: true, text: true, recipients: true, source: true, pinned: true })),
+  changeMemory: z.object({}),
+  actions: auditSchema,
+  /** `shared`: every bot reads them, not only the Dual. Saving them shares them. */
+  ownerNotes: ownerProfileSchema.extend({ shared: z.boolean() }),
+  saveOwnerNotes: z.object({}),
+  /** `own` is the model chosen for this chat, and `usual` what it uses without one. */
+  chatModel: z.object({ own: z.string().nullable(), usual: z.string(), models: z.array(modelOptionSchema) }),
+  setChatModel: z.object({}),
+  inbox: inboxSchema,
+  automations: phoneAutomationsSchema,
+  createAutomation: z.object({}),
+  changeAutomation: z.object({}),
+  runAutomation: z.object({}),
+  deleteAutomation: z.object({}),
+  switchAppAutomation: z.object({}),
 } as const;
 
 export const companionResponseSchema = z.discriminatedUnion("ok", [

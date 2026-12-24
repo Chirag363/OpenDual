@@ -7,6 +7,8 @@ import { words } from "./text.ts";
 export * from "./avatar.ts";
 export * from "./counterpart.ts";
 export * from "./dual-setup.ts";
+export * from "./schedule.ts";
+export * from "./steps.ts";
 export * from "./text.ts";
 
 export interface Thread extends ConversationState {

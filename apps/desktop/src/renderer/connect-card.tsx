@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Plug } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type Abilities, type CounterpartProfile, type StreamEvent, type UpdateCounterpart } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Abilities, type CounterpartProfile, type UpdateCounterpart } from "@opendual/protocol";
 import type { CatalogApp } from "@opendual/protocol/app-catalog";
-import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
+import { connectionKey as keyOf } from "@opendual/conversation";
+import type { Connectable } from "@opendual/protocol/connect";
 import { presetLogo, presetOf, type McpPreset } from "@opendual/protocol/mcp-catalog";
 import type { AppsState, DesktopApi, McpServerInfo } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
@@ -10,23 +11,6 @@ import { appRows, withApp } from "./abilities.tsx";
 import { accountName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import { Logo } from "./logo.tsx";
-
-const keyOf = (item: Connectable) => item.kind === "app" ? `app ${item.app.slug}` : `server ${item.server.name}`;
-
-/** What the Dual offered to connect in one run, each once. A call that was refused or failed offers nothing. */
-export function offeredConnections(events: readonly StreamEvent[], runId: string): Connectable[] {
-  const calls = new Map<string, unknown>();
-  const offered = new Map<string, Connectable>();
-  for (const { runId: owner, data } of events) {
-    if (owner !== runId || data.type !== "harness.event") continue;
-    const item = data.event;
-    if (item.type === "tool.call" && item.tool === CONNECT_APP) calls.set(item.callId, item.input);
-    if (item.type === "tool.result" && !item.isError && calls.has(item.callId)) {
-      for (const choice of connectChoices(calls.get(item.callId)).found) offered.set(keyOf(choice), choice);
-    }
-  }
-  return [...offered.values()];
-}
 
 interface CardProps {
   api: DesktopApi;

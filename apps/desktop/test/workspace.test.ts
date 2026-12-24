@@ -1,12 +1,11 @@
 import { expect, it } from "vitest";
 import type { Approval, CounterpartProfile, StreamEvent } from "@opendual/protocol";
 import { traitLines } from "@opendual/protocol";
-import { approvalPreview, approvalTitle, statusOf } from "@opendual/conversation";
 import { accessSummary, appRows, appSlug, withApp } from "../src/renderer/abilities.tsx";
-import { modelOf, usageText } from "../src/renderer/profile-panel.tsx";
+import { approvalPreview, approvalTitle, groupSteps, statusOf, usageText, workSteps } from "@opendual/conversation";
+import { modelOf } from "../src/renderer/profile-panel.tsx";
 import { unread } from "../src/renderer/rail.tsx";
 import { matching } from "../src/renderer/settings.tsx";
-import { groupSteps, workSteps } from "../src/renderer/work-steps.tsx";
 
 const harness = (seq: number, event: Record<string, unknown>): StreamEvent => ({
   seq, runId: "r1", conversationId: "c1", at: seq,

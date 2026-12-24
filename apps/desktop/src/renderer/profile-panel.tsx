@@ -8,16 +8,11 @@ import { errorText } from "../shared/model-setup.ts";
 import { Audit } from "./audit.tsx";
 import { Ability, AbilityPicker, grantsOf, type Grants } from "./abilities.tsx";
 import { Computer } from "./computer.tsx";
-import { colorOf } from "@opendual/conversation";
+import { colorOf, usageText } from "@opendual/conversation";
 import { Avatar } from "./identity.tsx";
 import { Timeline } from "./timeline.tsx";
 
 export type Tab = "profile" | "abilities" | "computer" | "activity" | "memory";
-const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
-  if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
-  return `${count.format(messages)} ${messages === 1 ? "message" : "messages"} · ${count.format(inputTokens)} tokens read · ${count.format(outputTokens)} written`;
-}
 
 /** The model a chat runs on: its own, else the counterpart's, else the owner's default. */
 export function modelOf(profile: CounterpartProfile | undefined, settings: Settings | undefined, chat?: Conversation): string {

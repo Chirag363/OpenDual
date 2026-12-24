@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, approvalPreview, approvalTitle, automatedRequest, canContinue, CONTINUE_TEXT, describeEvent, emptyThread, endingText, mergeThread, proposalFacts, receiveEvent, recordApproval, recordRun, timeLeft, words, type Thread,
+  approvalInput, approvalPreview, approvalTitle, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, timeLeft, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -13,11 +13,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { attachmentRefusal, attachmentsChars, pickImageAttachment, pickTextAttachment } from "./attachments";
 import { Avatar } from "./Avatar";
+import { ChatModel } from "./ChatModel";
 import { Badge, Banner, BottomSheet, Button, EmptyState } from "./components";
 import { Markdown } from "./markdown";
 import { fonts, useTheme } from "./theme";
-
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** A failed call, said plainly. A request that may have worked is never presented as a plain failure. */
 function explain(error: unknown, action: string): string {
@@ -252,9 +251,10 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           <History size={21} color={tokens.text} />
         </Pressable>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, minHeight: 48, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
-        <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
+        <Text style={{ flex: 1, color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
+        <ChatModel client={client} conversationId={id} name={counterpart.name} />
       </View>
       {problem ? (
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
@@ -407,6 +407,7 @@ function Turn({ run, thread, name, decide, resume, resuming }: {
   const partial = live ?? (!saved.length ? thread.drafts[run.id] : undefined);
   const approvals = thread.approvals.filter((approval) => approval.runId === run.id);
   const waiting = approvals.some((approval) => approval.status === "pending");
+  const offers = offeredConnections(thread.events, run.id);
   return (
     <View style={{ gap: 8 }}>
       {messages.filter(({ role }) => role === "user").map((message) => {
@@ -433,6 +434,18 @@ function Turn({ run, thread, name, decide, resume, resuming }: {
           <CopyButton text={text} />
         </View>
       ))}
+      {offers.length > 0 && (
+        <View style={{ borderColor: tokens.line, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6, backgroundColor: tokens.surface }}>
+          {offers.map((item) => {
+            const { name: title, about } = item.kind === "app" ? item.app : { name: item.server.title, about: item.server.about };
+            return <View key={connectionKey(item)}>
+              <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{title}</Text>
+              <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{about}</Text>
+            </View>;
+          })}
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>To connect {offers.length === 1 ? "it" : "them"}, open this chat in OpenDual on your computer.</Text>
+        </View>
+      )}
       {run.status === "queued" && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>Queued</Text>}
       {run.status === "running" && !partial && !waiting && <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, fontStyle: "italic" }}>{name} is working…</Text>}
       {run.status === "finished" && run.outcome !== "done" && (
@@ -530,11 +543,9 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
 
 function Timeline({ run, thread, close }: { run: Run; thread: Thread; close: () => void }) {
   const { tokens } = useTheme();
-  const rows = thread.events.flatMap((event) => {
-    if (event.runId !== run.id) return [];
-    const line = describeEvent(event);
-    return line ? [{ ...line, seq: event.seq, at: event.at }] : [];
-  });
+  const waiting = thread.approvals.some((approval) => approval.runId === run.id && approval.status === "pending");
+  const steps = groupSteps(workSteps(thread.events, run.id, waiting));
+  const notes = { running: "In progress", done: "", failed: "This step failed", asking: "Waiting for you", declined: "Not done" };
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 56, paddingHorizontal: 16, backgroundColor: tokens.bgRail, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
@@ -544,17 +555,16 @@ function Timeline({ run, thread, close }: { run: Run; thread: Thread; close: () 
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.bold }}>Latest request · {words(run.outcome ?? run.status)}</Text>
-        {rows.length ? rows.map((row) => (
-          <View key={row.seq} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: row.tone === "good" ? tokens.live : row.tone === "warn" ? tokens.warn : tokens.lineStrong }} />
+        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.bold }}>Latest request · {run.status === "finished" ? endingText(run.outcome) : waiting ? "Waiting for you" : words(run.status)}</Text>
+        {steps.length ? steps.map((step) => (
+          <View key={step.id} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 7, backgroundColor: step.state === "done" ? tokens.live : step.state === "running" ? tokens.lineStrong : tokens.warn }} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{row.title}</Text>
-              {row.detail ? <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{row.detail}</Text> : null}
-              <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{timeFormat.format(row.at)}</Text>
+              <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold, lineHeight: 22 }}>{step.label}{step.count > 1 ? `, ${step.count} times` : ""}</Text>
+              {notes[step.state] ? <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{[notes[step.state], step.detail].filter(Boolean).join(" · ")}</Text> : null}
             </View>
           </View>
-        )) : <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>Each step and decision shows here as it happens.</Text>}
+        )) : <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{run.status === "finished" ? "It answered without using any tools." : "Each step shows here as it happens."}</Text>}
       </ScrollView>
     </View>
   );

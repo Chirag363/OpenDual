@@ -701,7 +701,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           requireArea(store, changes.areaId);
           const updated = { ...current, ...changes, revision: changes.revision + 1 };
           if (!Number.isSafeInteger(updated.revision) || !store.updateCounterpart(updated)) {
-            throw new RequestError(409, "Reload the counterpart before editing.", "revision-conflict");
+            throw new RequestError(409, "This bot was changed on another device. Try again.", "revision-conflict");
           }
           // Losing write access ends its standing permissions, so giving access back later starts by asking again.
           if (id !== DEFAULT_COUNTERPART_ID && updated.workspace?.access !== "write") store.grants.revokeAll(id, options.scheduleClock.now());

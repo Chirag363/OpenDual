@@ -90,7 +90,17 @@ It asks before it presses a button that buys, sends, posts, deletes or agrees to
 
 The phone and this computer must be on the same network, and OpenDual must be open here. While this computer is using a server, what you see and change is the server's: its chats, bots, memory, keys, apps, MCP servers, project folder and phones. This computer keeps its own, and keeps running. A phone reaches a server over Tailscale, so install Tailscale on both first.
 
-One phone can hold several computers and servers. Tap the name under **OpenDual** at the top of the chats to switch, or to add another; **Settings** in the phone app lists them too.` },
+One phone can hold several computers and servers. Tap the name under **OpenDual** at the top of the chats to switch, or to add another; **Settings** in the phone app lists them too.
+
+On the phone you can:
+
+- **Chats:** talk to any bot, attach files and pictures, answer approvals, and choose the AI model for one chat.
+- **Bots:** tap a bot's card to see what it handles and may use, what it remembers and what it did. You can rename, pause or archive it there. **Add a bot** makes a new one or brings back an archived one.
+- **Inbox:** see what waits for you, what is in progress and what finished.
+- **Automations:** make, change, pause, run and delete them. One made in this list only drafts in its chat. One you change, or one a bot sets up when you ask it to in a chat, can use whatever that bot may use.
+- **Settings:** write the notes every bot reads.
+
+Some things stay on your computer: turning on files, apps, the web or the browser for a bot, sharing a fact between bots, daily limits, connecting apps, and keys. The phone does not send notifications yet, so open the app to see what is waiting.` },
   { id: "server", title: "Use a server", text: `**Settings → Server** adds an OpenDual that runs on your own server. OpenDual must already be installed there; with Docker that takes two commands, see [Run OpenDual on a server with Docker](docker-install.md). Enter its SSH address, and its port under **Port and token** if it is not 22, then choose how to sign in:
 
 - **My SSH setup** uses the keys and names already set up for SSH on this computer.

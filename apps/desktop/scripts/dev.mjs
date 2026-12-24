@@ -1,4 +1,4 @@
-import { watch, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, existsSync } from "node:fs";
+import { watch, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
 import { createRequire } from "node:module";
@@ -39,7 +39,8 @@ async function renameWithRetry(from, to, attempts = 8) {
   }
 }
 
-// Swap entries inside `target` when Windows lets children move but holds a handle on `target` itself.
+// Move entries one by one, never `target` itself: Windows refuses to rename a folder while a subfolder of it is being
+// watched, and Expo watches every folder in the project while it runs.
 async function swapContents(target, staged, backupTarget) {
   mkdirSync(backupTarget, { recursive: true });
   const movedOut = [];
@@ -62,42 +63,20 @@ async function swapContents(target, staged, backupTarget) {
 
 // Move only a successful build into place; restore the previous build if moving fails.
 async function promote(stage) {
-  const backup = join(stage, "previous");
-  mkdirSync(backup);
-  const moved = [];
-  const installed = [];
   const swapped = [];
   try {
     for (const name of ["shell", "renderer"]) {
-      const target = join(dist, name);
-      const staged = join(stage, name);
-      const backupTarget = join(backup, name);
-      if (!existsSync(target)) {
-        await renameWithRetry(staged, target);
-        installed.push(name);
-        continue;
-      }
-      try {
-        await renameWithRetry(target, backupTarget, 3);
-        moved.push(name);
-      } catch (error) {
-        if (!isLockError(error)) throw error;
-        await swapContents(target, staged, backupTarget);
-        swapped.push(name);
-        continue;
-      }
-      await renameWithRetry(staged, target);
-      installed.push(name);
+      mkdirSync(join(dist, name), { recursive: true });
+      await swapContents(join(dist, name), join(stage, name), join(stage, "previous", name));
+      swapped.push(name);
     }
   } catch (error) {
-    for (const name of swapped.reverse()) {
+    for (const name of swapped) {
       const target = join(dist, name);
-      const backupTarget = join(backup, name);
+      const previous = join(stage, "previous", name);
       for (const entry of readdirSync(target)) rmSync(join(target, entry), { recursive: true, force: true });
-      for (const entry of readdirSync(backupTarget)) await renameWithRetry(join(backupTarget, entry), join(target, entry)).catch(() => undefined);
+      for (const entry of readdirSync(previous)) await renameWithRetry(join(previous, entry), join(target, entry)).catch(() => undefined);
     }
-    for (const name of installed.reverse()) rmSync(join(dist, name), { recursive: true, force: true });
-    for (const name of moved.reverse()) await renameWithRetry(join(backup, name), join(dist, name)).catch(() => undefined);
     throw error;
   }
 }

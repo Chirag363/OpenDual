@@ -125,7 +125,7 @@ it("creates profiles once, checks revisions and restores archived chat history a
   const scheduled = await app.raw(`/v1/conversations/${chat.id}/routines`, "POST", { cron: "0 9 * * *", prompt: "Briefing." });
   expect([scheduled.status, (await scheduled.json()).code]).toEqual([409, "counterpart-archived"]);
   const stale = await app.raw(path, "PUT", { revision: 1, name: "Stale" });
-  expect([stale.status, await stale.json()]).toEqual([409, { error: "Reload the counterpart before editing.", code: "revision-conflict" }]);
+  expect([stale.status, await stale.json()]).toEqual([409, { error: "This bot was changed on another device. Try again.", code: "revision-conflict" }]);
   const closed = await app.raw("/v1/conversations", "POST", { counterpartId: input.id });
   expect([closed.status, (await closed.json()).code]).toEqual([409, "counterpart-archived"]);
   expect((await (await app.raw(path, "PUT", { revision: 2, workspace: { root: "/elsewhere", access: "read" } })).json()).code).toBe("workspace-not-allowed");

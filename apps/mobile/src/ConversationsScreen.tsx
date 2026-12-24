@@ -153,7 +153,7 @@ function buildGroups(items: Conversation[]): ChatGroup[] {
   return groups;
 }
 
-export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, onSwitch, onSetup }: {
+export function ConversationsScreen({ client, data, onOpen, onBot, onAddBot, onUnpair, computer, onSwitch, onSetup }: {
   client: CompanionClient;
   /** The name of the computer these chats are on. */
   computer: string;
@@ -162,6 +162,9 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
   onSetup: () => void;
   data: ConversationsData;
   onOpen: (chat: OpenChat) => void;
+  /** Opens a bot's own page. */
+  onBot: (id: string) => void;
+  onAddBot: () => void;
   onUnpair: () => Promise<void>;
 }) {
   const { tokens } = useTheme();
@@ -253,7 +256,7 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
           })}
         </ScrollView>
       )}
-      {row.length > 1 && (
+      {(row.length > 1 || people.dual) && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -305,11 +308,18 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
               </Pressable>
             );
           })}
+          {people.dual && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Add a bot" onPress={onAddBot} style={[styles.switcherItem, { borderColor: "transparent" }]}>
+              <View style={[styles.addBot, { borderColor: tokens.lineStrong }]}><Plus size={20} color={tokens.text2} /></View>
+              <Text style={{ color: tokens.text2, fontSize: 12, fontFamily: fonts.sans }}>Add a bot</Text>
+            </Pressable>
+          )}
         </ScrollView>
       )}
 
       {/* Selected counterpart spotlight card */}
-      <View style={[styles.heroCard, { backgroundColor: tokens.surface, borderColor: tokens.line }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`About ${current.name}, ${current.role}. ${current.paused ? "Paused" : status.text}`} onPress={() => onBot(current.id)}
+        style={({ pressed }) => [styles.heroCard, { backgroundColor: pressed ? tokens.railHover : tokens.surface, borderColor: tokens.line }]}>
         <Avatar profile={current} size={48} state={status.tone} />
         <View style={styles.heroInfo}>
           <Text style={[styles.heroName, { color: tokens.text }]} numberOfLines={1}>{current.name}</Text>
@@ -317,9 +327,10 @@ export function ConversationsScreen({ client, data, onOpen, onUnpair, computer, 
         </View>
         <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
           <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-          <Text style={[styles.statusText, { color: statusInk }]} numberOfLines={1}>{status.text}</Text>
+          <Text style={[styles.statusText, { color: statusInk }]} numberOfLines={1}>{current.paused ? "Paused" : status.text}</Text>
         </View>
-      </View>
+        <ChevronRight size={18} color={tokens.text3} />
+      </Pressable>
 
       {/* Subtle shortcut if this Dual has an approval waiting */}
       {currentWaiting.length > 0 && (
@@ -497,6 +508,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
   },
+  addBot: { width: 42, height: 42, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   presenceDot: {
     position: "absolute",
     right: -2,

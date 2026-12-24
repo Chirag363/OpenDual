@@ -1,4 +1,6 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
@@ -9,7 +11,7 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
-import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, inboxSchema, runSchema, settingsSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -412,6 +414,130 @@ describe("counterparts", () => {
     }
     // Once there is a Dual, a phone cannot replace it.
     expect((await device.request({ ...input, dual: { ...input.dual, title: "Someone else" } })).reply).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it("shows a bot, changes it and archives it, without its private details or any say in what it may use", async () => {
+    const { app, host, atlas, device } = await withAtlas();
+    const show = async () => value("bot", await device.request({ op: "bot", counterpartId: atlas.id }));
+    const bot = await show();
+    expect(bot).toMatchObject({ name: "Atlas", uses: { files: "none", web: false, browser: false, apps: [], servers: [] }, usage: { messages: 0 } });
+    expect(JSON.stringify(bot)).not.toContain("private-model");
+    expect(value("bot", await device.request({ op: "bot", counterpartId: DEFAULT_COUNTERPART_ID })).uses).toBeNull();
+    const helper = await host.request("/v1/counterparts", counterpartProfileSchema, {
+      id: crypto.randomUUID(), templateId: "custom", templateVersion: 1, name: "Helper", web: true, computer: "browser",
+      apps: [{ account: "ca_private", app: "gmail", label: "me@private.test", access: "read" }], servers: [{ name: "Context7", id: "0123456789abcdef0123456789abcdef" }],
+    });
+    expect(value("bot", await device.request({ op: "bot", counterpartId: helper.id })).uses)
+      .toEqual({ files: "none", web: true, browser: true, apps: [{ app: "gmail", access: "read" }], servers: ["Context7"] });
+
+    const edit = { op: "changeBot", counterpartId: atlas.id, revision: bot.revision };
+    for (const grant of [{ web: true }, { workspace: null }, { apps: [] }, { servers: [] }, { computer: "auto" }, { dailyTokens: null }, { model: { kind: "inherit" } }, { playbook: "" }]) {
+      expect((await device.request({ ...edit, ...grant })).status).toBe(400);
+    }
+    expect((await device.request({ ...edit, name: "Nova", style: "SECRET STYLE", paused: true })).reply).toMatchObject({ ok: true, value: {} });
+    expect(await show()).toMatchObject({ name: "Nova", style: "SECRET STYLE", paused: true, role: atlas.role });
+    expect((await device.request({ ...edit, name: "Old" })).reply).toMatchObject({ ok: false, status: 409 });
+    expect((await device.request({ ...edit, revision: bot.revision + 1, status: "archived" })).reply).toMatchObject({ ok: true });
+    expect(value("archivedBots", await device.request({ op: "archivedBots" }))).toMatchObject([{ id: atlas.id, name: "Nova" }]);
+
+    const made = { op: "createBot", counterpartId: crypto.randomUUID(), templateId: "custom", name: "Receipts", role: "Receipts", responsibilities: ["Sort receipts"] };
+    expect((await device.request({ ...made, web: true })).status).toBe(400);
+    for (let tries = 0; tries < 2; tries++) expect((await device.request(made)).reply).toMatchObject({ ok: true });
+    expect((await device.request({ ...made, counterpartId: crypto.randomUUID(), templateId: "no-such-job" })).reply).toMatchObject({ ok: false, status: 404 });
+    const saved = (await host.request("/v1/counterparts", counterpartProfilesSchema)).filter(({ name }) => name === "Receipts");
+    expect(saved).toMatchObject([{ responsibilities: ["Sort receipts"], status: "active" }]);
+    expect([saved[0]!.workspace, saved[0]!.web, saved[0]!.apps, saved[0]!.servers]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET STYLE");
+  });
+
+  it("shows what a bot remembers and did, and forgets or pins a fact but never shares it", async () => {
+    const { app, host, atlas, device } = await withAtlas([call({ name: "remember", input: { fact: "SECRET FACT" } }), say("Saved.")]);
+    const chat = await host.request("/v1/conversations", conversationSchema, { title: "Review", counterpartId: atlas.id });
+    await host.send(desktop, { type: "owner.message", conversationId: chat.id, text: "Remember this" });
+    const about = { counterpartId: atlas.id };
+    const facts = async () => value("memory", await device.request({ op: "memory", ...about }));
+    await expect.poll(async () => (await facts()).map(({ text }) => text), { timeout: 10_000 }).toEqual(["SECRET FACT"]);
+    const [fact] = await facts();
+    expect(Object.keys(fact!).sort()).toEqual(["id", "owner", "pinned", "recipients", "source", "text"]);
+    const change = { op: "changeMemory", ...about, factId: fact!.id };
+    expect((await device.request({ ...change, action: "share", recipient: DEFAULT_COUNTERPART_ID })).status).toBe(400);
+    expect((await device.request({ ...change, action: "pin" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(await facts()).toMatchObject([{ pinned: true }]);
+    const actions = value("actions", await device.request({ op: "actions", ...about }));
+    expect(actions).toMatchObject([{ tool: "remember", title: "Review", conversationId: chat.id, result: "allowed" }]);
+    expect(value("actions", await device.request({ op: "actions", ...about, before: actions[0]!.seq }))).toEqual([]);
+    expect((await device.request({ ...change, action: "forget" })).reply).toMatchObject({ ok: true });
+    expect(await facts()).toEqual([]);
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET FACT");
+  });
+
+  it("reads and saves the owner's notes, and picks a chat's model without seeing where it runs", async () => {
+    const { app, host, atlas, device } = await withAtlas();
+    expect(value("ownerNotes", await device.request({ op: "ownerNotes" }))).toEqual({ text: "", shared: false });
+    expect((await device.request({ op: "saveOwnerNotes", text: "SECRET NOTES" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(value("ownerNotes", await device.request({ op: "ownerNotes" }))).toEqual({ text: "SECRET NOTES", shared: true });
+
+    const models = createServer((_request, response) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ data: [{ id: "small" }, { id: "large" }] })));
+    await new Promise<void>((resolve) => { models.listen(0, "127.0.0.1", resolve); });
+    cleanup.push(() => new Promise((resolve) => { models.close(resolve); models.closeAllConnections(); }));
+    const baseUrl = `http://127.0.0.1:${(models.address() as AddressInfo).port}/v1`;
+    const settings = await host.request("/v1/settings", settingsSchema);
+    await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl, model: "small" }, "PUT");
+    const chat = await host.request("/v1/conversations", conversationSchema, { title: "Review", counterpartId: atlas.id });
+    const about = { conversationId: chat.id };
+    const model = async () => value("chatModel", await device.request({ op: "chatModel", ...about }));
+    expect(await model()).toEqual({ own: null, usual: "private-model", models: expect.arrayContaining([{ id: "small" }, { id: "large" }]) });
+    expect((await device.request({ op: "setChatModel", ...about, modelId: "large", provider: "anthropic" })).status).toBe(400);
+    expect((await device.request({ op: "setChatModel", ...about, modelId: "large" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(await host.request(`/v1/conversations/${chat.id}`, conversationSchema)).toMatchObject({ model: { provider: "openai-compatible", modelId: "large" } });
+    expect(JSON.stringify(await model())).not.toContain(baseUrl);
+    // A model of another service, chosen on the computer, stays with that service when the phone picks it again.
+    const other = { kind: "configured", provider: "anthropic", modelId: "their-model" };
+    await host.request(`/v1/conversations/${chat.id}`, conversationSchema, { model: other }, "PUT");
+    expect((await device.request({ op: "setChatModel", ...about, modelId: "their-model" })).reply).toMatchObject({ ok: true });
+    expect(await host.request(`/v1/conversations/${chat.id}`, conversationSchema)).toMatchObject({ model: other });
+    expect((await device.request({ op: "setChatModel", ...about, modelId: null })).reply).toMatchObject({ ok: true });
+    expect(await model()).toMatchObject({ own: null });
+    await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", model: "small" }, "PUT");
+    const { reply } = await device.request({ op: "chatModel", ...about });
+    expect(reply).toMatchObject({ ok: false, error: expect.stringMatching(/^Could not list the AI models\./) });
+    expect(JSON.stringify(reply)).not.toContain("127.0.0.1");
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET NOTES");
+  });
+
+  it("makes, changes, runs and deletes an automation, which can only draft", async () => {
+    const { app, host, device } = await withAtlas([say("Your briefing.")]);
+    const chat = value("createConversation", await device.request({ op: "createConversation", title: "Plans" }));
+    const made = { op: "createAutomation", conversationId: chat.id, prompt: "SECRET PROMPT", cron: "0 8 * * *", timeZone: "UTC" };
+    for (const extra of [{ saves: true }, { actions: true }, { draftOnly: false }]) expect((await device.request({ ...made, ...extra })).status).toBe(400);
+    expect((await device.request(made)).reply).toMatchObject({ ok: true, value: {} });
+
+    const list = async () => value("automations", await device.request({ op: "automations" })).items;
+    const [item] = await list();
+    expect(item).toMatchObject({ routine: { kind: "cron", draftOnly: true, prompt: "SECRET PROMPT" }, conversation: { id: chat.id, title: "Plans" }, last: null });
+    const automationId = item!.routine.id;
+    expect((await device.request({ op: "changeAutomation", automationId, name: "Morning", cron: "30 9 * * 1-5", enabled: false })).reply).toMatchObject({ ok: true });
+    expect((await list())[0]!.routine).toMatchObject({ name: "Morning", cron: "30 9 * * 1-5", enabled: false, draftOnly: true });
+    expect((await device.request({ op: "changeAutomation", automationId, saves: true })).status).toBe(400);
+    expect((await device.request({ op: "changeAutomation", automationId, cron: "never" })).reply).toMatchObject({ ok: false, status: 400 });
+
+    expect((await device.request({ op: "runAutomation", automationId })).reply).toMatchObject({ ok: true });
+    await expect.poll(async () => (await list())[0]!.last, { timeout: 10_000 }).toBe("done");
+    const inbox = value("inbox", await device.request({ op: "inbox" }));
+    expect(inbox).toEqual(await host.request("/v1/inbox", inboxSchema));
+    expect(inbox).toMatchObject({ active: [], recent: [{ conversationId: chat.id, title: "Plans", outcome: "done" }] });
+    expect((await device.request({ op: "deleteAutomation", automationId })).reply).toMatchObject({ ok: true });
+    expect(await list()).toEqual([]);
+
+    const audit = await readFile(join(app.dataDir, "audit.jsonl"), "utf8");
+    expect(audit).toContain(`"ok":true,"automationId":"${automationId}","enabled":false,"changed":["name","cron","enabled"]`);
+    expect(audit).toContain(`"ok":false,"automationId":"${automationId}","changed":["cron"]`);
+    expect(audit).not.toContain("SECRET PROMPT");
+  });
+
+  it("never sends the phone the account an app automation uses", () => {
+    const item = { id: crypto.randomUUID(), conversationId: crypto.randomUUID(), counterpartId: DEFAULT_COUNTERPART_ID, app: "gmail", account: "ca_private", prompt: "Draft", enabled: true, title: "Mail", last: null };
+    expect(companionResults.automations.parse({ items: [], apps: [item] }).apps[0]).not.toHaveProperty("account");
   });
 
   it("keeps the list when a newer desktop uses a colour this app does not know", () => {

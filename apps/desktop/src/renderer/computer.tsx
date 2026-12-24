@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, File, Globe, GraduationCap, Hand, MonitorOff, Pl
 import { BROWSER_HEIGHT, BROWSER_WIDTH, computerOf, type BrowserAction, type BrowserInput, type BrowserState, type CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
-import { plainSchedule, RepeatOptions, scheduleFor } from "./routines.tsx";
+import { plainSchedule, scheduleFor } from "@opendual/conversation";
+import { RepeatOptions } from "./routines.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
 
 const MODES = [

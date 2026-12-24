@@ -37,7 +37,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@opendual/companion": "workspace:*",
+    "@opendual/core": "workspace:*",
+    "@opendual/host": "workspace:*",
+    "@opendual/host-client": "workspace:*",
     "@types/react": "~19.3.0",
+    "react-test-renderer": "19.3.0",
     "typescript": "~6.0.3"
   }
 }

@@ -9,11 +9,12 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
-  streamEventSchema,
+  activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema,
+  counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelsSchema, ownerProfileSchema, professionsSchema, routineOverviewSchema,
+  routineSchema, runsSchema, savedFactsSchema, settingsSchema, streamEventSchema, usageSchema, type CounterpartProfile, type Usage,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
-import { companionCounterpartsSchema, companionRequestSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
+import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
@@ -62,6 +63,21 @@ const UNAUTHORIZED = { error: "Unauthorized." };
 const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
 
+/** Read every few seconds while the app is open. Logging each would bury what the phone actually did. */
+const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations"]);
+
+/** What the log says a request was about: ids, switches and the names of what it changed. Never anything the owner wrote. */
+function about(request: CompanionRequest): Record<string, unknown> {
+  const logged = ["counterpartId", "conversationId", "runId", "automationId", "approvalId", "decision", "factId", "action", "modelId", "enabled", "paused", "status"];
+  const fields = Object.entries(request);
+  return {
+    ...Object.fromEntries(fields.filter(([name]) => logged.includes(name))),
+    ...((request.op === "changeBot" || request.op === "changeAutomation") && {
+      changed: fields.map(([name]) => name).filter((name) => !["op", "t", "id", "revision", "counterpartId", "automationId"].includes(name)),
+    }),
+  };
+}
+
 /**
  * Per address: a token bucket and a cap on requests in flight. There is deliberately no lockout after failures: a
  * 256-bit key gains nothing from one, and anything sharing the phone's address could use it to lock the phone out.
@@ -104,6 +120,17 @@ class Limits {
     if (count > 0) this.inFlight.set(address, count);
     else this.inFlight.delete(address);
   }
+}
+
+/** A bot as its page on the phone shows it. */
+function phoneBot(profile: CounterpartProfile, usage: Usage) {
+  const { workspace, web = false, apps = [], servers = [] } = profile;
+  return phoneBotSchema.parse({
+    ...profile, usage,
+    uses: profile.id === DEFAULT_COUNTERPART_ID ? null : {
+      files: workspace?.access ?? "none", web, browser: computerOf(profile) !== "off", apps, servers: servers.map(({ name }) => name),
+    },
+  });
 }
 
 export async function startCompanion(options: CompanionOptions): Promise<Companion> {
@@ -188,6 +215,85 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       });
       case "stop": return client.send(presence, { type: "run.stop", runId: request.runId });
       case "decide": return client.send(presence, { type: "approval.answer", approvalId: request.approvalId, decision: request.decision });
+      case "bot": {
+        const path = `/v1/counterparts/${request.counterpartId}`;
+        const [profile, usage] = await Promise.all([client.request(path, counterpartProfileSchema), client.request(`${path}/usage`, usageSchema)]);
+        return phoneBot(profile, usage);
+      }
+      case "archivedBots":
+        return companionResults.archivedBots.parse((await client.request("/v1/counterparts", counterpartProfilesSchema)).filter(({ status }) => status === "archived"));
+      case "changeBot": {
+        const { op: _op, t: _t, id: _id, counterpartId, ...changes } = request;
+        await client.request(`/v1/counterparts/${counterpartId}`, counterpartProfileSchema, changes, "PUT");
+        return {};
+      }
+      case "createBot": {
+        const { op: _op, t: _t, id: _id, counterpartId, ...bot } = request;
+        const template = (await client.request("/v1/counterpart-templates", counterpartTemplatesSchema)).find(({ id }) => id === bot.templateId);
+        if (!template) throw new HostError(404, "OpenDual on the computer does not have this job.");
+        await client.request("/v1/counterparts", counterpartProfileSchema, { id: counterpartId, templateVersion: template.version, ...bot });
+        return {};
+      }
+      case "memory": return companionResults.memory.parse(await client.request(`/v1/counterparts/${request.counterpartId}/memory`, savedFactsSchema));
+      case "changeMemory":
+        await client.request(`/v1/counterparts/${request.counterpartId}/memory`, savedFactsSchema, { action: request.action, factId: request.factId }, "PUT");
+        return {};
+      case "actions":
+        return client.request(`/v1/counterparts/${request.counterpartId}/audit${request.before === undefined ? "" : `?before=${request.before}`}`, auditSchema);
+      case "ownerNotes": {
+        const [{ text }, { ownerNotesShared }] = await Promise.all([client.request("/v1/owner-profile", ownerProfileSchema), client.request("/v1/settings", settingsSchema)]);
+        return { text, shared: !!ownerNotesShared };
+      }
+      case "saveOwnerNotes":
+        await client.request("/v1/owner-profile", ownerProfileSchema, { text: request.text }, "PUT");
+        return {};
+      case "chatModel": {
+        const [chat, { provider, baseUrl, model }] = await Promise.all([
+          client.request(`/v1/conversations/${request.conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema),
+        ]);
+        const [bot, { models }] = await Promise.all([
+          client.request(`/v1/counterparts/${chat.counterpartId ?? DEFAULT_COUNTERPART_ID}`, counterpartProfileSchema),
+          // The service's own words can name its address, which stays on the computer.
+          client.request("/v1/models", modelsSchema, { provider, ...(baseUrl && { baseUrl }) }).catch((error: unknown) => {
+            throw error instanceof HostError ? new HostError(error.status, "Could not list the AI models. Check the AI model in Settings on your computer.") : error;
+          }),
+        ]);
+        return { own: chat.model?.modelId ?? null, usual: bot.model.kind === "configured" ? bot.model.modelId : model, models };
+      }
+      case "setChatModel": {
+        const [chat, { provider }] = await Promise.all([
+          client.request(`/v1/conversations/${request.conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema),
+        ]);
+        // Already its model, perhaps from another service that was chosen on the computer: saving it again would move it to this one.
+        if (request.modelId !== null && chat.model?.modelId === request.modelId) return {};
+        await client.request(`/v1/conversations/${request.conversationId}`, conversationSchema,
+          { model: request.modelId === null ? null : { kind: "configured", provider, modelId: request.modelId } }, "PUT");
+        return {};
+      }
+      case "inbox": return client.request("/v1/inbox", inboxSchema);
+      case "automations": {
+        const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);
+        return phoneAutomationsSchema.parse({ items, apps });
+      }
+      case "createAutomation": {
+        const { conversationId, name, prompt, cron, timeZone } = request;
+        await client.request(`/v1/conversations/${conversationId}/routines`, routineSchema, { ...(name && { name }), prompt, cron, timeZone, draftOnly: true });
+        return {};
+      }
+      case "changeAutomation": {
+        const { op: _op, t: _t, id: _id, automationId, ...changes } = request;
+        await client.request(`/v1/routines/${automationId}`, routineSchema, changes, "PUT");
+        return {};
+      }
+      case "runAutomation":
+        await client.request(`/v1/routines/${request.automationId}/run`, routineSchema, {}, "POST");
+        return {};
+      case "deleteAutomation":
+        await client.request(`/v1/routines/${request.automationId}`, routineSchema, undefined, "DELETE");
+        return {};
+      case "switchAppAutomation":
+        await client.request(`/v1/app-routines/${request.automationId}`, appRoutinesSchema, { enabled: request.enabled }, "PUT");
+        return {};
     }
   }
 
@@ -245,13 +351,8 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     registry.touch(device.id);
     try {
       const value = await perform(message, phonePresence(device));
-      // An open phone asks who is doing what every few seconds; logging each would bury what it actually did.
-      if (message.op !== "counterparts") audit({
-        device: device.id, op: message.op, ok: true,
-        ...("counterpartId" in message ? { counterpartId: message.counterpartId } : {}),
-        ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
-        ...("runId" in message ? { runId: message.runId } : {}),
-        ...("approvalId" in message ? { approvalId: message.approvalId, decision: message.decision } : {}),
+      if (!POLLED.has(message.op)) audit({
+        device: device.id, op: message.op, ok: true, ...about(message),
         ...(message.op === "send" ? {
           chars: message.text.length,
           // How much was attached, never what: no file name and no contents reach the audit log.
@@ -261,7 +362,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       });
       return reply({ ok: true, value });
     } catch (error) {
-      audit({ device: device.id, op: message.op, ok: false });
+      audit({ device: device.id, op: message.op, ok: false, ...about(message) });
       if (error instanceof HostError) {
         // A refused body is the phone's own limit or the host's: say which, in words the owner can act on.
         const reason = error.status === 413 ? "This message is too large. Attach smaller files." : error.message;
