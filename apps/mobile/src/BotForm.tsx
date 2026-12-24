@@ -30,6 +30,8 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
   onRefused: () => void;
 }) {
   const { tokens } = useTheme();
+  /** The bot as it was when this opened. Only what differs from it is saved, so a change made elsewhere meanwhile stays. */
+  const [opened] = useState(bot);
   const [name, setName] = useState(bot.name);
   const [role, setRole] = useState(bot.role);
   const [color, setColor] = useState(colorKey(bot));
@@ -42,16 +44,22 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
   const isDefault = bot.id === DEFAULT_COUNTERPART_ID;
   const long = lines(handles).some((line) => line.length > 500) || lines(handles).length > 30;
 
+  const changes = {
+    ...(name.trim() !== opened.name && { name: name.trim() }),
+    ...(color !== colorKey(opened) && { color }),
+    ...(role.trim() !== opened.role && { role: role.trim() }),
+    ...(lines(handles).join("\n") !== opened.responsibilities.join("\n") && { responsibilities: lines(handles) }),
+    ...(style.trim() !== opened.style && { style: style.trim() }),
+    ...(area !== (opened.areaId ?? "") && { areaId: area || null }),
+  };
+
   async function save() {
+    if (!Object.keys(changes).length) return onDone();
     setBusy(true);
     setProblem("");
     try {
-      await client.call({
-        op: "changeBot", counterpartId: bot.id, revision: bot.revision, name: name.trim(), color,
-        ...(!isDefault && { role: role.trim(), responsibilities: lines(handles), style: style.trim() }),
-        // Left alone unless changed: the area it was in may be gone.
-        ...(!isDefault && area !== (bot.areaId ?? "") && { areaId: area || null }),
-      });
+      // The first try refuses to go over a newer version. After the owner was told, the next one goes on top of it.
+      await client.call({ op: "changeBot", counterpartId: bot.id, revision: problem ? bot.revision : opened.revision, ...changes });
       onDone();
     } catch (error) {
       setProblem(errorText(error, "Could not save the changes."));
@@ -63,7 +71,8 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title={`Edit ${bot.name}`} onBack={() => { if (!busy) onCancel(); }} />
-      {problem ? <Banner tone="error" text={problem} /> : null}
+      {problem ? <Banner tone="error" text={bot.revision === opened.revision ? problem
+        : "This bot has changed since you opened it. Save again to keep your changes too, or go back to see it."} /> : null}
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Field label="Name" value={name} maxLength={80} onChangeText={setName} />
         <View style={styles.look}>

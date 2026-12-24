@@ -1,4 +1,4 @@
-import { conversationsSchema, counterpartProfilesSchema, dualStateSchema } from "@opendual/protocol";
+import { conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema, dualStateSchema } from "@opendual/protocol";
 import { call, say } from "@opendual/core/providers/scripted";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
@@ -80,4 +80,23 @@ it("shows what a bot remembers and did, and forgets a fact only after asking", a
   await phone.sees("Forget this?");
   await phone.press("Forget");
   await phone.sees("No memories yet");
+});
+
+it("does not undo a change made on the computer while a bot is being edited on the phone", async () => {
+  const { host, client } = await computer();
+  const id = crypto.randomUUID();
+  await client.call({ op: "createBot", counterpartId: id, templateId: "custom", name: "Trips", responsibilities: ["Plan trips"] });
+  const path = `/v1/counterparts/${id}`;
+  const Page = () => <BotScreen client={client} data={useConversationsData(client)} id={id} onOpen={vi.fn()} onBack={vi.fn()} />;
+  const phone = await mount(<Page />);
+  await phone.press("Edit Trips");
+  await phone.type("Name", "Travel");
+  await host.request(path, counterpartProfileSchema, { revision: 1, style: "Never book without asking." }, "PUT");
+  await phone.comeBack();
+  await phone.press("Save changes");
+  await phone.sees("This bot has changed since you opened it.");
+  expect(await host.request(path, counterpartProfileSchema)).toMatchObject({ name: "Trips", revision: 2 });
+  await phone.press("Save changes");
+  await phone.press("Edit Travel");
+  expect(await host.request(path, counterpartProfileSchema)).toMatchObject({ name: "Travel", style: "Never book without asking.", revision: 3 });
 });
