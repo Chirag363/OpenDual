@@ -1,6 +1,6 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, words, workSteps, type Thread,
 } from "@opendual/conversation";
 import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
@@ -559,11 +559,17 @@ function ApprovalCard({ approval, name, decide }: { approval: Approval; name: st
           </Pressable>}
         </>
       )}
+      {pending && approval.forChat && (
+        <View style={{ gap: 6 }}>
+          <Button label="Allow all for this session" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("approve_chat")} />
+          <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{ALLOW_ALL_NOTE}</Text>
+        </View>
+      )}
       {pending && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
           <Text style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{seconds ? `Expires in ${timeLeft(seconds)}` : "Expiring"}</Text>
-          <Button label="Decline" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
-          <Button label="Approve" disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
+          <Button label="No" variant="secondary" disabled={saving || !seconds} onPress={() => void answer("reject")} />
+          <Button label={proposal ? "Approve" : approval.tool === "browser_sign_in" ? "Done" : "Allow only for this command"} disabled={saving || !seconds} loading={saving} onPress={() => void answer("approve")} />
         </View>
       )}
       {problem ? <Text style={{ color: tokens.warn, fontSize: 14, fontFamily: fonts.sans, lineHeight: 20 }}>{problem}</Text> : null}

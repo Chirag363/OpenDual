@@ -375,6 +375,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .approval .settings-note { margin-top: 8px; }
 .approval pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; background: var(--code); border-radius: 8px; margin: 12px 0 0; padding: 10px 12px; font: 12px/1.55 var(--font-mono); color: var(--text-2); }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.approval-all { display: grid; gap: 6px; margin-top: 12px; }
 .timer { margin-right: auto; color: var(--warn); font: 12px var(--font-mono); }
 .approval .inline-error { margin-top: 8px; }
 

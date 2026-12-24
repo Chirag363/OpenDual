@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { approvalPreview, approvalTitle, timeLeft, words } from "@opendual/conversation";
+import { ALLOW_ALL_NOTE, approvalPreview, approvalTitle, timeLeft, words } from "@opendual/conversation";
 import type { Approval, ApprovalDecision, CounterpartChoice, CounterpartProfile } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { ProposalBody, proposalOf } from "./proposal.tsx";
@@ -75,16 +75,20 @@ export function ApprovalCard({ approval, decide, allow, browse, who, creating }:
         {preview.lines.map((line, index) => <span key={index} data-added={preview.kind === "diff" && index > 0 ? "" : undefined}>{line}{"\n"}</span>)}
         {preview.more > 0 && <span className="approval-more">… {preview.more} more lines</span>}
       </pre>
+      {pending && approval.forChat && <div className="approval-all">
+        <button type="button" className="button button-line" disabled={saving || !seconds} aria-describedby={`all-${approval.id}`} onClick={() => void answer("approve_chat")}>Allow all for this session</button>
+        <p className="settings-note" id={`all-${approval.id}`}>{ALLOW_ALL_NOTE}</p>
+      </div>}
       {pending && <div className="approval-actions">
         <span className="timer">{seconds ? `Expires in ${countdown}` : "Expiring"}</span>
-        <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => void answer("reject")}>Decline</button>
+        <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => void answer("reject")}>No</button>
         {signIn && browse && <button type="button" className="button button-line" disabled={saving || !seconds} onClick={() => {
           setError("");
           void browse().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "The browser could not be opened."));
         }}>Open browser</button>}
         {folder && <button type="button" className="button button-line" disabled={saving || !seconds} title={`For 30 days, up to 10 saves a day in ${folder}`}
           onClick={() => void always()}>Approve and always allow in {folder}</button>}
-        <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{approval.tool === "write_file" ? "Approve write" : signIn ? "Done" : "Approve"}</button>
+        <button type="button" className="button button-primary" disabled={saving || !seconds} onClick={() => void answer("approve")}>{signIn ? "Done" : "Allow only for this command"}</button>
       </div>}</>}
       {note && <p className="settings-note" role="status">{note}</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}

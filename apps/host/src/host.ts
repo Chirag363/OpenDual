@@ -598,6 +598,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
           const asked = found(store.getApproval(event.approvalId));
           const proposed = asked.tool === PROPOSE_COUNTERPART;
           if (event.counterpart && !proposed) throw new RequestError(400, "This approval does not create a counterpart.");
+          if (event.decision === "approve_chat" && !asked.forChat) throw new RequestError(400, "This needs your answer each time.");
           const approval = manager.answer(asked, event.decision, proposed ? () => acceptProposal(newCounterpart, asked, event.counterpart) : undefined);
           if (!approval) throw new RequestError(409, "This approval is no longer pending.", "approval-closed");
           return respond(response, 200, approval);

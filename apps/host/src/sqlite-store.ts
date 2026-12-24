@@ -6,7 +6,7 @@ import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings,
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
-import { CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, presetOf, type CounterpartProfile, type Dual } from "@opendual/protocol";
+import { CHAT_GRANT, CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, presetOf, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
 import { WatchStore } from "./watching.ts";
@@ -250,7 +250,7 @@ export class SqliteStore implements Store {
       const input = (eventOf(call.get(...at, "tool.call"))?.input ?? {}) as Record<string, unknown>;
       const allowed = decision.result === "allowed" || decision.result === "approved";
       const ended = allowed ? eventOf(result.get(...at, "tool.result")) : undefined;
-      const grant = typeof decision.grant === "string" ? this.grants.folderOf(decision.grant) : undefined;
+      const grant = decision.grant === CHAT_GRANT ? "this chat" : typeof decision.grant === "string" ? this.grants.folderOf(decision.grant) : undefined;
       const chat = JSON.parse(String(row.chat)) as Conversation;
       return {
         seq: Number(row.seq), at: Number(decision.at), conversationId: chat.id, title: chat.title, tool: String(decision.tool),

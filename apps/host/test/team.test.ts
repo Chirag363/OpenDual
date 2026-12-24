@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider, type ScriptedTurn } from "@opendual/core/providers/scripted";
 import type { Provider, TurnRequest } from "@opendual/core/types";
-import { approvalsSchema, ASK_TEAM, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, inboxSchema, messagesSchema, runSchema, runsSchema, teamPartsSchema, type Run } from "@opendual/protocol";
+import { approvalsSchema, ASK_TEAM, auditSchema, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, inboxSchema, messagesSchema, PROPOSE_COUNTERPART, runSchema, runsSchema, teamPartsSchema, type Run } from "@opendual/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { hostClient } from "../../../packages/host-client/src/index.ts";
@@ -116,6 +116,29 @@ it("reads without asking, and asks the owner before a helper changes anything", 
   await app.act({ type: "approval.answer", approvalId: again.id, decision: "reject" });
   await app.ended(more);
   expect(existsSync(join(app.files, "reports", "more.md"))).toBe(false);
+});
+
+it("stops asking in a helper's chat once the owner allows everything there, and keeps asking about a new bot", async () => {
+  const write = (path: string) => call({ name: "write_file", input: { path, content: "x" } });
+  const app = await fixture({
+    Lead: [ask(["Scout", "Write it up"]), call({ name: PROPOSE_COUNTERPART, input: { templateId: "custom", name: "Ivy", role: "Books", style: "Neat", responsibilities: ["Keep the books"], access: { files: "none", web: false, apps: [] }, firstTask: "List my invoices" } })],
+    Scout: [write("one.md"), write("two.md"), say("Saved both.")],
+  });
+  const scout = await app.bot("Scout");
+  const run = await app.send("Write it up, then make me a bookkeeper");
+  const waiting = async (chat: string) => vi.waitFor(async () => {
+    const found = (await app.client.request(`/v1/conversations/${chat}/approvals`, approvalsSchema)).find(({ status }) => status === "pending");
+    expect(found).toBeDefined();
+    return found!;
+  }, { timeout: 4_000, interval: 20 });
+  const part = await vi.waitFor(async () => (await app.parts(run)).find(({ state }) => state === "waiting") ?? Promise.reject(new Error("Not waiting yet.")), { timeout: 4_000, interval: 20 });
+  await app.act({ type: "approval.answer", approvalId: (await waiting(part.conversationId)).id, decision: "approve_chat" });
+  const proposal = await waiting(run.conversationId);
+  expect(["one.md", "two.md"].map((name) => existsSync(join(app.files, name)))).toEqual([true, true]);
+  expect((await app.client.request(`/v1/counterparts/${scout.id}/audit`, auditSchema)).map(({ result, grant }) => [result, grant])).toEqual([["allowed", "this chat"], ["approved", undefined]]);
+  // A new bot needs the owner's own answer, whatever a presence sends.
+  expect(proposal.forChat).toBeUndefined();
+  await expect(app.act({ type: "approval.answer", approvalId: proposal.id, decision: "approve_chat" })).rejects.toThrow("your answer each time");
 });
 
 it("stops the helpers with their lead, and says why a bot could not help", async () => {

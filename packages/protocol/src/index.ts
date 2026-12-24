@@ -42,7 +42,12 @@ export const createConversationSchema = z.strictObject({
   counterpartId: idSchema.optional(),
 });
 export const sendMessageSchema = z.strictObject({ text: z.string().trim().min(1).max(16_000) });
-export const approvalDecisionSchema = z.strictObject({ decision: z.enum(["approve", "reject"]) });
+export const approvalDecisionSchema = z.strictObject({
+  /** `approve_chat` also answers what else would ask in this chat for a while. Only for an approval marked `forChat`. */
+  decision: z.enum(["approve", "approve_chat", "reject"]),
+});
+/** The `grant` of a call that ran because the owner allowed everything in its chat. */
+export const CHAT_GRANT = "chat";
 export const createRoutineSchema = z.strictObject({
   /** What the owner calls this automation in the Automations list. */
   name: z.string().trim().min(1).max(200).optional(),
@@ -195,6 +200,8 @@ export const approvalSchema = z.object({
   createdAt: timestamp, expiresAt: timestamp, resolvedAt: timestamp.nullable(),
   /** What the owner chose when they approved a proposed counterpart, whose id is this approval's id. */
   choice: counterpartChoiceSchema.optional(),
+  /** The owner may answer it for the whole chat, with `approve_chat`. */
+  forChat: z.literal(true).optional(),
 });
 /** Codex is the owner's ChatGPT plan as a model, through their own Codex program and its sign-in, so it takes no API key here. */
 export const providerKinds = ["anthropic", "openai-compatible", "codex"] as const;

@@ -25,4 +25,12 @@ it("offers the browser on a card that needs the owner there", () => {
   const approval = { id: "a", tool: "browser_sign_in", actionClass: "external", input: { site: "mail.example", reason: "Sign in to your mail" }, status: "pending", expiresAt: Date.now() + 60_000 } as unknown as Approval;
   const html = renderToStaticMarkup(<ApprovalCard approval={approval} who="Dev" decide={async () => {}} browse={async () => {}} />);
   for (const text of ["Dev needs you on mail.example", "Sign in to your mail", ">Open browser<", ">Done<"]) expect(html).toContain(text);
+  expect(html).not.toContain("Allow all");
+});
+
+it("offers to allow everything in the chat only where the host does, above the one-time answers", () => {
+  const approval = { id: "a", tool: "act_in_app", actionClass: "external", input: { account: "gmail", action: "GMAIL_SEND_EMAIL" }, status: "pending", expiresAt: Date.now() + 60_000 } as unknown as Approval;
+  const labels = (item: Approval) => [...renderToStaticMarkup(<ApprovalCard approval={item} who="Dev" decide={async () => {}} />).matchAll(/<button[^>]*>([^<]*)</g)].map(([, label]) => label);
+  expect(labels({ ...approval, forChat: true })).toEqual(["Allow all for this session", "No", "Allow only for this command"]);
+  expect(labels(approval)).toEqual(["No", "Allow only for this command"]);
 });

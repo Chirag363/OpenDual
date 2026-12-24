@@ -66,6 +66,9 @@ export function siteOf(value: unknown): string {
 }
 
 /** A sentence for what is asked: "Atlas wants to write REVIEW.md". */
+/** What "Allow all for this session" covers, on every approval card that offers it. */
+export const ALLOW_ALL_NOTE = "In this chat, everything then runs without asking, also sending and deleting, for 24 hours or until you press Stop. Sign-ins, browser purchases and promises still ask.";
+
 export function approvalTitle(approval: Approval, fallback = "OpenDual"): string {
   const who = approval.counterpart?.name ?? fallback;
   const input = approval.input as { path?: unknown } | null;

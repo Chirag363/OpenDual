@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { settingsSchema } from "@opendual/protocol";
+import { counterpartProfileSchema, settingsSchema, workspaceStatusSchema } from "@opendual/protocol";
 import { call, say } from "@opendual/core/providers/scripted";
 import { expect, it, vi } from "vitest";
 import { computer, mount } from "./screens.tsx";
@@ -22,6 +22,27 @@ it("sends a message, then shows the answer and its steps in plain words", async 
   await phone.sees(/I prefer trains[\s\S]*I will remember that\./);
   await phone.press("Activity");
   await phone.sees(/Latest request · Done[\s\S]*Saved a fact to memory/);
+});
+
+it("allows everything in a bot's part from one question, and is not asked there again", async () => {
+  const save = (path: string) => call({ name: "write_file", input: { path, content: "9:10" } });
+  const { host, client } = await computer([call({ name: "ask_team", input: { parts: [{ bot: "Scout", task: "Write up the trains" }] } }), save("one.md"), save("two.md"), say("Saved both."), say("All done.")], {});
+  const scout = crypto.randomUUID();
+  await client.call({ op: "createBot", counterpartId: scout, templateId: "custom", name: "Scout", responsibilities: ["Travel"] });
+  const { path } = await host.request("/v1/workspace", workspaceStatusSchema);
+  await host.request(`/v1/counterparts/${scout}`, counterpartProfileSchema, { revision: 1, workspace: { root: path, access: "write" } }, "PUT");
+  const people = (await client.counterparts())!.counterparts;
+  const chat = await client.call({ op: "createConversation", title: "Travel" });
+  const open = vi.fn();
+  const phone = await mount(<ChatScreen client={client} conversation={chat} counterpart={people.find(({ id }) => id !== scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} onPart={open} />);
+  await phone.sees("Live");
+  await client.call({ op: "send", conversationId: chat.id, text: "Write up the trains", attachments: [] });
+  await phone.press("Scout: Write up the trains. Needs your answer");
+  const part = open.mock.calls[0]![0];
+  const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await theirs.press("Allow all for this session");
+  await theirs.sees("Saved both.");
+  await phone.sees("All done.");
 });
 
 it("saves notes for every bot, and asks before leaving unsaved ones", async () => {

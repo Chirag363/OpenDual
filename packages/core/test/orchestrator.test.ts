@@ -141,6 +141,49 @@ it("asks before every change in handed-off work, even where the owner allows it"
   expect(save).toHaveBeenCalledOnce();
 });
 
+it("stops asking in a chat where the owner allowed everything, until they press Stop, forbid it or a day passes", async () => {
+  const { save, agent } = saving(call({ name: "save", input: { text: "note" } }), say("Saved."));
+  let policy = settings.policy;
+  const app = setup({ agent }, { settings: () => ({ ...settings, policy }) });
+  const start = (conversationId = "a", origin: RunOrigin = typed) => app.orchestrator.submit({ conversationId, origin, text: "Save a note." })!;
+  const asked = (runId: string) => vi.waitFor(() => {
+    const found = [...app.approvals.values()].find((approval) => approval.runId === runId && approval.status === "pending");
+    if (!found) throw new Error("No approval yet.");
+    return found;
+  });
+  const first = start();
+  const question = await asked(first.id);
+  expect(question.forChat).toBe(true);
+  app.orchestrator.answer(question, "approve_chat");
+  await app.finished(first.id);
+  await app.finished(start().id);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(app.approvals.size).toBe(1);
+  expect(app.published.some(({ data }) => data.type === "harness.event" && data.event.type === "policy.decision" && data.event.grant === "chat")).toBe(true);
+
+  // Another chat, an automation and work others started still ask, and only the first can be answered for its whole chat.
+  for (const [chat, origin, offered] of [["b", typed, true], ["a", { type: "schedule", kind: "cron" }, undefined], ["a", { type: "connector", app: "gmail", event: "new_email" }, undefined]] as const) {
+    const run = start(chat, origin as RunOrigin);
+    const other = await asked(run.id);
+    expect(other.forChat).toBe(offered);
+    if (!offered) expect(app.orchestrator.answer(other, "approve_chat")).toBeUndefined();
+    app.orchestrator.answer(other, "reject");
+    await app.finished(run.id);
+  }
+  // What the owner forbids meanwhile is not run, a day later it asks again, and so it does after Stop.
+  policy = { ...policy, tools: { save: "deny" } };
+  await app.finished(start().id);
+  policy = settings.policy;
+  expect(save).toHaveBeenCalledTimes(2);
+  app.clock.time += 25 * 60 * 60_000;
+  const later = start();
+  app.orchestrator.answer(await asked(later.id), "approve_chat");
+  await app.finished(later.id);
+  app.orchestrator.stop(app.runs.get(later.id)!);
+  await asked(start().id);
+  expect(save).toHaveBeenCalledTimes(3);
+});
+
 it("lets a standing permission answer for the owner, but never for work they did not ask for or for commitments", async () => {
   const standingGrant = vi.fn(() => "grant-1");
   const turns = () => [call({ name: "save", input: { text: "note" } }), say("Saved.")];
