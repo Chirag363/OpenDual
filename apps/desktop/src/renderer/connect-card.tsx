@@ -130,7 +130,7 @@ export function ConnectAppCard({ app, ...props }: CardProps & { app: CatalogApp 
 
 export function ConnectServerCard({ server, ...props }: CardProps & { server: McpPreset }) {
   const { api, bot, busy, paused } = props;
-  const [running, setRunning] = useState<Abilities["servers"]>([]);
+  const [running, setRunning] = useState<Abilities["servers"]>();
   const [servers, setServers] = useState<McpServerInfo[]>();
   const [asking, setAsking] = useState(false);
   const [token, setToken] = useState("");
@@ -170,8 +170,8 @@ export function ConnectServerCard({ server, ...props }: CardProps & { server: Mc
   // Its name may be taken by a server of the owner's own, which must not be replaced.
   const taken = !added && servers?.some((item) => item.name === server.name);
   // A server that was removed and added again is a new one, which the Dual is not allowed to use yet.
-  const live = running.find((item) => item.name === added?.name);
-  const allowed = Boolean(live && bot?.servers?.some((grant) => grant.name === live.name && grant.id === live.id));
+  const live = running?.find((item) => item.name === added?.name);
+  const allowed = Boolean(bot?.servers?.some((grant) => grant.name === added?.name && (!live || grant.id === live.id)));
   const detail = adding ? "Checking" : added ? (!asks ? server.about : allowed ? `${bot!.name} can use it` : busy ? later : `Added. If you let it, ${bot!.name} can use its tools without asking. This stops anything else it is doing now.`)
     : taken ? `You already have another server called ${server.name}` : busy ? later : `${server.about}. Connecting it restarts OpenDual, which stops work in progress.`;
   return <Card logo={presetLogo(server)} name={server.title} detail={detail} problem={problem || refused}

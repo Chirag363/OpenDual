@@ -27,7 +27,7 @@ function appNamed(name: string): CatalogApp | undefined {
   const called = (words: string) => catalogApps.get(alsoCalled[words] ?? "") ?? apps.find((app) => plain(app.name) === words || plain(app.slug) === words);
   const words = plain(bare(name));
   if (!words) return undefined;
-  const exact = called(plain(name)) ?? called(words) ?? called(words.replace(/^(?:microsoft|ms)(?=.)/, ""));
+  const exact = called(plain(name)) ?? called(words) ?? called(words.replace(/^(?:microsoft|ms)(?=.)/, "")) ?? called(words.replace(/^ms(?=.)/, "microsoft"));
   if (exact) return exact;
   // "Teams" is Microsoft Teams, but "Drive" could be two apps, so that one is asked about.
   const makers = ["microsoft", "google"].flatMap((maker) => called(maker + words) ?? []);

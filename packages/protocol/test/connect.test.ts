@@ -8,6 +8,7 @@ it("finds the app or MCP server the owner means", () => {
   expect(names({ apps: ["Microsoft Outlook", "Teams", "google calendar", "Outlook"] })).toEqual(["outlook", "microsoft_teams", "googlecalendar"]);
   expect(names({ servers: ["GitHub", "microsoft learn"] })).toEqual(["mcp github", "mcp microsoft-learn"]);
   expect(names({ apps: ["GitHub"] })).toEqual(["github"]);
+  expect(names({ apps: ["MS Teams"] })).toEqual(["microsoft_teams"]);
   expect(names({ apps: ["GitHub MCP server", "Notion MCP"], servers: ["Linear MCP"] })).toEqual(["mcp github", "notion", "mcp linear"]);
   expect(names({ apps: ["Microsoft Excel", "MS Word", "Office 365", "Google mail", "Slack workspace", "Docs"] })).toEqual(["excel", "microsoft_word", "microsoft_365", "gmail", "slack", "googledocs"]);
   expect(names({ apps: ["Context7"], servers: ["Outlook"] })).toEqual(["mcp context7", "outlook"]); // asked for as the other kind
