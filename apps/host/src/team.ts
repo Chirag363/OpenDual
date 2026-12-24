@@ -2,7 +2,6 @@
 // is an ordinary run in a chat of the bot that does it, with that bot's own model, access and daily limit.
 import { EventEmitter, once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { INTERRUPTED_CALL } from "@opendual/core/loop";
 import { decide, type Policy } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
 import type { Trigger } from "@opendual/core/orchestrator";
@@ -69,28 +68,34 @@ export function teamwork({ store, submit, stop, now }: TeamOptions) {
   const ended = new EventEmitter().setMaxListeners(0);
 
   /** Whether the lead has this part's answer. One it lost to a restart it has not, so asking again picks that one up. */
-  function delivered(lead: Run, part: Run): boolean {
+  function delivered(lead: Run, bot: CounterpartProfile, part: Run): boolean {
     if (part.finishedAt === null || part.origin.type !== "team") return false;
     const { task } = part.origin;
     const mine = store.listMessages(lead.conversationId).filter(({ runId }) => runId === lead.id);
     const blocks = mine.flatMap(({ message, createdAt }) => typeof message.content === "string" ? [] : (message.content ?? []).map((block) => ({ block, createdAt })));
     const asked = new Set(blocks.flatMap(({ block }) => block.type === "tool_use" && block.name === ASK_TEAM
       && (block.input as { parts?: Array<{ task?: string }> }).parts?.some((item) => item.task?.trim() === task) ? [block.id] : []));
-    return blocks.some(({ block, createdAt }) => block.type === "tool_result" && asked.has(block.tool_use_id) && createdAt >= part.finishedAt! && block.content !== INTERRUPTED_CALL);
+    return blocks.some(({ block, createdAt }) => block.type === "tool_result" && asked.has(block.tool_use_id) && createdAt >= part.finishedAt!
+      && typeof block.content === "string" && block.content.includes(`## ${bot.name}\n`)); // not one that was cut off or refused
   }
 
-  /** The part's run: one the lead already started and never heard back from, or a new one in a new chat. */
+  /** A part the lead already started and never heard back from. */
+  // ponytail: only the same words count as the same part. A lead that rewords it after a restart has it done again.
+  const unheard = (lead: Run, bot: CounterpartProfile, task: string): Run | undefined => store.teamRuns(lead.id).find((run) => run.origin.type === "team" && run.origin.task === task
+    && store.getConversation(run.conversationId)?.counterpartId === bot.id && !delivered(lead, bot, run));
+
+  /** The part's run: the one the lead waits for already, or a new one in a new chat. */
   function start(lead: Run, by: string, outside: boolean, bot: CounterpartProfile, task: string): Run | undefined {
-    // ponytail: only the same words count as the same part. A lead that rewords it after a restart has it done again.
-    const earlier = store.teamRuns(lead.id).find((run) => !delivered(lead, run) && run.origin.type === "team" && run.origin.task === task
-      && store.getConversation(run.conversationId)?.counterpartId === bot.id);
+    const earlier = unheard(lead, bot, task);
     if (earlier) return earlier;
     const chat = store.createConversation({ id: randomUUID(), title: line(task, 80), createdAt: now(), counterpartId: bot.id });
     return submit({ conversationId: chat.id, text: partMessage(by, task), origin: { type: "team", runId: lead.id, by, task, ...(outside && { outside }) } });
   }
 
+  const named = (team: readonly CounterpartProfile[], name: string) => team.find((profile) => profile.name.toLowerCase() === name.toLowerCase());
+
   async function part(lead: Run, by: string, outside: boolean, team: readonly CounterpartProfile[], name: string, task: string, signal: AbortSignal): Promise<{ name: string; text: string; done: boolean }> {
-    const bot = team.find((profile) => profile.name.toLowerCase() === name.toLowerCase());
+    const bot = named(team, name);
     const failed = (text: string) => ({ name: bot?.name ?? line(name, 80), text: `Not done. ${text}`, done: false });
     if (!bot) return failed(`There is no bot with this name. You can ask: ${team.map((profile) => profile.name).join(", ")}.`);
     const held = store.blocked(bot.id);
@@ -123,13 +128,16 @@ export function teamwork({ store, submit, stop, now }: TeamOptions) {
       const chat = lead && store.getConversation(lead.conversationId);
       if (!chat) throw new Error("There is no request to share out.");
       if (lead.origin.type === "team") throw new Error("You are doing a part for another bot. Do it yourself.");
-      const given = store.teamRuns(lead.id);
-      const open = given.filter(({ status, origin }) => status !== "finished" && origin.type === "team" && !parts.some(({ task }) => task === origin.task)).length;
-      if (open + parts.length > AT_ONCE) throw new Error(`Only ${AT_ONCE} parts can be under way at once. Wait for the ones you gave out, then ask for these.`);
-      if (given.length + parts.length > MOST_PARTS) throw new Error("This request already gave out as many parts as it may. Finish with what you have, and tell the owner what is left.");
       const self = chat.counterpartId ?? DEFAULT_COUNTERPART_ID;
       const team = teammates(store, self);
       if (!team.length) throw new Error("There are no other bots to ask. Do it yourself.");
+      const given = store.teamRuns(lead.id);
+      const again = new Set(parts.map(({ bot, task }) => { const known = named(team, bot); return known && unheard(lead, known, task)?.id; }).filter(Boolean));
+      const fresh = parts.length - again.size;
+      if (given.filter(({ id, status }) => status !== "finished" && !again.has(id)).length + parts.length > AT_ONCE) {
+        throw new Error(`Only ${AT_ONCE} parts can be under way at once. Wait for the ones you gave out, then ask for these. To wait for one again, ask for it in the same words.`);
+      }
+      if (given.length + fresh > MOST_PARTS) throw new Error("This request already gave out as many parts as it may. Finish with what you have, and tell the owner what is left.");
       const by = store.getCounterpart(self)?.name ?? "Another bot";
       // What a stranger wrote is in view in this chat, so it may be in the parts too.
       const outside = store.listRuns(chat.id).some(({ origin }) => fromOthers(origin));

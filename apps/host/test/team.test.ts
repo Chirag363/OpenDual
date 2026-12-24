@@ -165,9 +165,9 @@ it("asks again after a restart for a part whose answer the lead already used", a
 });
 
 it("keeps to four parts at once, however many calls ask for them", async () => {
-  const three = { parts: ["a1a", "b2b", "c3c"].map((task) => ({ bot: "Scout", task })) };
-  const app = await fixture({ Lead: [call({ name: ASK_TEAM, input: three }, { name: ASK_TEAM, input: { parts: three.parts.map(({ bot, task }) => ({ bot, task: `${task} more` })) } }), say("Done.")], Scout: [say("1"), say("2"), say("3")] });
-  await app.bot("Scout");
+  const tasks = (bot: string) => ({ parts: ["a1a", "b2b", "c3c"].map((task) => ({ bot, task })) });
+  const app = await fixture({ Lead: [call({ name: ASK_TEAM, input: tasks("Scout") }, { name: ASK_TEAM, input: tasks("Ledger") }), say("Done.")], Scout: [say("1"), say("2"), say("3")] });
+  for (const name of ["Scout", "Ledger"]) await app.bot(name);
   const run = await app.send("All of it");
   await app.ended(run);
   expect(said(app.models.Lead!.requests.at(-1))).toContain("Only 4 parts can be under way at once.");

@@ -77,7 +77,10 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       const found = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
       const origins = store.listRuns(run.conversationId).map(({ origin }) => origin);
       // A chat another bot started keeps asking, whoever writes there next: the task in its history is not the owner's.
-      if (origins.some(({ type }) => type === "team")) found.settings = { ...found.settings, policy: teamPolicy(found.settings.policy) };
+      if (origins.some(({ type }) => type === "team")) {
+        found.settings = { ...found.settings, policy: teamPolicy(found.settings.policy) };
+        found.tools = found.tools?.map((tool) => asksOperator(tool.name) ? { ...tool, actionClass: "external" as const } : tool);
+      }
       // What others wrote or said stays in the history of a chat their email or meeting started, so a reply or an automation
       // there may follow it too.
       if (origins.some(fromOthers)) {
@@ -100,8 +103,7 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       if (run.origin.type === "team") {
         if (!scope.tools) throw new Error("The owner's Dual does not do parts for its bots.");
         // Its memory stays as it was: what another bot wrote is no fact about the owner. The browser is out too (see offered).
-        const tools = scope.tools.filter(({ name }) => name !== "remember" && name !== "forget")
-          .map((tool) => asksOperator(tool.name) ? { ...tool, actionClass: "external" as const } : tool);
+        const tools = scope.tools.filter(({ name }) => name !== "remember" && name !== "forget");
         const sections = options.prompt({ ...scope, conversationId: run.conversationId });
         return { ...scope, tools, system: promptText(withRun(sections, TEAM_NOTE)) };
       }
