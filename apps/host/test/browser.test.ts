@@ -5,6 +5,7 @@ import { createServer, request } from "node:http";
 import { createServer as tcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import type { Tool } from "@opendual/core/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -41,6 +42,7 @@ const site = createServer((incoming, response) => {
   const path = incoming.url!.split("?")[0]!;
   hits.push(`${incoming.method} ${path}`);
   if (path === "/file") return void response.writeHead(200, { "Content-Disposition": 'attachment; filename="../re:port.csv"' }).end("a,b");
+  if (path === "/packed") return void response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip" }).end(gzipSync("Café menu"));
   if (path === "/odd") return void response.writeHead(520, "").end("Odd");
   if (path === "/moved") return void response.writeHead(302, { Location: "/next", "Set-Cookie": "seen=1" }).end();
   if (path === "/in") response.setHeader("Set-Cookie", "session=1; Max-Age=9999; HttpOnly");
@@ -413,6 +415,8 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     const page = await use("browser_open", { url: base });
     expect(await browsers.readPage("bot", `${base}/next`, signal)).toBe("Next page");
     expect(await browsers.readPage("bot", `${base}/moved`, signal)).toBe("Next page");
+    expect(await browsers.readPage("bot", `${base}/packed`, signal)).toBe("Café menu");
+    await expect(browsers.readPage("bot", `${base}/file`, AbortSignal.timeout(10_000))).rejects.toThrow("The page could not be opened.");
     await expect(browsers.readPage("bot", `${base}/odd`, AbortSignal.timeout(10_000))).rejects.toThrow("The site answered with error 520.");
     expect(await browsers.readPage("bot", `${base}/pops`, signal)).toBe("Prices");
     await expect.poll(async () => (await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);

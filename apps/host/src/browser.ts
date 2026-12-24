@@ -97,18 +97,34 @@ export interface OpenBrowser {
 /** The tabs the owner and the bot work in, without one that only reads a page on the side. */
 export const tabsOf = (browser: Pick<OpenBrowser, "context" | "aside">): Page[] => browser.context.pages().filter((page) => !browser.aside.has(page));
 
+/** Files that run no scripts, so they can pass as they are, however big. An unknown or missing type may still turn out to be a page. */
+const INERT = /^(?:image\/(?!svg)|audio\/|video\/|text\/(?:plain|csv)\b|application\/(?:pdf|json|zip|octet-stream)\b)/i;
+
 /**
  * Has the browser itself refuse new tabs from `page`, whatever its links, forms and scripts do. One that opened while
- * `page` closes would look like the bot's own tab. Only the answer's headers change, so the request still goes through the proxy.
+ * `page` closes would look like the bot's own tab. The request still goes through the proxy; its answer is handed over
+ * again with a rule added, since Chrome ignores a rule that is only added to the headers of an answer passing by. A file
+ * to save is refused: nobody wants it here, and Edge would open its list of downloads in a new tab.
  */
 async function noPopups(context: BrowserContext, page: Page): Promise<void> {
   const session = await context.newCDPSession(page);
-  session.on("Fetch.requestPaused", ({ requestId, responseStatusCode, responseStatusText, responseHeaders = [] }) => {
-    const sandbox = { name: "Content-Security-Policy", value: "sandbox allow-scripts allow-same-origin allow-forms" };
-    void (responseStatusCode === undefined ? session.send("Fetch.continueRequest", { requestId })
-      : session.send("Fetch.continueResponse", { requestId, responseCode: responseStatusCode, responseHeaders: [...responseHeaders, sandbox],
-        responsePhrase: responseStatusText || "Unknown" })) // without a phrase it refuses codes it has no name for, such as Cloudflare's 520
-      .catch(() => session.send("Fetch.failRequest", { requestId, errorReason: "Failed" })).catch(() => {}); // never left waiting
+  session.on("Fetch.requestPaused", ({ requestId, responseStatusCode: status, responseStatusText, responseHeaders = [] }) => {
+    const answer = async () => {
+      if (status === undefined) return session.send("Fetch.continueRequest", { requestId });
+      const header = (wanted: string) => responseHeaders.filter(({ name }) => name.toLowerCase() === wanted).map(({ value }) => value.trim());
+      if (header("content-disposition").some((value) => /^attachment\b/i.test(value))) throw new Error("A file to save");
+      const types = header("content-type");
+      if ((status >= 300 && status < 400) || status === 204 || (types.length === 1 && INERT.test(types[0]!))) return session.send("Fetch.continueResponse", { requestId });
+      const { body, base64Encoded } = await session.send("Fetch.getResponseBody", { requestId });
+      return session.send("Fetch.fulfillRequest", {
+        requestId, responseCode: status, body: base64Encoded ? body : Buffer.from(body).toString("base64"),
+        responsePhrase: responseStatusText || "Unknown", // without one it refuses codes it has no name for, such as Cloudflare's 520
+        // The body is already unpacked.
+        responseHeaders: [...responseHeaders.filter(({ name }) => !/^(?:content-(?:encoding|length)|transfer-encoding)$/i.test(name)),
+          { name: "Content-Security-Policy", value: "sandbox allow-scripts allow-same-origin allow-forms" }],
+      });
+    };
+    void answer().catch(() => session.send("Fetch.failRequest", { requestId, errorReason: "Failed" })).catch(() => {}); // never left waiting
   });
   // A page that a site's own service worker answers would never come past here.
   await session.send("Network.enable");
