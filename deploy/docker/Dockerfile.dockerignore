@@ -10,6 +10,8 @@
 !apps/companion/src
 !apps/host/package.json
 !apps/host/src
+# Saves an answer the owner reports as bad.
+!apps/host/evals/*.ts
 !packages/*/package.json
 !packages/*/src
 !deploy/docker/prepare
