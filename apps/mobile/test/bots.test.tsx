@@ -1,4 +1,5 @@
 import { conversationsSchema, counterpartProfilesSchema, dualStateSchema } from "@opendual/protocol";
+import { call, say } from "@opendual/core/providers/scripted";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import { computer, mount } from "./screens.tsx";
@@ -55,4 +56,28 @@ it("adds a bot, opens its page from Chats, edits, pauses, archives and restores 
   expect((await bots())[0]).toMatchObject({ status: "active" });
   await phone.back();
   await phone.press("Add a bot");
+});
+
+it("shows what a bot remembers and did, and forgets a fact only after asking", async () => {
+  const { client } = await computer([call({ name: "remember", input: { fact: "Prefers trains" } }), say("Saved.")]);
+  const bot = crypto.randomUUID();
+  await client.call({ op: "createBot", counterpartId: bot, templateId: "custom", name: "Trips", responsibilities: ["Plan trips"] });
+  const chat = await client.call({ op: "createConversation", title: "Travel", counterpartId: bot });
+  await client.call({ op: "send", conversationId: chat.id, text: "Remember I prefer trains" });
+  await expect.poll(async () => (await client.call({ op: "inbox" })).recent, { timeout: 10_000 }).toHaveLength(1);
+  const open = vi.fn();
+  const Page = () => <BotScreen client={client} data={useConversationsData(client)} id={bot} onOpen={open} onBack={vi.fn()} />;
+  const phone = await mount(<Page />);
+  await phone.press("What it did");
+  await phone.press(/^Saved a fact to memory.*Travel/);
+  expect(open.mock.calls[0]![0].conversation).toEqual({ id: chat.id, title: "Travel" });
+  await phone.back();
+  await phone.press("Memory");
+  await phone.press(/^Prefers trains/);
+  await phone.press("Pin");
+  await phone.press(/^Prefers trains.*Pinned/);
+  await phone.press("Forget");
+  await phone.sees("Forget this?");
+  await phone.press("Forget");
+  await phone.sees("No memories yet");
 });

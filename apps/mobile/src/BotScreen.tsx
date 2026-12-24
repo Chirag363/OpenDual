@@ -3,12 +3,13 @@ import type { CompanionClient } from "@opendual/companion-client";
 import { appName, statusOf, usageText } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import type { PhoneBot } from "@opendual/protocol/companion";
-import { Pencil } from "lucide-react-native";
+import { ChevronRight, Pencil } from "lucide-react-native";
 import { useCallback, useState, type ReactNode } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Avatar } from "./Avatar";
 import { BotForm } from "./BotForm";
-import { Banner, BottomSheet, Button, ErrorState, Header, SkeletonRows, SwitchRow, useBack } from "./components";
+import { BotHistory, BotMemory } from "./BotRecords";
+import { Banner, BottomSheet, Button, Card, ErrorState, Header, ListRow, SkeletonRows, SwitchRow, useBack } from "./components";
 import type { ConversationsData, OpenChat } from "./ConversationsScreen";
 import { useRemote } from "./remote";
 import { fonts, useTheme } from "./theme";
@@ -22,16 +23,16 @@ function usesText(uses: NonNullable<PhoneBot["uses"]>): string[] {
   ].filter((line) => typeof line === "string");
 }
 
-export function BotScreen({ client, data, id, onBack }: {
+export function BotScreen({ client, data, id, onOpen, onBack }: {
   client: CompanionClient; data: ConversationsData; id: string; onOpen: (chat: OpenChat) => void; onBack: () => void;
 }) {
   const { tokens } = useTheme();
   const { people } = data;
   const read = useCallback(() => client.call({ op: "bot", counterpartId: id }), [client, id]);
   const { value: bot, problem, loading, busy, load, act } = useRemote(read, "Could not load this bot.");
-  const [editing, setEditing] = useState(false);
+  const [page, setPage] = useState<"edit" | "memory" | "history">();
   const [archiving, setArchiving] = useState(false);
-  useBack(() => { if (editing) setEditing(false); else onBack(); });
+  useBack(() => { if (page) setPage(undefined); else onBack(); });
 
   const isDefault = id === DEFAULT_COUNTERPART_ID;
   const status = statusOf(id, people.activity);
@@ -43,9 +44,12 @@ export function BotScreen({ client, data, id, onBack }: {
     void data.load();
     return done;
   }
-  if (bot && editing) {
-    return <BotForm client={client} bot={bot} areas={areas} working={status.tone !== "idle"} onCancel={() => setEditing(false)}
-      onDone={() => { setEditing(false); void load(); void data.load(); }} onRefused={() => void load()} />;
+  const close = () => setPage(undefined);
+  if (bot && page === "memory") return <BotMemory client={client} data={data} bot={bot} onBack={close} />;
+  if (bot && page === "history") return <BotHistory client={client} data={data} bot={bot} onOpen={onOpen} onBack={close} />;
+  if (bot && page === "edit") {
+    return <BotForm client={client} bot={bot} areas={areas} working={status.tone !== "idle"} onCancel={close}
+      onDone={() => { close(); void load(); void data.load(); }} onRefused={() => void load()} />;
   }
 
   const text = (words: string, dim = false) => <Text style={[styles.text, { color: dim ? tokens.text2 : tokens.text }]}>{words}</Text>;
@@ -59,7 +63,7 @@ export function BotScreen({ client, data, id, onBack }: {
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title={bot?.name ?? "Bot"} onBack={onBack} actions={bot &&
-        <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${bot.name}`} onPress={() => setEditing(true)} style={styles.edit}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${bot.name}`} onPress={() => setPage("edit")} style={styles.edit}>
           <Pencil size={20} color={tokens.text} />
         </Pressable>} />
       {problem && bot ? <Banner tone="warn" text={problem} actionLabel="Retry" onAction={() => void load()} /> : null}
@@ -73,6 +77,10 @@ export function BotScreen({ client, data, id, onBack }: {
               {text(bot.paused ? "Paused" : status.text, true)}
             </View>
           </View>
+          <Card>
+            <ListRow title="Memory" subtitle="What it remembers" onPress={() => setPage("memory")} right={<ChevronRight size={18} color={tokens.text3} />} />
+            <ListRow title="What it did" subtitle="Everything it saved, sent or changed" onPress={() => setPage("history")} right={<ChevronRight size={18} color={tokens.text3} />} />
+          </Card>
           {bot.responsibilities.length > 0 && section("Handles", bot.responsibilities.map((item) => <View key={item}>{text(`•  ${item}`)}</View>))}
           {bot.style ? section("Also knows", text(bot.style)) : null}
           {section("What it can use", <>
