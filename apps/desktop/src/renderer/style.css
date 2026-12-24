@@ -936,8 +936,10 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 
 /* Counterpart rows: actions show on hover or keyboard focus; archived ones fold away. */
 .counterpart-row { position: relative; }
-.counterpart-row .counterpart-link { width: 100%; }
-.row-actions { position: absolute; inset-block: 0; right: 4px; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease-out); }
+.counterpart-row .counterpart-link { width: 100%; padding-right: 36px; }
+.row-new { position: absolute; inset-block: 0; right: 4px; width: 28px; height: 28px; margin-block: auto; color: var(--text-3); }
+.row-new:hover { background: var(--line-strong); color: var(--text); }
+.row-actions { position: absolute; inset-block: 0; right: 34px; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease-out); }
 .counterpart-row:hover .row-actions, .counterpart-row:focus-within .row-actions { opacity: 1; pointer-events: auto; }
 .row-actions .icon-button { width: 28px; height: 28px; background: var(--rail-hover); }
 .counterpart-row:has(.counterpart-link[aria-current]) .row-actions .icon-button { background: var(--raised); }

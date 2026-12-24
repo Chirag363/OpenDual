@@ -464,7 +464,7 @@ export function App({ api }: { api: DesktopApi }) {
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
-        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={() => openChat(who, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
+        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} usage={() => setSettingsOpen("spending")} />
 
       <main className="chat">

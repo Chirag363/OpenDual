@@ -29,6 +29,12 @@ it("lists the Dual first, then each area with its bots, then the bots from befor
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
+it("starts a new chat from any bot's own row", () => {
+  const html = rail(dual);
+  for (const { name } of profiles) expect(html).toContain(`aria-label="New chat with ${name}"`);
+  expect(html).not.toContain(">New chat<");
+});
+
 it("keeps every bot in view before the Dual is set up", () => {
   const html = rail(null);
   expect(html).toContain("Set up your Dual");
