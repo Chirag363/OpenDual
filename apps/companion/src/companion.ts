@@ -10,7 +10,7 @@ import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
   activitySchema, auditSchema, computerOf, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema, usageSchema, type CounterpartProfile, type Usage, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
-  streamEventSchema, appRoutinesSchema, inboxSchema, routineOverviewSchema, routineSchema,
+  streamEventSchema, appRoutinesSchema, inboxSchema, modelsSchema, ownerProfileSchema, settingsSchema, routineOverviewSchema, routineSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
 import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
@@ -227,6 +227,26 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         return {};
       case "actions":
         return client.request(`/v1/counterparts/${request.counterpartId}/audit${request.before === undefined ? "" : `?before=${request.before}`}`, auditSchema);
+      case "ownerNotes": return client.request("/v1/owner-profile", ownerProfileSchema);
+      case "saveOwnerNotes":
+        await client.request("/v1/owner-profile", ownerProfileSchema, { text: request.text }, "PUT");
+        return {};
+      case "chatModel": {
+        const [chat, { provider, baseUrl, model }] = await Promise.all([
+          client.request(`/v1/conversations/${request.conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema),
+        ]);
+        const [bot, { models }] = await Promise.all([
+          client.request(`/v1/counterparts/${chat.counterpartId ?? DEFAULT_COUNTERPART_ID}`, counterpartProfileSchema),
+          client.request("/v1/models", modelsSchema, { provider, ...(baseUrl && { baseUrl }) }),
+        ]);
+        return { own: chat.model?.modelId ?? null, usual: bot.model.kind === "configured" ? bot.model.modelId : model, models };
+      }
+      case "setChatModel": {
+        const { provider } = await client.request("/v1/settings", settingsSchema);
+        await client.request(`/v1/conversations/${request.conversationId}`, conversationSchema,
+          { model: request.modelId === null ? null : { kind: "configured", provider, modelId: request.modelId } }, "PUT");
+        return {};
+      }
       case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);

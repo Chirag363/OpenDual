@@ -1,4 +1,6 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
@@ -9,7 +11,7 @@ import { hostClient } from "@opendual/host-client";
 import {
   companionResponseSchema, companionResults, streamFrameSchema, type CompanionResponse, type StreamFrame,
 } from "@opendual/protocol/companion";
-import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, inboxSchema, runSchema } from "@opendual/protocol";
+import { conversationSchema, counterpartProfileSchema, counterpartProfilesSchema, DEFAULT_COUNTERPART_ID, inboxSchema, runSchema, settingsSchema } from "@opendual/protocol";
 import type { Presence } from "@opendual/protocol/presence";
 import { envelopeSchema, newId, newKey, open, parsePairingLink, seal, type Pairing } from "@opendual/secure-channel";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -461,6 +463,30 @@ describe("counterparts", () => {
     expect((await device.request({ ...change, action: "forget" })).reply).toMatchObject({ ok: true });
     expect(await facts()).toEqual([]);
     expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET FACT");
+  });
+
+  it("reads and saves the owner's notes, and picks a chat's model without seeing where it runs", async () => {
+    const { app, host, atlas, device } = await withAtlas();
+    expect((await device.request({ op: "saveOwnerNotes", text: "SECRET NOTES" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(value("ownerNotes", await device.request({ op: "ownerNotes" }))).toEqual({ text: "SECRET NOTES" });
+
+    const models = createServer((_request, response) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ data: [{ id: "small" }, { id: "large" }] })));
+    await new Promise<void>((resolve) => { models.listen(0, "127.0.0.1", resolve); });
+    cleanup.push(() => new Promise((resolve) => { models.close(resolve); models.closeAllConnections(); }));
+    const baseUrl = `http://127.0.0.1:${(models.address() as AddressInfo).port}/v1`;
+    const settings = await host.request("/v1/settings", settingsSchema);
+    await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl, model: "small" }, "PUT");
+    const chat = await host.request("/v1/conversations", conversationSchema, { title: "Review", counterpartId: atlas.id });
+    const about = { conversationId: chat.id };
+    const model = async () => value("chatModel", await device.request({ op: "chatModel", ...about }));
+    expect(await model()).toEqual({ own: null, usual: "private-model", models: expect.arrayContaining([{ id: "small" }, { id: "large" }]) });
+    expect((await device.request({ op: "setChatModel", ...about, modelId: "large", provider: "anthropic" })).status).toBe(400);
+    expect((await device.request({ op: "setChatModel", ...about, modelId: "large" })).reply).toMatchObject({ ok: true, value: {} });
+    expect(await host.request(`/v1/conversations/${chat.id}`, conversationSchema)).toMatchObject({ model: { provider: "openai-compatible", modelId: "large" } });
+    expect(JSON.stringify(await model())).not.toContain(baseUrl);
+    expect((await device.request({ op: "setChatModel", ...about, modelId: null })).reply).toMatchObject({ ok: true });
+    expect(await model()).toMatchObject({ own: null });
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET NOTES");
   });
 
   it("makes, changes, runs and deletes an automation, which can only draft", async () => {
