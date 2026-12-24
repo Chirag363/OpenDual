@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema,
+  activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, counterpartProfileSchema, counterpartProfilesSchema,
   counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelServicesSchema, modelsSchema, ownerProfileSchema, presetOf, professionsSchema, routineOverviewSchema,
   routineSchema, runsSchema, savedFactsSchema, serviceOf, serviceUsageSchema, settingsSchema, teamPartsSchema, streamEventSchema, usageSchema, type ConfiguredModel, type CounterpartProfile, type ModelService, type Usage,
 } from "@opendual/protocol";
@@ -64,7 +64,7 @@ const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
 
 /** Read every few seconds while the app is open. Logging each would bury what the phone actually did. */
-const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations"]);
+const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations", "team"]);
 
 /** What the log says a request was about: ids, switches and the names of what it changed. Never anything the owner wrote. */
 function about(request: CompanionRequest): Record<string, unknown> {
@@ -215,9 +215,9 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         await client.request("/v1/dual/setup", dualStateSchema, { dual: request.dual, bots: request.bots });
         return {};
       case "conversations":
-        return client.request(`/v1/conversations${request.counterpartId ? `?counterpartId=${request.counterpartId}` : ""}`, conversationsSchema);
+        return client.request(`/v1/conversations${request.counterpartId ? `?counterpartId=${request.counterpartId}` : ""}`, companionResults.conversations);
       case "createConversation":
-        return client.request("/v1/conversations", conversationSchema, {
+        return client.request("/v1/conversations", companionResults.createConversation, {
           ...(request.title && { title: request.title }), ...(request.counterpartId && { counterpartId: request.counterpartId }),
         });
       case "conversation": {

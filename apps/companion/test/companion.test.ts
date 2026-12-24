@@ -499,6 +499,9 @@ describe("counterparts", () => {
     expect(await choose({ service: "custom", modelId: "large" })).toMatchObject({ ok: true, value: {} });
     expect(await host.request(`/v1/conversations/${chat.id}`, conversationSchema)).toMatchObject({ model: { provider: "openai-compatible", modelId: "large", baseUrl } });
     expect(await model()).toEqual({ ...before, own: { service: custom, modelId: "large" } });
+    const listed = value("conversations", await device.request({ op: "conversations", counterpartId: atlas.id }));
+    expect(listed.map(({ id }) => id)).toContain(chat.id);
+    expect(JSON.stringify(listed)).not.toContain("127.0.0.1");
     expect(await choose(null)).toMatchObject({ ok: true });
     expect(await model()).toMatchObject({ own: null });
     expect(JSON.stringify([services, await model()])).not.toContain("127.0.0.1");

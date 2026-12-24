@@ -7,7 +7,7 @@ import { withChatMessage } from "./attachments.ts";
 import { activitySchema, appGrantSchema, configuredModelSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, teamPartsSchema, usageSchema } from "./counterparts.ts";
 import { auditSchema, serviceUsageSchema } from "./records.ts";
 import {
-  approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
+  approvalDecisionSchema, approvalsSchema, conversationSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
   appRoutineSchema, createRoutineSchema, inboxSchema, modelOptionSchema, ownerProfileSchema, routineOverviewSchema, updateRoutineSchema,
 } from "./index.ts";
@@ -134,12 +134,15 @@ export type PhoneAutomations = z.infer<typeof phoneAutomationsSchema>;
 const phoneModelSchema = z.object({ service: z.object({ id: z.string(), name: z.string() }), modelId: z.string() });
 export type PhoneModel = z.infer<typeof phoneModelSchema>;
 
+/** A chat as the phone lists it. Its model stays on the computer: it can name the address of a private server. */
+const phoneConversationSchema = conversationSchema.omit({ model: true });
+
 /** What each operation returns on success. */
 export const companionResults = {
   pair: z.object({ name: z.string() }),
   counterparts: companionCounterpartsSchema,
-  conversations: conversationsSchema,
-  createConversation: conversationSchema,
+  conversations: z.array(phoneConversationSchema),
+  createConversation: phoneConversationSchema,
   setupChoices: setupChoicesSchema,
   setUpDual: z.object({}),
   conversation: conversationStateSchema,
