@@ -1,5 +1,5 @@
 // How a counterpart and what it asks for read in words and colour, the same on the desktop and the phone.
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile, type CounterpartProposal } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, traitLines, type Activity, type Approval, type CounterpartProfile, type CounterpartProposal, type Usage } from "@opendual/protocol";
 import { catalogApps } from "@opendual/protocol/app-catalog";
 import { approvalInput, words } from "./text.ts";
 
@@ -33,6 +33,13 @@ export function statusOf(id: string, activity: Activity[]): { text: string; tone
 const PREVIEW_LINES = 40;
 /** Direction-control characters shown as escapes, so file content cannot hide text in the preview. */
 const visible = (text: string) => text.replace(/\p{Bidi_Control}/gu, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"));
+
+const count = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+/** What a bot used, in one line. */
+export function usageText({ messages, inputTokens, outputTokens }: Usage): string {
+  if (!messages && !inputTokens && !outputTokens) return "Not used yet.";
+  return `${count.format(messages)} ${messages === 1 ? "message" : "messages"} · ${count.format(inputTokens)} tokens read · ${count.format(outputTokens)} written`;
+}
 
 /** An app's name from its slug. One that is not in the catalog reads by rule: "some_app" is "Some App". */
 export const appName = (slug: string): string => catalogApps.get(slug)?.name ?? slug.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
