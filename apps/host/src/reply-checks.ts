@@ -6,7 +6,7 @@ import { toolSpec, type Tool } from "@opendual/core/tools";
 const app = (slug: RegExp) => (tool: Tool): boolean =>
   slug.test(tool.name) || (["find_app_actions", "read_from_app"].includes(tool.name) && slug.test(JSON.stringify(toolSpec(tool))));
 const named = (...names: string[]) => (tool: Tool): boolean => names.includes(tool.name);
-const looked = ["opendual_status"];
+const looked = ["opendual_status", "connect_app"];
 
 const abilities: readonly Ability[] = [
   { words: /\b(?:e-?mails?|mails?|inbox|gmail|outlook)\b/iu, covers: app(/gmail|outlook/i), looked },

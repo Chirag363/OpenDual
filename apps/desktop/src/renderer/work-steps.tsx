@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, CircleAlert, CircleCheck, Images, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
 import { appAction, siteOf, words } from "@opendual/conversation";
+import { connectChoices } from "@opendual/protocol/connect";
 
 export interface Step {
   id: string;
@@ -85,6 +86,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   prepare_meeting: () => "Scheduled meeting prep",
   record_commitment: () => "Recorded a promise",
   run_shell: () => "Ran a command",
+  connect_app: (_path, input) => { const { found } = connectChoices(input); return found.length ? `Offered to connect ${found.map((item) => item.kind === "app" ? item.app.name : item.server.title).join(", ")}` : "Looked for an app to connect"; },
   opendual_status: () => "Checked OpenDual",
   opendual_help: () => "Read OpenDual's guide",
 };

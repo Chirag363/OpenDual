@@ -9,6 +9,7 @@ import { scheduledRunner } from "@opendual/core/runners/scheduled";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
 import { computerOf, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART, type Settings, type StreamEvent } from "@opendual/protocol";
+import { CONNECT_APP } from "@opendual/protocol/connect";
 import { SELF_TOOLS } from "./self.ts";
 import { draftBlock } from "./app-routines.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
@@ -87,8 +88,8 @@ export function runManager(options: RunManagerOptions): Orchestrator {
           throw new Error("This app routine is no longer available.");
         }
       }
-      // Only the owner's own message can lead to a new Dual: not an email, a schedule or a hand-off.
-      const unattended = run.origin.type === "message" ? defaults : defaults.filter(({ name }) => name !== PROPOSE_COUNTERPART);
+      // Only the owner's own message can lead to a new Dual or a new connection: not an email, a schedule or a hand-off.
+      const unattended = run.origin.type === "message" ? defaults : defaults.filter(({ name }) => name !== PROPOSE_COUNTERPART && name !== CONNECT_APP);
       const scheduledActions = run.origin.type === "schedule" && run.origin.kind === "cron" && run.origin.actions && !run.origin.draftOnly && !run.origin.saves;
       const scheduledDraft = run.origin.type === "schedule" && run.origin.kind === "cron" && !scheduledActions && (scope.tools || run.origin.draftOnly || run.origin.saves);
       const appDraft = run.origin.type === "connector" && run.origin.routineId;

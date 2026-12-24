@@ -4,6 +4,9 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { decide } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
+import { catalogApps, findApps, popularApps } from "@opendual/protocol/app-catalog";
+import { CONNECT_APP, connectChoices, connectInputSchema } from "@opendual/protocol/connect";
+import { findServers, mcpPresets } from "@opendual/protocol/mcp-catalog";
 import { computerOf, DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import { accountNames, type AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
@@ -31,9 +34,12 @@ export interface SelfOptions {
 
 /** How long a preview waits for outside facts before showing what is known. */
 const PREVIEW_MS = 3_000;
+/** How long after a Connect button was shown the known accounts may be out of date: about as long as a sign-in stays open. */
+const OFFERED_MS = 15 * 60_000;
 
 /** One line of a name that came from outside, so it cannot add lines of its own to the prompt. */
 const plain = (text: string) => text.replace(/[\p{C}\p{Z}]+/gu, " ").trim().slice(0, 80);
+const OFFER = `Use ${CONNECT_APP} to show the owner a Connect button.`;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function modelLine(settings: Settings): string {
@@ -51,6 +57,7 @@ const accountName = ({ id, app, alias }: AppConnection, all: readonly AppConnect
 export function selfKnowledge(options: SelfOptions) {
   const { store, grantable } = options;
   const outside: Outside = {};
+  let offeredAt = -Infinity;
 
   /** Asks again, keeping the last answer when one cannot be had. The catalog trusts its own answer for a minute. */
   async function refresh(): Promise<void> {
@@ -61,17 +68,17 @@ export function selfKnowledge(options: SelfOptions) {
   }
 
   function appsLine(profile: CounterpartProfile, connections: readonly AppConnection[] | undefined): string {
-    if (!grantable?.apps) return "Apps: none connected. The owner connects them in Settings → Apps.";
+    if (!grantable?.apps) return `Apps: none connected. ${OFFER}`;
     const broken = "needs reconnecting in Settings → Status";
     if (profile.id !== DEFAULT_COUNTERPART_ID) {
       const granted = [...accountNames(profile.apps ?? [])].map(([name, { app, account, access }]) => { // named as in its tools
         const live = connections?.find((item) => item.id === account && item.app === app)?.status === "ACTIVE";
         return `${plain(name)}, ${access === "write" ? "read and act" : "read only"}${connections && !live ? `, ${broken}` : ""}`;
       });
-      return granted.length ? `Apps you may use: ${granted.join("; ")}.` : "Apps: you were not given any. The owner can allow one in your Abilities tab.";
+      return granted.length ? `Apps you may use: ${granted.join("; ")}.` : `Apps: you were not given any. ${OFFER}`;
     }
     if (!connections) return "Apps: set up, not checked yet. Use opendual_status to see them.";
-    if (!connections.length) return "Apps: none connected. The owner connects them in Settings → Apps.";
+    if (!connections.length) return `Apps: none connected. ${OFFER}`;
     return `Connected apps: ${connections.map((item) => `${accountName(item, connections)}${item.status === "ACTIVE" ? "" : `, ${broken}`}`).join("; ")}.`;
   }
 
@@ -129,8 +136,10 @@ export function selfKnowledge(options: SelfOptions) {
     // For the next prompt; this one cannot wait on the network.
     void refresh();
     const main = profile.id === DEFAULT_COUNTERPART_ID;
+    // The owner may have just used a Connect button, so what was known before it is not repeated as fact.
+    const connections = options.now() - offeredAt < OFFERED_MS ? undefined : outside.connections;
     return [
-      versionLine, modelLine(settings), appsLine(profile, outside.connections), folderLine(profile, settings), browserLine(profile),
+      versionLine, modelLine(settings), appsLine(profile, connections), folderLine(profile, settings), browserLine(profile),
       automationsLine(profile, settings), main ? phoneLine(outside.phone) : undefined,
     ].filter((line) => line !== undefined);
   }
@@ -186,7 +195,35 @@ export function selfKnowledge(options: SelfOptions) {
     return lines.join("\n");
   }
 
+  /** Says what the owner now sees. The card itself is drawn by the desktop, from the same words. */
+  function offer(input: unknown): string {
+    const { found, unknown } = connectChoices(input);
+    const lines: string[] = [];
+    if (found.length) {
+      offeredAt = options.now();
+      lines.push(`A card with a button is now under your reply for: ${found.map((item) => item.kind === "app" ? item.app.name : `${item.server.title} (MCP server)`).join(", ")}. `
+        + "It signs the owner in, asks for a key or token itself if one is needed, and lets them turn it on for you. If it is already connected, the card says so. "
+        + "Tell them in one short sentence to use the button below. Don't list steps, and never ask for a password, key or token in the chat. "
+        + "The card shows in OpenDual on their computer, not in the phone app. Check with opendual_status before you say it is connected.");
+    }
+    for (const name of unknown) {
+      const near = [...findApps(name).slice(0, 6).map((app) => app.name), ...findServers(name).slice(0, 4).map(({ title }) => `${title} (MCP server)`)];
+      lines.push(near.length ? `No card for "${plain(name)}": it could be ${near.join(", ")}. Call this again with the exact name, or ask the owner which one.`
+        : `No card for "${plain(name)}": it is not in OpenDual's lists. The search in Settings → Apps also finds newer apps, and Settings → MCP servers takes any server by its address.`);
+    }
+    return lines.join("\n") || "Name at least one app or MCP server.";
+  }
+
   const tools: Tool[] = [
+    defineTool({
+      name: CONNECT_APP, actionClass: "read",
+      description: "Show the owner a Connect button in this chat for an app or MCP server. Use it when they want to connect one, or a task needs one you don't have. "
+        + `It only shows the button; the owner decides. OpenDual has ${catalogApps.size} apps, such as ${popularApps.map((slug) => catalogApps.get(slug)!.name).join(", ")}, and many more for `
+        + `mail, files, tasks, sales, money, marketing, design and code. MCP servers: ${mcpPresets.map(({ title }) => title).join(", ")}. `
+        + "To see what exists for a need, pass a word for it, such as invoices.",
+      input: connectInputSchema,
+      run: (input) => offer(input),
+    }),
     defineTool({
       name: "opendual_status", actionClass: "read",
       description: "Check OpenDual itself right now: version, model, whether each connected app account you may use is still connected, the project folder, "
@@ -217,4 +254,4 @@ export function selfKnowledge(options: SelfOptions) {
 }
 
 /** The tools every Dual has in a chat, whatever else it was given. */
-export const SELF_TOOLS: readonly string[] = ["opendual_status", "opendual_help"];
+export const SELF_TOOLS: readonly string[] = [CONNECT_APP, "opendual_status", "opendual_help"];

@@ -129,6 +129,22 @@ it("checks the accounts again when asked, and keeps the key out of a failure", a
   expect(toolResult(provider)).not.toContain(KEY);
 });
 
+it("offers a Connect button, and does not repeat what it knew before the owner used it", async () => {
+  let items: object[] = [];
+  composio({ accounts: () => Response.json({ items }) });
+  const offer = (input: object) => call({ name: "connect_app", input });
+  const provider = scriptedProvider([offer({ apps: ["outlook"] }), say("Use the button below."), offer({ apps: ["drive"], servers: ["nothing like it"] }), say("Which one?")]);
+  const app = await start({ provider });
+  await expect.poll(() => app.about()).toContain("Apps: none connected. Use connect_app");
+  const chat = await app.chat();
+  await app.ask(chat.id, "Help me connect Outlook");
+  expect(toolResult(provider)).toMatch(/^A card with a button is now under your reply for: Outlook\./);
+  items = [{ id: "ca_out", status: "ACTIVE", toolkit: { slug: "outlook" } }];
+  expect(await app.about()).not.toContain("none connected");
+  await app.ask(chat.id, "Connect my drive");
+  expect(toolResult(provider)).toMatch(/No card for "drive": it could be .*Google Drive.*\nNo card for "nothing like it": it is not in OpenDual's lists/);
+});
+
 it("tells a counterpart only about what it was given", async () => {
   composio({ accounts: () => accounts("ACTIVE") });
   const status = call({ name: "opendual_status", input: {} });

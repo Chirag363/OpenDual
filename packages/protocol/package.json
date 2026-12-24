@@ -9,6 +9,7 @@
     "./companion": "./src/companion.ts",
     "./app-catalog": "./src/app-catalog.ts",
     "./mcp-catalog": "./src/mcp-catalog.ts",
+    "./connect": "./src/connect.ts",
     "./presence": "./src/presence.ts"
   },
   "dependencies": {

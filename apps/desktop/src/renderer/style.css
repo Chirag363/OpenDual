@@ -343,6 +343,18 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .inline-error { color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
 
 /* Approval: the moment the Dual stops and asks */
+/* A Connect button the Dual offered in its reply. */
+.connect-cards { display: grid; gap: 8px; max-width: 520px; margin: 12px 0 0; padding: 0; list-style: none; }
+.connect-card { padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.connect-row, .connect-token { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.connect-row .app-text { flex: 1 1 180px; }
+.connect-row .app-text small { white-space: normal; }
+.connect-token { margin-top: 12px; }
+.connect-token input { flex: 1 1 180px; min-width: 0; }
+.connect-card .inline-error { margin-top: 8px; }
+.connect-done { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: 13px; }
+.connect-done svg { width: 14px; height: 14px; }
+
 .approval { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .approval-pending { background: var(--warn-surface); border-color: var(--warn-line); }
 .approval-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }

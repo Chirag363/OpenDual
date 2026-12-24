@@ -13,6 +13,7 @@ export const builtInTools: Record<string, { label: string; detail: string; alway
   remind_me: { label: "Set a reminder", detail: "Messages you in the chat at a time you choose", alwaysAsks: true },
   prepare_meeting: { label: "Prepare for a meeting", detail: "Gathers what it remembers shortly before the start" },
   record_commitment: { label: "Track a promise", detail: "Notes what you promised, to whom and by when", alwaysAsks: true },
+  connect_app: { label: "Offer to connect an app", detail: "Shows a Connect button in the chat. Nothing connects until you use it" },
   opendual_status: { label: "Check OpenDual", detail: "Looks at its model, connected apps, folder, schedules and phone access" },
   opendual_help: { label: "Read the guide", detail: "Looks up how to do something in OpenDual" },
   list_counterparts: { label: "See your other Duals", detail: "Lists who handles what and what each may use" },

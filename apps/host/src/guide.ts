@@ -9,7 +9,11 @@ export const guide: readonly { id: (typeof topicIds)[number]; title: string; tex
 3. Pick a model from the list and save.
 
 A Claude subscription can't be used; Claude needs an API key. Each bot can have its own model, and one chat can use a different one.` },
-  { id: "apps", title: "Connect Gmail, Calendar and other apps", text: `1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
+  { id: "apps", title: "Connect Gmail, Calendar and other apps", text: `The quickest way is to ask in a chat on your computer, for example "connect Outlook". Your Dual answers with a card: choose **Connect**, sign in on the page that opens in your browser, then turn the app on for that bot if the card asks.
+
+You can also do it in Settings:
+
+1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
 2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
 
@@ -86,7 +90,7 @@ The first time, OpenDual shows the server's own key for you to accept. If nobody
 
 Work that a new email starts is different, because anyone can send you one. Your Dual reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. To have a bot work without these questions, start a new chat. While it waits for your answer, up to a day for each question, newer email waits too. To have new email start work, look in **Settings → Apps**, under **Watch apps**.
 
-Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.` },
+Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.` },
   { id: "spending", title: "Spending and limits", text: `**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 

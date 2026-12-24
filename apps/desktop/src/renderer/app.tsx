@@ -23,6 +23,7 @@ import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
+import { ConnectCards, offeredConnections } from "./connect-card.tsx";
 import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
@@ -521,6 +522,7 @@ export function App({ api }: { api: DesktopApi }) {
                       retryDisabled={sending || Boolean(active)} />}
                   </div>)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
+                  <ConnectCards api={api} choices={offeredConnections(current.events, run.id)} bot={me} busy={Boolean(active)} paused={settingsOpen !== false} saved={changed} openSettings={setSettingsOpen} />
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
                     browse={async () => {
                       await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
