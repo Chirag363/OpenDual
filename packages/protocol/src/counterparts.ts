@@ -133,10 +133,14 @@ export const serverGrantSchema = z.strictObject({
   id: z.string().regex(/^[0-9a-f]{32}$/),
 });
 export type ServerGrant = z.infer<typeof serverGrantSchema>;
+export const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
+  .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.");
 /** A model of a counterpart's, or a chat's, own. */
 export const configuredModelSchema = z.strictObject({
   kind: z.literal("configured"), modelId: z.string().trim().min(1).max(200),
   provider: z.enum(["anthropic", "openai-compatible", "codex"]).optional(),
+  /** Which OpenAI-compatible service. Without it, the one in Settings, or OpenAI when Settings use another provider. */
+  baseUrl: baseUrlSchema.optional(),
 });
 export type ConfiguredModel = z.infer<typeof configuredModelSchema>;
 const unique = <T>(key: (item: T) => string) => (items: T[]) => new Set(items.map(key)).size === items.length;

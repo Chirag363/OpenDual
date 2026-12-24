@@ -1,5 +1,5 @@
 import { attachmentSchema } from "./attachments.ts";
-import { appGrantSchema, activitySchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
+import { appGrantSchema, activitySchema, baseUrlSchema, configuredModelSchema, counterpartChoiceSchema } from "./counterparts.ts";
 import { z } from "zod";
 export * from "./attachments.ts";
 export * from "./browser.ts";
@@ -201,9 +201,6 @@ export const keyKinds = ["anthropic", "openai-compatible"] as const;
 export const workspaceStatusSchema = z.object({ path: z.string().nullable(), unavailable: z.string().nullable().default(null) });
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
-const baseUrlSchema = z.url({ protocol: /^https?$/ }).max(2048)
-  .refine((url) => { const parsed = new URL(url); return !parsed.username && !parsed.password; }, "Put credentials in the API key, not the URL.");
-
 /** An IANA time zone this runtime knows, such as Europe/Ljubljana. */
 export const timeZoneSchema = z.string().trim().min(1).max(100).refine((zone) => {
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
@@ -265,6 +262,9 @@ export const modelsRequestSchema = z.strictObject({ provider: z.enum(providerKin
 /** One model a provider offers: its id, the name to show, and whether it is the provider's default. */
 export const modelOptionSchema = z.object({ id: z.string(), name: z.string().optional(), isDefault: z.boolean().optional() });
 export const modelsSchema = z.object({ models: z.array(modelOptionSchema) });
+/** The model services the owner set up, the one in Settings first. `id` is its preset's. */
+export const modelServicesSchema = z.array(z.object({ id: z.string(), name: z.string(), provider: z.enum(providerKinds), baseUrl: baseUrlSchema.optional() }));
+export type ModelService = z.infer<typeof modelServicesSchema>[number];
 /** `signedIn` is the ChatGPT account's email and plan. While `signingIn`, the owner is finishing on OpenAI's page. */
 export const codexStatusSchema = z.object({
   found: z.boolean(), signedIn: z.string().nullable(), signingIn: z.boolean(), problem: z.string().nullable(),

@@ -1,5 +1,5 @@
 // The model services OpenDual knows by name, for Settings and for telling the owner what a Dual runs on.
-import type { ProviderKind, Settings } from "./index.ts";
+import type { ConfiguredModel, ProviderKind, Settings } from "./index.ts";
 
 export interface Preset { id: string; name: string; provider: ProviderKind; baseUrl?: string; hint?: string; keys?: string }
 const CLAUDE_PLANS = "Claude needs an API key here. Anthropic doesn't let other apps sign in with a Claude subscription without its approval.";
@@ -28,6 +28,12 @@ export function presetOf(settings: Pick<Settings, "provider" | "baseUrl">): Pres
   if (settings.provider !== "openai-compatible") return presets.find((preset) => preset.provider === settings.provider)!;
   const url = trim(settings.baseUrl) ?? "https://api.openai.com/v1";
   return presets.find((preset) => preset.baseUrl && trim(preset.baseUrl) === url) ?? presets.at(-1)!;
+}
+
+/** Where a model chosen for a chat or a bot runs: its own service, or the one in Settings. */
+export function serviceOf(model: Pick<ConfiguredModel, "provider" | "baseUrl"> | undefined, settings: Pick<Settings, "provider" | "baseUrl">): Pick<Settings, "provider" | "baseUrl"> {
+  const provider = model?.provider ?? settings.provider;
+  return { provider, baseUrl: model?.baseUrl ?? (provider === settings.provider ? settings.baseUrl : undefined) };
 }
 
 /** A server on this computer, which needs no key. */

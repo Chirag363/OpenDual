@@ -42,12 +42,12 @@ it("reuses the host's main and fast providers across lane switches and bounds th
     expect(provider(settings)).toBe(normalProvider);
     expect(provider(fast)).toBe(fastProvider);
 
-    // A fifth configuration evicts only the least recently used one, so both lanes keep their providers.
+    // A thirteenth configuration evicts only the least recently used one, so both lanes keep their providers.
     const third = provider({ ...settings, model: "third" });
-    provider({ ...settings, model: "fourth" });
+    for (let more = 4; more <= 12; more++) provider({ ...settings, model: `model-${more}` });
     provider(settings);
     provider(fast);
-    provider({ ...settings, model: "fifth" });
+    provider({ ...settings, model: "model-13" });
     expect(provider(settings)).toBe(normalProvider);
     expect(provider(fast)).toBe(fastProvider);
     expect(provider({ ...settings, model: "third" })).not.toBe(third);

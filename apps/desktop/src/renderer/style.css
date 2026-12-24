@@ -320,7 +320,7 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .model-search input { min-width: 0; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; outline: none; font-size: 13px; }
 .model-search input:focus-visible { box-shadow: none; }
 .model-menu-content { display: flex; min-height: 140px; max-height: min(40vh, 300px); }
-.model-providers { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 8px 6px; border-right: 1px solid var(--line); }
+.model-providers { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 8px 6px; overflow-y: auto; border-right: 1px solid var(--line); }
 .model-provider { padding: 3px; border-radius: 8px; }
 .model-provider:hover, .model-provider[aria-pressed="true"] { background: var(--raised); }
 .model-provider .app-icon { width: 28px; height: 28px; }

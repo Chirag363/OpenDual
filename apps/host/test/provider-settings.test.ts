@@ -3,6 +3,7 @@ import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { expect, it } from "vitest";
 import { secretRedactor } from "../src/config.ts";
 import { defaultSettings, openaiKeyFor, providerFor } from "../src/host.ts";
+import { modelServices } from "../src/model-services.ts";
 
 it("keeps Claude for settings saved before providers could be chosen", () => {
   const saved = { model: "claude-opus-5-5", effort: "high", policy: DEFAULT_POLICY };
@@ -68,4 +69,13 @@ it("keeps a saved key per server and sends each only to its own server", () => {
 it("starts Codex with its own default model unless one is named", () => {
   expect(defaultSettings({ OPENDUAL_PROVIDER: "codex" })).toMatchObject({ provider: "codex", model: "default" });
   expect(() => providerFor(defaultSettings({ OPENDUAL_PROVIDER: "codex" }), {})).toThrow(/started by the host/);
+});
+
+it("lists the service in Settings first, then every other one with a key or a sign-in", async () => {
+  const env = { ANTHROPIC_API_KEY: "a", OPENDUAL_OPENAI_KEYS: JSON.stringify({ "https://opencode.ai": "oc-key", "https://openrouter.ai": "or-key", "https://gone.example": "k" }) };
+  const list = async (settings: Parameters<typeof modelServices>[0], signedIn: boolean) =>
+    (await modelServices(settings, { env, keyFor: (url) => openaiKeyFor(url, env), chatGpt: async () => signedIn })).map(({ id, baseUrl }) => baseUrl ? `${id} ${new URL(baseUrl).host}` : id);
+  expect(await list({ provider: "openai-compatible", baseUrl: "https://openrouter.ai/api/v1/" }, true)).toEqual(["openrouter openrouter.ai", "anthropic", "codex", "opencode opencode.ai"]);
+  expect(await list({ provider: "openai-compatible", baseUrl: "http://10.0.0.2/v1" }, false)).toEqual(["custom 10.0.0.2", "anthropic", "opencode opencode.ai", "openrouter openrouter.ai"]);
+  expect(await list({ provider: "codex", baseUrl: undefined }, false)).toEqual(["codex", "anthropic", "opencode opencode.ai", "openrouter openrouter.ai"]);
 });

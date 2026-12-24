@@ -143,7 +143,7 @@ async function start() {
       return shell.openExternal(url).catch(() => { throw new Error("That link could not be opened."); });
     },
     [channels.settings]: service.settings, [channels.credential]: service.credential, [channels.saveSettings]: service.saveSettings,
-    [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.codexStatus]: service.codexStatus,
+    [channels.saveKey]: service.saveKey, [channels.models]: service.models, [channels.modelServices]: service.modelServices, [channels.codexStatus]: service.codexStatus,
     [channels.connectChatGpt]: service.connectChatGpt, [channels.cancelChatGpt]: service.cancelChatGpt, [channels.disconnectChatGpt]: service.disconnectChatGpt,
     [channels.apps]: service.apps, [channels.saveAppsKey]: service.saveAppsKey, [channels.searchApps]: service.searchApps,
     [channels.connectApp]: service.connectApp, [channels.disconnectApp]: service.disconnectApp, [channels.moveAppAccess]: service.moveAppAccess, [channels.nameAppAccount]: service.nameAppAccount,

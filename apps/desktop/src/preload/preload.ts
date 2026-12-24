@@ -55,6 +55,7 @@ const api: DesktopApi = {
   settings: () => ipcRenderer.invoke(channels.settings),
   credential: (provider, baseUrl) => ipcRenderer.invoke(channels.credential, provider, baseUrl),
   models: (provider, baseUrl) => ipcRenderer.invoke(channels.models, provider, baseUrl),
+  modelServices: () => ipcRenderer.invoke(channels.modelServices),
   codexStatus: () => ipcRenderer.invoke(channels.codexStatus),
   connectChatGpt: () => ipcRenderer.invoke(channels.connectChatGpt), cancelChatGpt: () => ipcRenderer.invoke(channels.cancelChatGpt),
   disconnectChatGpt: () => ipcRenderer.invoke(channels.disconnectChatGpt),

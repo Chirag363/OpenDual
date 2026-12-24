@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ModelService, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -92,6 +92,8 @@ export interface DesktopApi {
   credential(provider: KeyKind, baseUrl?: string): Promise<CredentialState>;
   /** Model ids the provider offers, as suggestions. */
   models(provider: ProviderKind, baseUrl?: string): Promise<ModelOption[]>;
+  /** The services a chat can use, the one in Settings first. Null on a server from before chats could choose one. */
+  modelServices(): Promise<ModelService[] | null>;
   codexStatus(): Promise<CodexStatus>;
   /** Opens OpenAI's sign-in page in the browser. The status says when it is done. */
   connectChatGpt(): Promise<CodexStatus>;
@@ -190,6 +192,7 @@ export const channels = {
   settings: "opendual:settings",
   credential: "opendual:credential",
   models: "opendual:models",
+  modelServices: "opendual:model-services",
   codexStatus: "opendual:codex-status", connectChatGpt: "opendual:connect-chatgpt", cancelChatGpt: "opendual:cancel-chatgpt", disconnectChatGpt: "opendual:disconnect-chatgpt",
   saveSettings: "opendual:save-settings",
   saveKey: "opendual:save-key",

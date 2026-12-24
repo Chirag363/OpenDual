@@ -48,6 +48,7 @@ import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
+import { modelServices } from "./model-services.ts";
 import { chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
@@ -303,11 +304,11 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   const modelProvider = (current: Settings): Provider => {
     if (options.provider) return options.provider;
     const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
-    // Keep the four most recently used configurations, so each lane keeps its provider and breaker.
+    // Keep the most recently used configurations, so each lane keeps its provider and breaker.
     const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
     providers.delete(key);
     providers.set(key, provider);
-    if (providers.size > 4) providers.delete(providers.keys().next().value!);
+    if (providers.size > 12) providers.delete(providers.keys().next().value!);
     return provider;
   };
   const backgroundModel = options.backgroundProvider ?? (options.provider ? undefined : modelProvider);
@@ -332,6 +333,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
   const engine = codexEngine(codexCommand, codexEnv);
   const codex = codexModels(engine);
   const signIn = chatGptSignIn(codexCommand, codexEnv, () => codex.renew(), Boolean(options.serverWorkspace));
+  const services = () => modelServices(settings(), { env: process.env, keyFor: openaiKeyFor, chatGpt: async () => (await signIn.status()).signedIn !== null });
   const closeCodex = () => {
     signIn.cancel();
     codex.close();
@@ -950,6 +952,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
         throw new RequestError(502, `Could not list models: ${secretRedactor(process.env)(detail).slice(0, 300)}`);
       }
     }
+    if (collection === "services" && id === undefined && method === "GET") return respond(response, 200, await services());
     if (collection === "engines" && id === "codex" && action === undefined && method === "GET") {
       return respond(response, 200, await signIn.status());
     }
