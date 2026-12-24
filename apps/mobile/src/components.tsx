@@ -1,8 +1,8 @@
-import { ArrowLeft, ChevronDown } from "lucide-react-native";
-import type { ReactNode } from "react";
+import { ArrowLeft, Check, ChevronDown, Minus, Plus } from "lucide-react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ActivityIndicator, Modal, Pressable, StyleSheet, Switch, Text, View,
-  type StyleProp, type ViewStyle,
+  ActivityIndicator, BackHandler, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+  type StyleProp, type TextInputProps, type ViewStyle,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -160,6 +160,93 @@ export function BottomSheet({ visible, title, children, onClose }: {
   );
 }
 
+/** Handles Android's back button while the calling screen is on top. */
+export function useBack(onBack: () => void) {
+  const latest = useRef(onBack);
+  latest.current = onBack;
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => { latest.current(); return true; });
+    return () => subscription.remove();
+  }, []);
+}
+
+/** A labelled text box. */
+export function Field({ label, style, multiline, ...input }: { label: string } & TextInputProps) {
+  const { tokens } = useTheme();
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.fieldLabel, { color: tokens.text }]}>{label}</Text>
+      <TextInput accessibilityLabel={label} placeholderTextColor={tokens.text3} multiline={multiline} {...input}
+        style={[styles.input, multiline && styles.inputLong, { borderColor: tokens.line, backgroundColor: tokens.field, color: tokens.text }, style]} />
+    </View>
+  );
+}
+
+/** A labelled choice, picked from a list that slides up. */
+export function Select<T extends string>({ label, value, options, onChange, disabled }: {
+  label: string; value: T; options: readonly { value: T; label: string; detail?: string }[]; onChange: (value: T) => void; disabled?: boolean;
+}) {
+  const { tokens } = useTheme();
+  const [open, setOpen] = useState(false);
+  const current = options.find((option) => option.value === value)?.label ?? "Choose";
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.fieldLabel, { color: tokens.text }]}>{label}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${current}`} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={() => setOpen(true)}
+        style={[styles.input, styles.select, { borderColor: tokens.line, backgroundColor: tokens.field, opacity: disabled ? 0.5 : 1 }]}>
+        <Text numberOfLines={1} style={[styles.selectText, { color: tokens.text }]}>{current}</Text>
+        <ChevronDown size={18} color={tokens.text2} />
+      </Pressable>
+      <BottomSheet visible={open} title={label} onClose={() => setOpen(false)}>
+        <ScrollView style={styles.options} accessibilityRole="radiogroup">
+          {options.map((option) => (
+            <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: option.value === value }}
+              accessibilityLabel={option.detail ? `${option.label}. ${option.detail}` : option.label}
+              onPress={() => { setOpen(false); onChange(option.value); }} style={[styles.option, { borderBottomColor: tokens.line }]}>
+              <View style={styles.grow}>
+                <Text style={[styles.optionText, { color: tokens.text }]}>{option.label}</Text>
+                {option.detail ? <Text style={[styles.rowSubtitle, { color: tokens.text2 }]}>{option.detail}</Text> : null}
+              </View>
+              {option.value === value ? <Check size={18} color={tokens.accentInk} /> : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      </BottomSheet>
+    </View>
+  );
+}
+
+const clockFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** A time of day as "08:05", changed by the hour and by five minutes, so it can never be a time that does not exist. */
+export function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const { tokens } = useTheme();
+  const [hour = 0, minute = 0] = value.split(":").map(Number);
+  const move = (hours: number, minutes: number) => {
+    const total = (hour * 60 + minute + hours * 60 + minutes + 1440) % 1440;
+    onChange(`${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`);
+  };
+  const step = (name: string, hours: number, minutes: number, Icon: typeof Plus) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => move(hours, minutes)} style={[styles.step, { borderColor: tokens.lineStrong, backgroundColor: tokens.surface }]}>
+      <Icon size={18} color={tokens.text} />
+    </Pressable>
+  );
+  const unit = (name: string, hours: number, minutes: number) => (
+    <View style={styles.unit}>
+      {step(`${name} earlier`, -hours, -minutes, Minus)}
+      <Text style={[styles.rowSubtitle, { color: tokens.text2 }]}>{name}</Text>
+      {step(`${name} later`, hours, minutes, Plus)}
+    </View>
+  );
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.fieldLabel, { color: tokens.text }]}>{label}</Text>
+      <Text accessibilityLiveRegion="polite" style={[styles.clock, { color: tokens.text }]}>{clockFormat.format(new Date(2026, 0, 1, hour, minute))}</Text>
+      <View style={styles.units}>{unit("Hour", 1, 0)}{unit("5 minutes", 0, 5)}</View>
+    </View>
+  );
+}
+
 export function Banner({ tone = "info", text, actionLabel, onAction }: {
   tone?: "error" | "warn" | "info"; text: string; actionLabel?: string; onAction?: () => void;
 }) {
@@ -244,6 +331,19 @@ const styles = StyleSheet.create({
   segmented: { flexDirection: "row", borderRadius: 10, padding: 3, gap: 3 },
   segment: { flex: 1, minHeight: 48, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   segmentText: { fontSize: 14 },
+  field: { gap: 6 },
+  fieldLabel: { fontSize: 15, fontFamily: fonts.semiBold },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: 48, fontSize: 16, fontFamily: fonts.sans },
+  inputLong: { minHeight: 110, paddingVertical: 10, textAlignVertical: "top" },
+  select: { flexDirection: "row", alignItems: "center", gap: 8 },
+  selectText: { flex: 1, fontSize: 16, fontFamily: fonts.sans },
+  options: { maxHeight: 420 },
+  option: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  optionText: { fontSize: 16, fontFamily: fonts.medium },
+  clock: { fontSize: 30, fontFamily: fonts.display },
+  units: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+  unit: { flexDirection: "row", alignItems: "center", gap: 10 },
+  step: { width: 48, height: 48, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   scrim: { flex: 1 },
   sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 10, gap: 12 },
   sheetHandle: { width: 44, height: 5, borderRadius: 3, alignSelf: "center" },
