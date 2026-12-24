@@ -42,7 +42,7 @@ export function UsageNow({ usage, cost, open }: { usage: ServiceUsage; cost?: st
 }
 
 const USAGE_MS = 5 * 60_000;
-/** Reads one service's usage when a chat opens, when its work starts or ends, and every few minutes in between. */
+/** Reads one service's usage when a chat opens, when its work starts or ends, and every few minutes while the window shows. */
 export function ComposerUsage({ api, service, working, open }: { api: DesktopApi; service: string; working: boolean; open: () => void }) {
   const [shown, setShown] = useState<{ usage: ServiceUsage; cost?: string }>();
   useEffect(() => {
@@ -52,12 +52,12 @@ export function ComposerUsage({ api, service, working, open }: { api: DesktopApi
       if (!usage) return;
       const { days, rows } = usage.limits.length ? { days: [], rows: [] } : await api.spending();
       const today = totalOf(rows.filter((row) => row.day === days.at(-1) && (row.service ?? row.provider) === service));
-      if (current) setShown((last) => ({ usage: keepLimits(last?.usage, usage), ...(today.cost > 0 && { cost: costText(today) }) }));
+      if (current) setShown((last) => ({ usage: keepLimits(last?.usage, usage, Date.now()), ...(today.cost > 0 && { cost: costText(today) }) }));
     };
     // A read that fails keeps the last numbers for this service; the Usage page says what went wrong.
     const attempt = () => void read().catch(() => {});
     attempt();
-    const timer = setInterval(attempt, USAGE_MS);
+    const timer = setInterval(() => { if (!document.hidden) attempt(); }, USAGE_MS);
     return () => { current = false; clearInterval(timer); };
   }, [api, service, working]);
   return shown?.usage.id === service ? <UsageNow {...shown} open={open} /> : null;

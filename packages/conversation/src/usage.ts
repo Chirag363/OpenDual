@@ -29,8 +29,8 @@ export function usageRows({ limits, amounts, tokens }: ServiceUsage, now: number
   if (limits.length) return limits.map(({ minutes, usedPercent, resetsAt }) => ({ label: limitName(minutes), value: `${100 - Math.round(usedPercent)}% left`, note: resetText(resetsAt, now) }));
   return amounts.some(({ label }) => label.startsWith("Spent")) ? amounts : [...amounts, { label: "Used today", value: cost ?? `${compact.format(tokens.today)} tokens` }];
 }
-/** What to show after another read: one that could not reach the plan has no limits, and does not replace those known. */
-export const keepLimits = (last: ServiceUsage | undefined, next: ServiceUsage): ServiceUsage =>
-  last?.id === next.id && last.limits.length && !next.limits.length ? last : next;
+/** What to show after another read: one that could not reach the plan has no limits, and does not replace those known until one starts over. */
+export const keepLimits = (last: ServiceUsage | undefined, next: ServiceUsage, now: number): ServiceUsage =>
+  last?.id === next.id && last.limits.length && !next.limits.length && last.limits.every(({ resetsAt }) => resetsAt === null || resetsAt > now) ? last : next;
 /** Little is left of a limit, so it is worth a second look. */
 export const usageLow = ({ limits }: ServiceUsage): boolean => limits.some(({ usedPercent }) => usedPercent >= 80);

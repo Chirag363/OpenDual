@@ -50,8 +50,9 @@ it("opens from beside the message box what is left of a plan, or of an API key a
   const key = { ...usage, limits: [] };
   const rows = (of: Parameters<typeof usageRows>[0], cost?: string) => usageRows(of, 0, cost).map(({ label, value }) => `${label} ${value}`);
   expect(rows(key)).toEqual(["Used today 1.5K tokens"]);
-  expect(keepLimits(usage, key)).toBe(usage);
-  expect(keepLimits(usage, { ...key, id: "deepseek" }).id).toBe("deepseek");
+  expect(keepLimits(usage, key, 0)).toBe(usage);
+  expect(keepLimits({ ...usage, limits: [{ minutes: 300, usedPercent: 88, resetsAt: 1 }] }, key, 2)).toBe(key);
+  expect(keepLimits(usage, { ...key, id: "deepseek" }, 0).id).toBe("deepseek");
   expect(rows(key, "About $0.42")).toEqual(["Used today About $0.42"]);
   expect(rows({ ...key, amounts: [{ label: "Credits left", value: "$4.20" }] })).toEqual(["Credits left $4.20", "Used today 1.5K tokens"]);
   expect(rows({ ...key, amounts: [{ label: "Left on this key", value: "$9.00" }, { label: "Spent today", value: "$0.40" }] })).toEqual(["Left on this key $9.00", "Spent today $0.40"]);

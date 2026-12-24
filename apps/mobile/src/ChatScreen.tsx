@@ -258,7 +258,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, minHeight: 48, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
         <Text style={{ flex: 1, color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
-        {!unpaired && <ChatUsage key={id} client={client} conversationId={id} again={`${modelChanges}:${active?.id ?? ""}`} />}
+        {!unpaired && <ChatUsage key={`${id}:${modelChanges}`} client={client} conversationId={id} again={active?.id} />}
         <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
       </View>
       {problem ? (
@@ -399,14 +399,14 @@ function UserAttachments({ attachments }: { attachments: readonly Attachment[] }
 }
 
 /** A button that opens what is left of the AI service this chat uses. `again` changes when it is worth another look. */
-function ChatUsage({ client, conversationId, again }: { client: CompanionClient; conversationId: string; again: string }) {
+function ChatUsage({ client, conversationId, again }: { client: CompanionClient; conversationId: string; again: string | undefined }) {
   const { tokens } = useTheme();
   const [usage, setUsage] = useState<ServiceUsage>();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let current = true;
     // One that fails, or a computer too old to be asked about one chat, leaves it as it was. The Usage page says why.
-    void client.call({ op: "usage", conversationId }).then(([found]) => { if (current && found) setUsage((last) => keepLimits(last, found)); }).catch(() => {});
+    void client.call({ op: "usage", conversationId }).then(([found]) => { if (current && found) setUsage((last) => keepLimits(last, found, Date.now())); }).catch(() => {});
     return () => { current = false; };
   }, [client, conversationId, again]);
   if (!usage) return null;
