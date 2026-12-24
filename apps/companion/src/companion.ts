@@ -283,7 +283,12 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         }, "PUT");
         return {};
       }
-      case "usage": return companionResults.usage.parse(await client.request("/v1/services/usage", serviceUsageSchema));
+      case "usage": {
+        const chat = request.conversationId && await chatModelOf(client, request.conversationId);
+        const only = chat && (chat.own ?? chat.usual).service.id;
+        const usage = companionResults.usage.parse(await client.request(`/v1/services/usage${only ? `?service=${encodeURIComponent(only)}` : ""}`, serviceUsageSchema));
+        return only ? usage.filter(({ id }) => id === only) : usage;
+      }
       case "team": return client.request(`/v1/runs/${request.runId}/team`, teamPartsSchema);
       case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {

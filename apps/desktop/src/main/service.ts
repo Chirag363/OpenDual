@@ -246,7 +246,10 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     folders: () => control("folders"),
     credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),
     modelServices: () => supervisor.client().then((client) => newer(client.request("/v1/services", modelServicesSchema))),
-    serviceUsage: () => supervisor.client().then((client) => newer(client.request("/v1/services/usage", serviceUsageSchema))),
+    serviceUsage: (service?: unknown) => {
+      const only = service === undefined ? "" : `?service=${encodeURIComponent(z.string().max(100).parse(service))}`;
+      return supervisor.client().then((client) => newer(client.request(`/v1/services/usage${only}`, serviceUsageSchema)));
+    },
     team: (runId: unknown) => { const id = idSchema.parse(runId); return supervisor.client().then((client) => newer(client.request(`/v1/runs/${id}/team`, teamPartsSchema))); },
     async models(provider: unknown, baseUrl?: unknown) {
       const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });

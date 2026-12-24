@@ -264,4 +264,6 @@ it("reports how much of the ChatGPT plan is used", async () => {
     limits: [{ minutes: 300, usedPercent: 42, resetsAt: 1_800_000_000_000 }, { minutes: 10_080, usedPercent: 7, resetsAt: null }],
     amounts: [{ label: "Extra credits", value: "12.5" }],
   });
+  expect((await app.json("/v1/services/usage?service=codex", serviceUsageSchema)).map(({ id }) => id)).toEqual(["codex"]);
+  expect(await app.json("/v1/services/usage?service=deepseek", serviceUsageSchema)).toEqual([]);
 });

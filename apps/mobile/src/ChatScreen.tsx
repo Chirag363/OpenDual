@@ -1,8 +1,8 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, words, workSteps, type Thread,
+  ALLOW_ALL_NOTE, approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, keepLimits, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, usageDetail, usageLow, usageNow, words, workSteps, type Thread,
 } from "@opendual/conversation";
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type TeamPart } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type ServiceUsage, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
 import { ArrowLeft, Check, Copy, FileText, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
@@ -52,6 +52,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   const [attachProblem, setAttachProblem] = useState("");
   const [attaching, setAttaching] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [modelChanges, setModelChanges] = useState(0);
   const cursor = useRef(0);
   const unpairedRef = useRef(false);
   const list = useRef<FlatList<Run>>(null);
@@ -257,7 +258,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, minHeight: 48, backgroundColor: tokens.surface, borderBottomColor: tokens.line, borderBottomWidth: 1 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: live ? tokens.live : unreachable ? tokens.warn : tokens.lineStrong }} />
         <Text style={{ flex: 1, color: tokens.text2, fontSize: 13, fontFamily: fonts.sans }}>{statusText}</Text>
-        <ChatModel client={client} conversationId={id} name={counterpart.name} />
+        <ChatModel client={client} conversationId={id} name={counterpart.name} changed={() => setModelChanges((count) => count + 1)} />
       </View>
       {problem ? (
         <Banner tone={unpaired || unreachable ? "error" : "warn"} text={problem}
@@ -276,6 +277,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
+          {!unpaired && <ChatUsage key={id} client={client} conversationId={id} again={`${modelChanges}:${active?.id ?? ""}`} />}
           {attaching ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 8 }} accessibilityLiveRegion="polite">
               <ActivityIndicator size="small" color={tokens.text2} />
@@ -394,6 +396,21 @@ function UserAttachments({ attachments }: { attachments: readonly Attachment[] }
         ))}
     </View>
   );
+}
+
+/** What is left of the AI service this chat uses, right above the message box. `again` changes when it is worth another look. */
+function ChatUsage({ client, conversationId, again }: { client: CompanionClient; conversationId: string; again: string }) {
+  const { tokens } = useTheme();
+  const [usage, setUsage] = useState<ServiceUsage>();
+  useEffect(() => {
+    let current = true;
+    // One that fails, or a computer too old to be asked about one chat, leaves the line as it was. The Usage page says why.
+    void client.call({ op: "usage", conversationId }).then(([found]) => { if (current && found) setUsage((last) => keepLimits(last, found)); }).catch(() => {});
+    return () => { current = false; };
+  }, [client, conversationId, again]);
+  if (!usage) return null;
+  return <Text accessibilityLabel={`${usage.name}: ${usageDetail(usage, Date.now())}`} numberOfLines={1}
+    style={{ color: usageLow(usage) ? tokens.warn : tokens.text2, fontSize: 12, lineHeight: 18, fontFamily: fonts.sans, paddingBottom: 6, paddingHorizontal: 4 }}>{usageNow(usage)}</Text>;
 }
 
 /** Who does what in a request that was shared out. Each part opens the chat it is done in, where its questions are. */

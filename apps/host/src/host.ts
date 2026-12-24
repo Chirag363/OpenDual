@@ -962,7 +962,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     }
     if (collection === "services" && id === undefined && method === "GET") return respond(response, 200, services());
     if (collection === "services" && id === "usage" && action === undefined && method === "GET") {
-      return respond(response, 200, await serviceUsage(services(), store.spending(USAGE_DAYS, Date.now()), {
+      const only = url.searchParams.get("service");
+      return respond(response, 200, await serviceUsage(services().filter((service) => only === null || service.id === only), store.spending(USAGE_DAYS, Date.now()), {
         keyFor: openaiKeyFor,
         chatGpt: async () => {
           const command = await codexCommand();

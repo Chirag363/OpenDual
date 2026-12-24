@@ -10,10 +10,12 @@ import { fonts, useTheme } from "./theme";
 const label = (id: string) => id === "default" ? "Automatic" : id;
 type Service = CallResult<"modelServices">[number];
 
-export function ChatModel({ client, conversationId, name }: {
+export function ChatModel({ client, conversationId, name, changed }: {
   client: CompanionClient; conversationId: string;
   /** The bot in this chat. */
   name: string;
+  /** Another model answers from now on. */
+  changed?: () => void;
 }) {
   const { tokens } = useTheme();
   const [open, setOpen] = useState(false);
@@ -53,7 +55,7 @@ export function ChatModel({ client, conversationId, name }: {
   }, [shownId, client]);
 
   async function choose(choice: { service: string; modelId: string } | null) {
-    if (await act(() => client.call({ op: "setChatModel", conversationId, choice }), "Could not change the model.")) setOpen(false);
+    if (await act(() => client.call({ op: "setChatModel", conversationId, choice }), "Could not change the model.")) { setOpen(false); changed?.(); }
   }
 
   const ownHere = own && own.service.id === shownId ? own.modelId : undefined;

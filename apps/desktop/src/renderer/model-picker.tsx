@@ -23,6 +23,10 @@ function providersOnly(settings: Settings): ModelService[] {
   ];
 }
 
+/** The service that answers in a chat: the one chosen for it, else its bot's own, else the one in Settings. */
+export const serviceIn = (profile: CounterpartProfile, model: ConfiguredModel | undefined, settings: Settings) =>
+  presetOf(serviceOf(model ?? (profile.model.kind === "configured" ? profile.model : undefined), settings));
+
 /** Provider and model choices attached to the composer. Selection applies to this chat by default. */
 export function ModelPicker({ api, profile, chat, settings, working, savedChat, savedProfile, reload, openSettings, pendingModel, savedPending }: {
   api: DesktopApi;
@@ -39,7 +43,7 @@ export function ModelPicker({ api, profile, chat, settings, working, savedChat, 
 }) {
   const own = profile.model.kind === "configured" ? profile.model : undefined;
   const selected = pendingModel ?? chat?.model ?? own;
-  const selectedService = presetOf(serviceOf(selected, settings));
+  const selectedService = serviceIn(profile, pendingModel ?? chat?.model, settings);
   const [open, setOpen] = useState(false);
   const [services, setServices] = useState<ModelService[]>();
   const [service, setService] = useState(selectedService.id);

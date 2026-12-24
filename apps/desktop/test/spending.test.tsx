@@ -1,8 +1,8 @@
-import { limitName } from "@opendual/conversation";
+import { keepLimits, limitName, usageNow } from "@opendual/conversation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Spending } from "@opendual/protocol";
-import { UsageCard } from "../src/renderer/usage.tsx";
+import { UsageCard, UsageNow } from "../src/renderer/usage.tsx";
 import { costText, DailyChart } from "../src/renderer/spending.tsx";
 import { byModel, costOf, roundUp, spendingCsv, totalOf } from "../src/shared/spending.ts";
 
@@ -37,6 +37,22 @@ it("draws one bar a day, scaled to the busiest", () => {
   expect(html.match(/class="spend-day"/g)).toHaveLength(3);
   expect(html).toMatch(/height:55(\.0+\d)?%/);
   expect(html).toContain("busiest day");
+});
+
+it("says beside the message box what is left of a plan, or of an API key and what it used today", () => {
+  const usage = { id: "codex", name: "ChatGPT subscription", note: null, tokens: { today: 1_500, month: 9_000 }, amounts: [],
+    limits: [{ minutes: 300, usedPercent: 41.6, resetsAt: null }, { minutes: 10_080, usedPercent: 7, resetsAt: null }] };
+  const plan = renderToStaticMarkup(<UsageNow usage={usage} open={() => {}} />);
+  expect(plan).toContain(">5-hour 58% left · Weekly 93% left<");
+  expect(plan).not.toContain("composer-usage-low");
+  expect(renderToStaticMarkup(<UsageNow usage={{ ...usage, limits: [{ minutes: 300, usedPercent: 88, resetsAt: null }] }} open={() => {}} />)).toContain("composer-usage-low");
+  const key = { ...usage, limits: [] };
+  expect(usageNow(key)).toBe("1.5K tokens today");
+  expect(keepLimits(usage, key)).toBe(usage);
+  expect(keepLimits(usage, { ...key, id: "deepseek" }).id).toBe("deepseek");
+  expect(usageNow(key, "About $0.42")).toBe("About $0.42 today");
+  expect(usageNow({ ...key, amounts: [{ label: "Credits left", value: "$4.20" }] })).toBe("Credits left $4.20 · 1.5K tokens today");
+  expect(usageNow({ ...key, amounts: [{ label: "Left on this key", value: "$9.00" }, { label: "Spent today", value: "$0.40" }, { label: "Spent this month", value: "$3.00" }] })).toBe("Left on this key $9.00 · Spent today $0.40");
 });
 
 it("shows a plan's limits, credits and tokens in words", () => {

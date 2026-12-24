@@ -13,7 +13,7 @@ import { MessageActions } from "./message-actions.tsx";
 import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
-import { ModelPicker } from "./model-picker.tsx";
+import { ModelPicker, serviceIn } from "./model-picker.tsx";
 import { PanelEdge, ROOMY_WIDTH, savedPanelWidth, savePanelWidth } from "./panel-edge.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
@@ -23,6 +23,7 @@ import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { TeamCard } from "./team-card.tsx";
+import { ComposerUsage } from "./usage.tsx";
 import { WorkSteps } from "./work-steps.tsx";
 import { ConnectCards } from "./connect-card.tsx";
 import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, askedTeam, offeredConnections, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
@@ -597,6 +598,7 @@ export function App({ api }: { api: DesktopApi }) {
                   pendingModel={draftModels[draftKey]} savedPending={(model) => setDraftModels((items) => ({ ...items, [draftKey]: model ?? undefined }))}
                   savedProfile={changed} reload={reload} openSettings={() => setSettingsOpen("model")}
                   savedChat={(saved) => { setDraftModels((items) => ({ ...items, [saved.id]: undefined })); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
+                {me && settings && <ComposerUsage api={api} service={serviceIn(me, draftModels[draftKey] ?? chat?.model, settings).id} working={Boolean(active)} open={() => setSettingsOpen("spending")} />}
               </div>
               <div className="compose-actions">
                 {active && <button type="button" className="button button-line" disabled={stopping} onClick={() => void stop(active)}><Square aria-hidden="true" />Stop</button>}

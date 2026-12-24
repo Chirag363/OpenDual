@@ -62,7 +62,8 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("serviceModels"), service: serviceId }),
   z.strictObject({ ...sealed, op: z.literal("setChatModel"), conversationId: idSchema, choice: z.strictObject({ service: serviceId, modelId: configuredModelSchema.shape.modelId }).nullable() }),
   // What is left of each service, by name. Its address and its key stay on the computer.
-  z.strictObject({ ...sealed, op: z.literal("usage") }),
+  // With a chat, only the service that answers there. A computer from before that refuses the field.
+  z.strictObject({ ...sealed, op: z.literal("usage"), conversationId: idSchema.optional() }),
   // Who does what in a request a bot shared out.
   z.strictObject({ ...sealed, op: z.literal("team"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("inbox") }),

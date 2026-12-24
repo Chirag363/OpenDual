@@ -76,6 +76,10 @@ it("shows the chat's model by name, and picks another one by service", async () 
     await phone.press(/^AI model for this chat: maker\/large-1/);
     await phone.press(/^Trips’s usual model/);
     await phone.sees(/^small-1\s*$/);
+    // Above the message box: the service this chat uses, with what it used today.
+    const bot = (await client.counterparts())!.counterparts[0]!;
+    const screen = await mount(<ChatScreen client={client} conversation={conversation} counterpart={bot} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+    await screen.sees("0 tokens today");
   } finally {
     models.close();
     models.closeAllConnections();

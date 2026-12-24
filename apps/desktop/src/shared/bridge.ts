@@ -79,7 +79,8 @@ export interface DesktopApi {
   prompt(id: string): Promise<PromptPreview>;
   spending(): Promise<Spending>;
   /** What is left of each AI service. Null on a server from before it could tell. */
-  serviceUsage(): Promise<ServiceUsage[] | null>;
+  /** Every service, or only the one named. A server from before that could be asked answers with every one. */
+  serviceUsage(service?: string): Promise<ServiceUsage[] | null>;
   /** Who does what in a request a bot shared out. Null when the server is older than the app. */
   team(runId: string): Promise<TeamPart[] | null>;
   /** Live behaviour eval runs on this computer, newest first. */

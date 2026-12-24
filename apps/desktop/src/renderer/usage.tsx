@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { limitName, resetText, tokensText } from "@opendual/conversation";
+import { keepLimits, limitName, resetText, tokensText, usageDetail, usageLow, usageNow } from "@opendual/conversation";
 import type { ServiceUsage } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
+import { totalOf } from "../shared/spending.ts";
 import { Logo } from "./logo.tsx";
 import { SkeletonRows } from "./skeleton.tsx";
+import { costText } from "./spending.tsx";
 
 /** One service: its limits as bars, its credits, and what OpenDual used of it. */
 export function UsageCard({ usage, now }: { usage: ServiceUsage; now: number }) {
@@ -22,6 +24,34 @@ export function UsageCard({ usage, now }: { usage: ServiceUsage; now: number }) 
     {usage.note && <p className="settings-note">{usage.note}</p>}
     <p className="settings-note">OpenDual: {tokensText(usage.tokens)}</p>
   </article>;
+}
+
+/** What is left of the service this chat uses, beside the message box. The full page is one press away. */
+export function UsageNow({ usage, cost, open }: { usage: ServiceUsage; cost?: string; open: () => void }) {
+  return <button type="button" className={`composer-usage ${usageLow(usage) ? "composer-usage-low" : ""}`} title={`${usage.name}\n${usageDetail(usage, Date.now(), cost)}`}
+    aria-label={`${usage.name}: ${usageNow(usage, cost)}. Open usage`} onClick={open}>{usageNow(usage, cost)}</button>;
+}
+
+const USAGE_MS = 5 * 60_000;
+/** Reads one service's usage when a chat opens, when its work starts or ends, and every few minutes in between. */
+export function ComposerUsage({ api, service, working, open }: { api: DesktopApi; service: string; working: boolean; open: () => void }) {
+  const [shown, setShown] = useState<{ usage: ServiceUsage; cost?: string }>();
+  useEffect(() => {
+    let current = true;
+    const read = async () => {
+      const usage = (await api.serviceUsage(service))?.find(({ id }) => id === service);
+      if (!usage) return;
+      const { days, rows } = usage.limits.length ? { days: [], rows: [] } : await api.spending();
+      const today = totalOf(rows.filter((row) => row.day === days.at(-1) && (row.service ?? row.provider) === service));
+      if (current) setShown((last) => ({ usage: keepLimits(last?.usage, usage), ...(today.cost > 0 && { cost: costText(today) }) }));
+    };
+    // A read that fails keeps the last numbers for this service; the Usage page says what went wrong.
+    const attempt = () => void read().catch(() => {});
+    attempt();
+    const timer = setInterval(attempt, USAGE_MS);
+    return () => { current = false; clearInterval(timer); };
+  }, [api, service, working]);
+  return shown?.usage.id === service ? <UsageNow {...shown} open={open} /> : null;
 }
 
 /** What is left of every AI service that is set up, read when the page opens and on Refresh. */
