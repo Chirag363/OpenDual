@@ -180,7 +180,7 @@ export function useLeave(changed: boolean, leave: () => void): { back: () => voi
     sheet: (
       <BottomSheet visible={asking} title="Leave without saving?" onClose={() => setAsking(false)}>
         <Button label="Keep writing" onPress={() => setAsking(false)} />
-        <Button label="Leave" variant="secondary" onPress={leave} />
+        <Button label="Leave" variant="secondary" onPress={() => { setAsking(false); leave(); }} />
       </BottomSheet>
     ),
   };

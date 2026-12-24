@@ -6,7 +6,7 @@ import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Avatar } from "./Avatar";
 import { AreaField, lines, nameProblem } from "./BotForm";
-import { Banner, Button, Card, ErrorState, Field, Header, ListRow, SkeletonRows, useBack } from "./components";
+import { Banner, Button, Card, ErrorState, Field, Header, ListRow, SkeletonRows, useLeave } from "./components";
 import { profileOf, type ConversationsData } from "./ConversationsScreen";
 import { errorText, useRemote } from "./remote";
 import type { SetupDone } from "./SetupScreen";
@@ -14,6 +14,8 @@ import { fonts, useTheme } from "./theme";
 
 type Job = SetupChoices["jobs"][number];
 const own: Job = { id: "custom", role: "Something else", description: "Describe the job yourself.", firstTask: "Help me define what I want you to handle." };
+
+const suggested = (job: Job) => job === own ? "" : job.role;
 
 export function AddBotScreen({ client, data, onDone, onBack }: {
   client: CompanionClient; data: ConversationsData; onDone: (done: SetupDone) => void; onBack: () => void;
@@ -34,12 +36,11 @@ export function AddBotScreen({ client, data, onDone, onBack }: {
   const [id, setId] = useState(randomUUID);
   const [creating, setCreating] = useState(false);
   const [failed, setFailed] = useState("");
-  const back = () => { if (creating) return; if (job) setJob(undefined); else onBack(); };
-  useBack(back);
+  const { back, sheet } = useLeave(!!job && (!!handles.trim() || name !== suggested(job)), () => { if (creating) return; if (job) setJob(undefined); else onBack(); });
 
   function choose(next: Job) {
     setJob(next);
-    setName(next === own ? "" : next.role);
+    setName(suggested(next));
     setHandles("");
     setFailed("");
     setId(randomUUID());
@@ -106,6 +107,7 @@ export function AddBotScreen({ client, data, onDone, onBack }: {
           </>}
         </ScrollView>
       )}
+      {sheet}
     </View>
   );
 }

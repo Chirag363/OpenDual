@@ -38,19 +38,22 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
   const [problem, setProblem] = useState("");
   const made = useRef<{ bot: string; id: string }>(undefined); // a chat made by a try that then failed is used again
   const timeZone = editing?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const cron = repeat === CUSTOM && editing ? editing.cron : scheduleFor(clock, repeat);
+  // The saved one is kept as written while the picker still shows it: "0 09" and "0 9" are the same time.
+  const cron = editing && (repeat === CUSTOM || (clock === picked?.clock && repeat === picked.repeat)) ? editing.cron : scheduleFor(clock, repeat);
   /** What an edit sends: only what differs, so an older form cannot bring back what was changed elsewhere since. */
   const changes = {
     ...(name.trim() && name.trim() !== editing?.name && { name: name.trim() }),
     ...(prompt.trim() !== editing?.prompt && { prompt: prompt.trim() }),
     ...(cron !== editing?.cron && { cron }),
   };
-  const { back, sheet } = useLeave(editing ? Object.keys(changes).length > 0 : !!name.trim() || typed !== undefined, () => { if (!busy) onCancel(); });
+  const [timed, setTimed] = useState(false);
+  const { back, sheet } = useLeave(editing ? Object.keys(changes).length > 0 : !!name.trim() || typed !== undefined || timed || bot !== who, () => { if (!busy) onCancel(); });
 
   useEffect(() => {
     if (editing) return;
     let live = true;
     setChats(undefined);
+    setProblem("");
     setChat(NEW_CHAT);
     void client.call({ op: "conversations", ...(bot !== DEFAULT_COUNTERPART_ID && { counterpartId: bot }) }).then((found) => {
       if (!live) return;
@@ -107,9 +110,9 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
             options={[...(chats ?? []).map((item) => ({ value: item.id, label: item.title })), { value: NEW_CHAT, label: "A new chat" }]} />
         </>}
         <Field label="What should happen?" multiline value={prompt} maxLength={16_000} onChangeText={setTyped} />
-        <Select label="Repeat" value={repeat} onChange={setRepeat}
+        <Select label="Repeat" value={repeat} onChange={(next) => { setRepeat(next); setTimed(true); }}
           options={[...repeats, ...(editing && !picked ? [{ value: CUSTOM, label: plainSchedule(editing.cron) }] : [])]} />
-        {repeat !== CUSTOM && <TimeField label="Time" value={clock} onChange={setClock} />}
+        {repeat !== CUSTOM && <TimeField label="Time" value={clock} onChange={(next) => { setClock(next); setTimed(true); }} />}
         {note(`Times are for ${timeZone.replaceAll("_", " ")}.`)}
         {note(editing ? "It keeps running in the same chat and may do what it could before."
           : "It drafts in its chat without opening apps or files. To let it use the project folder, make it on your computer.")}

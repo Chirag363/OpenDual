@@ -78,3 +78,21 @@ it("asks before a draft is lost, and saves only what the owner changed", async (
   expect(await saved()).toMatchObject({ name: "Monday summary", prompt: "Summarize in two lines.", cron: "0 8 * * 1" });
   expect(writing).toHaveBeenLastCalledWith(false);
 });
+
+it("opens and closes an untouched automation without asking, and makes one when chats do not load", async () => {
+  const { host, client } = await computer();
+  const chat = await client.call({ op: "createConversation", title: "Plans" });
+  await client.call({ op: "createAutomation", conversationId: chat.id, name: "Weekly", prompt: "Summarize.", cron: "0 08 * * 1", timeZone: "UTC" });
+  const flaky = { ...client, call: ((input: Parameters<typeof client.call>[0]) =>
+    input.op === "conversations" ? Promise.reject(new Error("The connection dropped.")) : client.call(input)) as typeof client.call };
+  const screen = await mount(<AutomationsScreen client={flaky} data={data} onOpen={vi.fn()} />);
+  await screen.press(/^Weekly\./);
+  await screen.press("Edit");
+  await screen.back();
+  await screen.press("New automation");
+  await screen.sees("The connection dropped.");
+  await screen.type("Name", "Daily");
+  await screen.press("Save automation");
+  await screen.sees(/Daily[\s\S]*Every day at/);
+  expect(await host.request("/v1/routines", routineOverviewSchema)).toHaveLength(2);
+});
