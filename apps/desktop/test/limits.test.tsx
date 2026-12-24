@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { AuditEntry } from "@opendual/protocol";
-import { auditNote, auditTitle, refresh } from "../src/renderer/audit.tsx";
+import { auditNote, auditTitle } from "@opendual/conversation";
+import { refresh } from "../src/renderer/audit.tsx";
 import { folderOf } from "../src/renderer/standing.tsx";
 
 const id = "11111111-1111-4111-8111-111111111111";
