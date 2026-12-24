@@ -23,8 +23,8 @@ import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
-import { ConnectCards, offeredConnections } from "./connect-card.tsx";
-import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
+import { ConnectCards } from "./connect-card.tsx";
+import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, offeredConnections, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
 const SEEN_KEY = "opendual.seen";

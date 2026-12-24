@@ -1,6 +1,6 @@
 // What a bot did, in words: its steps in a chat and its action history, the same on the desktop and the phone.
-import type { AuditEntry } from "@opendual/protocol";
-import { connectChoices } from "@opendual/protocol/connect";
+import type { AuditEntry, StreamEvent } from "@opendual/protocol";
+import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
 import { appAction, approvalTitle, siteOf } from "./counterpart.ts";
 import { words } from "./text.ts";
 
@@ -72,3 +72,84 @@ export function auditNote(entry: AuditEntry): { text: string; warn: boolean } {
 const started: Record<string, string> = { schedule: "Automation", connector: "App event", hand_off: "Live conversation" };
 /** What started it, when that was not the owner. */
 export const auditOrigin = ({ origin }: AuditEntry): string | undefined => started[origin];
+
+export interface Step {
+  id: string;
+  label: string;
+  detail?: string;
+  state: "running" | "done" | "failed" | "asking" | "declined";
+}
+
+/** What the counterpart did in one run, in order: each tool call, with its outcome. */
+export function workSteps(events: readonly StreamEvent[], runId: string, waiting = false): Step[] {
+  const steps = new Map<string, Step>();
+  for (const { runId: owner, data } of events) {
+    if (owner !== runId || data.type !== "harness.event") continue;
+    const item = data.event;
+    if (item.type === "tool.call") {
+      steps.set(item.callId, { id: item.callId, label: stepLabel(item.tool, item.input), state: "running" });
+    } else if (item.type === "policy.decision") {
+      const step = steps.get(item.callId);
+      if (!step) continue;
+      if (item.result !== "approved" && item.result !== "allowed") { step.state = "declined"; step.detail = words(item.result); }
+    } else if (item.type === "tool.result") {
+      const step = steps.get(item.callId);
+      if (step && step.state !== "declined") step.state = item.isError ? "failed" : "done";
+    }
+  }
+  const list = [...steps.values()];
+  // The policy event comes only after the owner answers, so a pending approval marks the call still running.
+  const last = list.findLast(({ state }) => state === "running");
+  if (waiting && last) last.state = "asking";
+  return list;
+}
+
+export interface GroupedStep {
+  id: string;
+  label: string;
+  rawLabel: string;
+  count: number;
+  detail?: string;
+  state: Step["state"];
+}
+
+/** Hide internal connector account aliases (such as `gmail_name-name`) in the compact step list. */
+export function compactStepLabel(label: string): string {
+  return label
+    .replace(/\s+\[[a-z0-9]+_[a-z0-9-]+\]/gi, "")
+    .replace(/\s+in\s+[a-z0-9]+_[a-z0-9-]+/gi, "")
+    .replace(/\s+\([a-z0-9]+_[a-z0-9-]+\)/gi, "")
+    .trim();
+}
+
+/** Group identical repeated steps: "Searched Gmail, 3 times". */
+export function groupSteps(steps: readonly Step[]): GroupedStep[] {
+  const groups: GroupedStep[] = [];
+  for (const step of steps) {
+    const label = compactStepLabel(step.label);
+    const existing = groups.find((g) => g.label === label && g.state === step.state && g.detail === step.detail);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      groups.push({ id: step.id, label, rawLabel: step.label, count: 1, detail: step.detail, state: step.state });
+    }
+  }
+  return groups;
+}
+
+export const connectionKey = (item: Connectable) => item.kind === "app" ? `app ${item.app.slug}` : `server ${item.server.name}`;
+
+/** What the Dual offered to connect in one run, each once. A call that was refused or failed offers nothing. */
+export function offeredConnections(events: readonly StreamEvent[], runId: string): Connectable[] {
+  const calls = new Map<string, unknown>();
+  const offered = new Map<string, Connectable>();
+  for (const { runId: owner, data } of events) {
+    if (owner !== runId || data.type !== "harness.event") continue;
+    const item = data.event;
+    if (item.type === "tool.call" && item.tool === CONNECT_APP) calls.set(item.callId, item.input);
+    if (item.type === "tool.result" && !item.isError && calls.has(item.callId)) {
+      for (const choice of connectChoices(calls.get(item.callId)).found) offered.set(connectionKey(choice), choice);
+    }
+  }
+  return [...offered.values()];
+}

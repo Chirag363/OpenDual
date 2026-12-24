@@ -1,7 +1,6 @@
 import type { StreamEvent } from "@opendual/protocol";
 import { expect, it } from "vitest";
-import { offeredConnections } from "../src/renderer/connect-card.tsx";
-import { stepLabel } from "@opendual/conversation";
+import { offeredConnections, stepLabel } from "@opendual/conversation";
 
 const events = (...items: object[]) => items.map((event, index) => ({ id: index, runId: "run", data: { type: "harness.event", event } }) as unknown as StreamEvent);
 const offer = (callId: string, input: unknown, isError = false) => [
