@@ -51,8 +51,20 @@ function browserEnvironment(): Record<string, string> {
   return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => needed.test(entry[0]) && entry[1] !== undefined));
 }
 
+/**
+ * What stays off in Edge. It would sign a bot in to the Microsoft account of whoever uses this computer, and open its list
+ * of downloads as a tab. Only the last such list counts, so Playwright's own follows; a test compares the two.
+ */
+const EDGE_OFF = [
+  "msImplicitSignin", "msDownloadsHub",
+  "AvoidUnnecessaryBeforeUnloadCheckSync", "DestroyProfileOnBrowserClose", "HttpsUpgrades", "HttpsFirstBalancedModeAutoEnable", "LensOverlay", "MediaRouter",
+  "PaintHolding", "SuppressFullscreenFromUnfocusedView", "ThirdPartyStoragePartitioning", "AvoidCorsURLLoaderRestartOnRedirect", "TcpPortRandomizationWin",
+  "OptimizationHints", "NetworkTimeServiceQuerying", "AimEnabled", "PreconnectToSearch", "msForceBrowserSignIn", "msEdgeUpdateLaunchServicesPreferredVersion",
+];
+
 /** How every browser here starts. The host closes its browsers itself; Playwright would end the whole process. */
 export const launchSettings = (path: string) => ({
+  args: /msedge|microsoft.edge/i.test(path) ? [`--disable-features=${EDGE_OFF.join(",")}`] : [],
   executablePath: path, headless: true, chromiumSandbox: true, env: browserEnvironment(), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
 });
 
@@ -270,14 +282,15 @@ export class Browsers {
     const { chromium } = await import("playwright-core");
     const proxy = await guardedProxy({ allowPrivateNetwork: this.allowPrivateNetwork });
     let context: BrowserContext;
+    const settings = launchSettings(this.path);
     try {
       const profile = this.folder(bot, "profile");
       mkdirSync(profile, { recursive: true });
       context = await chromium.launchPersistentContext(profile, {
-        ...launchSettings(this.path), viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
+        ...settings, viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
         // Chromium skips a proxy for this computer's own addresses unless told not to.
         proxy: { server: proxy.url, bypass: "<-loopback>" },
-        args: ["--webrtc-ip-handling-policy=disable_non_proxied_udp"],
+        args: [...settings.args, "--webrtc-ip-handling-policy=disable_non_proxied_udp"],
       });
     } catch (cause) {
       proxy.close();

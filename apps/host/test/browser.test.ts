@@ -1,7 +1,8 @@
 // A bot's private browser against pages on this computer: what it may reach, press and read, and the owner taking over.
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createSocket } from "node:dgram";
 import { createServer, request } from "node:http";
+import { createRequire } from "node:module";
 import { createServer as tcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import type { Tool } from "@opendual/core/tools";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { guardedProxy } from "../src/browser-proxy.ts";
-import { Browsers, findBrowser, webAddress } from "../src/browser.ts";
+import { Browsers, findBrowser, launchSettings, webAddress } from "../src/browser.ts";
 import { commits, entersCommit, SECRET, type Control } from "../src/browser-controls.ts";
 import { browserTools, withoutValues } from "../src/browser-tools.ts";
 
@@ -70,6 +71,16 @@ async function fixture(allowPrivateNetwork = true) {
   const ref = (page: string, label: string) => new RegExp(`"${label}"[^\\n]*\\[ref=((?:f\\d+)?e\\d+)\\]`).exec(page)?.[1] ?? expect.fail(`no ${label} in ${page}`);
   return { root, browsers, use, ref };
 }
+
+it("keeps Edge from signing a bot in or opening its own tabs, and all that Playwright turns off still off", async () => {
+  const code = await readFile(join(createRequire(import.meta.url).resolve("playwright-core/package.json"), "../lib/coreBundle.js"), "utf8");
+  const playwrights = [.../disabledFeatures = \[(.*?)\]/s.exec(code)![1]!.matchAll(/^\s*"(\w+)"/gm)].map(([, name]) => name);
+  expect(playwrights).toContain("msForceBrowserSignIn");
+  for (const path of ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/microsoft-edge", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]) {
+    expect(launchSettings(path).args[0]!.replace("--disable-features=", "").split(","), "copy Playwright's new list to EDGE_OFF").toEqual(["msImplicitSignin", "msDownloadsHub", ...playwrights]);
+  }
+  expect(launchSettings("/usr/bin/google-chrome").args).toEqual([]);
+});
 
 it("uses Brave when it is there, then Chrome", async () => {
   const folder = await mkdtemp(join(tmpdir(), "opendual-browsers-"));
