@@ -16,7 +16,7 @@ interface Props { client: CompanionClient; data: ConversationsData; bot: PhoneCo
 export function BotMemory({ client, data, bot, onBack }: Props) {
   const { tokens } = useTheme();
   const read = useCallback(() => client.call({ op: "memory", counterpartId: bot.id }), [client, bot.id]);
-  const { value: facts, problem, loading, busy, load, act } = useRemote(read, "Could not load its memory.");
+  const { value: facts, problem, refreshing, busy, load, act } = useRemote(read, "Could not load its memory.");
   const [chosen, setChosen] = useState<string>();
   const [forgetting, setForgetting] = useState(false);
   const fact = facts?.find(({ id }) => id === chosen);
@@ -31,7 +31,7 @@ export function BotMemory({ client, data, bot, onBack }: Props) {
       <Header title="Memory" subtitle={bot.name} onBack={onBack} />
       {problem && facts ? <Banner tone="warn" text={problem} actionLabel="Retry" onAction={() => void load()} /> : null}
       {!facts ? problem ? <ErrorState message={problem} onRetry={() => void load()} /> : <SkeletonRows count={4} /> : (
-        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading && !busy} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
+        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
           {!facts.length && <EmptyState title="No memories yet" body={`Ask ${bot.name} in a chat to remember something.`} />}
           {facts.map((item) => {
             const own = item.owner === bot.id;
@@ -74,7 +74,7 @@ const when = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric"
 export function BotHistory({ client, bot, onOpen, onBack }: Props & { onOpen: (chat: OpenChat) => void }) {
   const { tokens } = useTheme();
   const read = useCallback(() => client.call({ op: "actions", counterpartId: bot.id }), [client, bot.id]);
-  const { value: newest, problem, loading, load } = useRemote(read, "Could not load what it did.");
+  const { value: newest, problem, refreshing, load } = useRemote(read, "Could not load what it did.");
   /** Pages below the newest one. They start again whenever that one is read again, so none are missed in between. */
   const [older, setOlder] = useState<AuditEntry[]>([]);
   const [more, setMore] = useState(false);
@@ -93,7 +93,7 @@ export function BotHistory({ client, bot, onOpen, onBack }: Props & { onOpen: (c
       setOlder((shown) => [...shown, ...page.filter(({ seq }) => seq < (shown.at(-1)?.seq ?? last.seq))]);
       setMore(page.length === PAGE);
     } catch (error) {
-      setFailed(errorText(error, "Could not load older actions."));
+      setFailed(errorText(error, "Could not load older actions.", true));
     } finally {
       setBusy(false);
     }
@@ -106,7 +106,7 @@ export function BotHistory({ client, bot, onOpen, onBack }: Props & { onOpen: (c
       <Header title="What it did" subtitle={bot.name} onBack={onBack} />
       {trouble ? <Banner tone="warn" text={trouble} /> : null}
       {!newest ? problem ? <ErrorState message={problem} onRetry={() => void load()} /> : <SkeletonRows count={5} /> : (
-        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
+        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
           {entries.length ? <Text style={small}>Allowed by your approval rules, unless it says otherwise.</Text>
             : <EmptyState title="Nothing yet" body={`What ${bot.name} saves, sends or changes shows up here.`} />}
           {entries.map((entry) => {

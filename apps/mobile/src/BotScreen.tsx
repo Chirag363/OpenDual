@@ -29,7 +29,7 @@ export function BotScreen({ client, data, id, onOpen, onBack }: {
   const { tokens } = useTheme();
   const { people } = data;
   const read = useCallback(() => client.call({ op: "bot", counterpartId: id }), [client, id]);
-  const { value: bot, problem, loading, busy, load, act } = useRemote(read, "Could not load this bot.");
+  const { value: bot, problem, refreshing, busy, load, act } = useRemote(read, "Could not load this bot.");
   const [page, setPage] = useState<"edit" | "memory" | "history">();
   const [archiving, setArchiving] = useState(false);
   useBack(() => { if (page) setPage(undefined); else onBack(); });
@@ -68,7 +68,7 @@ export function BotScreen({ client, data, id, onOpen, onBack }: {
         </Pressable>} />
       {problem && bot ? <Banner tone="warn" text={problem} actionLabel="Retry" onAction={() => void load()} /> : null}
       {!bot ? problem ? <ErrorState message={problem} onRetry={() => void load()} /> : <SkeletonRows count={4} /> : (
-        <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={loading && !busy} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
+        <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
           <View style={styles.identity}>
             <Avatar profile={bot} size={64} state={status.tone} />
             <View style={styles.grow}>

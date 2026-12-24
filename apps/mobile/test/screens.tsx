@@ -20,6 +20,7 @@ import { afterEach, vi } from "vitest";
 /** Any icon or shape by any name, drawn as nothing. */
 const drawings = vi.hoisted(() => () => new Proxy({}, { has: () => true, get: (_, name) => name === "then" ? undefined : () => null }));
 const backs = vi.hoisted((): Array<() => boolean> => []);
+const returns = vi.hoisted(() => new Set<(state: string) => void>());
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const part = (name: string) => (props: Record<string, unknown>) => createElement(name, props, props.children as ReactNode);
@@ -30,7 +31,7 @@ vi.mock("react-native", async () => {
     ...Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView", "Switch", "Image", "ActivityIndicator", "RefreshControl", "KeyboardAvoidingView"].map((name) => [name, part(name)])),
     FlatList, Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) => visible ? createElement("Modal", null, children) : null,
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 }, Platform: { OS: "android" }, useColorScheme: () => "light",
-    AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
+    AppState: { currentState: "active", addEventListener: (_: string, changed: (state: string) => void) => { returns.add(changed); return { remove: () => void returns.delete(changed) }; } },
     Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove: () => undefined }) },
     BackHandler: { addEventListener: (_: string, back: () => boolean) => { backs.push(back); return { remove: () => void backs.splice(backs.indexOf(back), 1) }; } },
   };
@@ -91,6 +92,8 @@ export async function mount(element: ReactElement) {
     press: async (label: string | RegExp) => { const { props } = await find("Pressable", label); await act(async () => { props.onPress(); }); },
     type: async (label: string, value: string) => { const { props } = await find("TextInput", label); await act(async () => { props.onChangeText(value); }); },
     toggle: async (label: string, on: boolean) => { const { props } = await find("Switch", label); await act(async () => { props.onValueChange(on); }); },
+    /** The owner comes back from another app. */
+    comeBack: async () => { await act(async () => { for (const changed of returns) changed("active"); }); },
     back: async () => { await act(async () => { for (const handler of [...backs].reverse()) if (handler()) break; }); },
   };
 }

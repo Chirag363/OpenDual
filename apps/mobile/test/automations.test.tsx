@@ -1,4 +1,4 @@
-import { routineOverviewSchema } from "@opendual/protocol";
+import { routineOverviewSchema, routineSchema } from "@opendual/protocol";
 import { expect, it, vi } from "vitest";
 import { computer, mount } from "./screens.tsx";
 import { AutomationsScreen } from "../src/AutomationsScreen";
@@ -40,4 +40,20 @@ it("makes an automation on the phone, pauses, edits and deletes it", async () =>
   await screen.press("Delete");
   await screen.sees("No automations yet");
   expect(await saved()).toEqual([]);
+});
+
+it("keeps saying why a change was refused until the owner asks to read again", async () => {
+  const { host, client } = await computer();
+  const chat = await client.call({ op: "createConversation", title: "Plans" });
+  await client.call({ op: "createAutomation", conversationId: chat.id, name: "Weekly", prompt: "Summarize.", cron: "0 8 * * 1", timeZone: "UTC" });
+  const screen = await mount(<AutomationsScreen client={client} data={data} onOpen={vi.fn()} />);
+  await screen.sees("Weekly");
+  const [item] = await host.request("/v1/routines", routineOverviewSchema);
+  await host.request(`/v1/routines/${item!.routine.id}`, routineSchema, undefined, "DELETE");
+  await screen.toggle("Run Weekly", false);
+  await screen.sees(/Not found[\s\S]*No automations yet/);
+  await screen.comeBack();
+  await screen.sees("Not found");
+  await screen.press("Retry");
+  await expect.poll(() => screen.text()).not.toContain("Not found");
 });

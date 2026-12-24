@@ -61,14 +61,14 @@ export function InboxScreen({ client, data, onOpen, onUnpair }: {
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <Header title="Inbox" />
       {trouble ? <Banner tone="warn" text={trouble} actionLabel={unpaired ? "Pair again" : "Retry"} onAction={unpaired ? () => void onUnpair() : reload} /> : null}
-      <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={inbox.loading && !!inbox.value} onRefresh={reload} tintColor={tokens.accentInk} />}>
+      <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={inbox.refreshing} onRefresh={reload} tintColor={tokens.accentInk} />}>
         {people.counterparts.length > 1 && <Select label="Show work from" value={who} onChange={setWho}
           options={[{ value: "", label: "Everyone" }, ...people.counterparts.map(({ id, name, role }) => ({ value: id, label: name, detail: role }))]} />}
         {section("Waiting for you", waiting.map((item) => row(item.conversationId, item, "Needs approval", tokens.warn)), "Nothing waiting.")}
         {working.length > 0 && section("In progress", working.map((item) => row(item.conversationId, item, "Working", tokens.accentInk)), "")}
         {inbox.value ? section("Recent work", recent.map((item) => row(item.runId, item, `${endingText(item.outcome)} · ${when(item.finishedAt)}`,
           item.outcome === "done" || item.outcome === "stopped" ? tokens.text2 : tokens.warn)), "Nothing finished yet.")
-          : inbox.loading && <SkeletonRows count={3} />}
+          : !inbox.problem && <SkeletonRows count={3} />}
       </ScrollView>
     </View>
   );

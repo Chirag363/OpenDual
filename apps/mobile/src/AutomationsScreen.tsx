@@ -35,7 +35,7 @@ export function AutomationsScreen({ client, data, onOpen }: { client: CompanionC
   const { tokens } = useTheme();
   const { people } = data;
   const read = useCallback(() => client.call({ op: "automations" }), [client]);
-  const { value, problem, loading, busy, load, act } = useRemote(read, "Could not load your automations.", 30_000);
+  const { value, problem, refreshing, busy, load, act } = useRemote(read, "Could not load your automations.", 30_000);
   const [form, setForm] = useState<{ editing?: CronRoutine }>();
   const [chosen, setChosen] = useState<Item>();
   const [deleting, setDeleting] = useState(false);
@@ -61,7 +61,7 @@ export function AutomationsScreen({ client, data, onOpen }: { client: CompanionC
         </Pressable>} />
       {problem && value ? <Banner tone="warn" text={problem} actionLabel="Retry" onAction={() => void load()} /> : null}
       {!value ? problem ? <ErrorState message={problem} onRetry={() => void load()} /> : <SkeletonRows count={4} /> : (
-        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading && !busy} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
+        <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={tokens.accentInk} />}>
           {!value.items.length && !value.apps.length && <EmptyState title="No automations yet" body="Try a daily briefing or a weekly summary."
             actionLabel="New automation" onAction={() => setForm({})} />}
           {value.items.map((item) => {

@@ -3,9 +3,13 @@ import { CompanionError } from "@opendual/companion-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
-/** Why a call failed. One that may have worked is never called a plain failure. */
-export function errorText(error: unknown, fallback: string): string {
-  if (error instanceof CompanionError && error.outcomeUnknown) return "OpenDual did not answer in time, so this may have worked. Check before trying again.";
+/** Why a call failed. A change that may have worked is never called a plain failure; `reading` changes nothing, so it just failed. */
+export function errorText(error: unknown, fallback: string, reading = false): string {
+  // Only a missing answer: an answer that was refused or unreadable says itself what to do.
+  if (error instanceof CompanionError && error.outcomeUnknown && error.status === 0) {
+    return reading ? "OpenDual did not answer in time. Check that it is open on your computer, then try again."
+      : "OpenDual did not answer in time, so this may have worked. Check before trying again.";
+  }
   return error instanceof Error ? error.message : fallback;
 }
 
@@ -18,32 +22,42 @@ export function useRemote<T>(read: () => Promise<T>, fallback: string, every?: n
   const [problem, setProblem] = useState("");
   /** Kept apart from `problem`, so the next successful read does not wipe it before the owner has read it. */
   const [refused, setRefused] = useState("");
-  const [loading, setLoading] = useState(true);
+  /** The owner asked for it, so it shows. Reading by itself does not. */
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);
+  const waiting = useRef(false);
 
-  const load = useCallback(async () => {
+  const readNow = useCallback(async () => {
     const mine = ++asked.current; // a slow, older answer must not replace a newer one
-    setLoading(true);
+    waiting.current = true;
     try {
       const next = await read();
       if (mine !== asked.current) return;
       setValue(next);
       setProblem("");
     } catch (error) {
-      if (mine === asked.current) setProblem(errorText(error, fallback));
+      if (mine === asked.current) setProblem(errorText(error, fallback, true));
     } finally {
-      if (mine === asked.current) setLoading(false);
+      if (mine === asked.current) { waiting.current = false; setRefreshing(false); }
     }
   }, [read, fallback]);
 
   useEffect(() => {
     setValue(undefined);
-    void load();
-    const timer = every === undefined ? undefined : setInterval(() => { if (AppState.currentState === "active") void load(); }, every);
-    const state = AppState.addEventListener("change", (now) => { if (now === "active") void load(); });
+    void readNow();
+    // One still waiting for its answer is left to finish: a slow computer would otherwise never get to say anything.
+    const timer = every === undefined ? undefined : setInterval(() => { if (AppState.currentState === "active" && !waiting.current) void readNow(); }, every);
+    const state = AppState.addEventListener("change", (now) => { if (now === "active") void readNow(); });
     return () => { asked.current++; clearInterval(timer); state.remove(); };
-  }, [load, every]);
+  }, [readNow, every]);
+
+  /** Reads again because the owner asked, which also puts away what went wrong before. */
+  function load() {
+    setRefused("");
+    setRefreshing(true);
+    return readNow();
+  }
 
   /** Changes something, then reads again either way: a refused change may mean what is on screen is old. */
   async function act(change: () => Promise<unknown>, failure: string): Promise<boolean> {
@@ -57,10 +71,10 @@ export function useRemote<T>(read: () => Promise<T>, fallback: string, every?: n
       done = false;
       setRefused(errorText(error, failure));
     }
-    await load();
+    await readNow();
     setBusy(false);
     return done;
   }
 
-  return { value, problem: refused || problem, loading, busy, load, act };
+  return { value, problem: refused || problem, refreshing, busy, load, act };
 }

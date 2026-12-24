@@ -29,7 +29,7 @@ export function ChatModel({ client, conversationId, name }: {
     try {
       setValue(await client.call({ op: "chatModel", conversationId }));
     } catch (error) {
-      setProblem(errorText(error, "Could not load the models."));
+      setProblem(errorText(error, "Could not load the models.", true));
     }
   }
   async function choose(modelId: string | null) {
