@@ -70,6 +70,9 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   onShow: (id: string) => void; onAdd: () => void; onRemove: () => Promise<void>; onPairAgain: () => Promise<void>;
 }) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
+  /** A page without the tabs under it ends above Android's own buttons. */
+  const page = { flex: 1, backgroundColor: tokens.bg, paddingBottom: insets.bottom };
   const [tab, setTab] = useState<Tab>("chats");
   const [chat, setChat] = useState<OpenChat | null>(null);
   /** The bot whose page is open, or "new" while adding one. */
@@ -120,15 +123,15 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   }
 
   if (bot === "new") {
-    return <AddBotScreen client={client} data={data} onDone={(done) => void openNew(done)} onBack={() => setBot(undefined)} />;
+    return <View style={page}><AddBotScreen client={client} data={data} onDone={(done) => void openNew(done)} onBack={() => setBot(undefined)} /></View>;
   }
   if (bot) {
-    return <BotScreen key={bot} client={client} data={data} id={bot} onOpen={setChat} onBack={() => setBot(undefined)} />;
+    return <View style={page}><BotScreen key={bot} client={client} data={data} id={bot} onOpen={setChat} onBack={() => setBot(undefined)} /></View>;
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <View style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <View style={form ? page : { flex: 1, backgroundColor: tokens.bg }}>
         {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onBot={setBot} onAddBot={() => setBot("new")} onUnpair={onPairAgain}
           computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
         {tab === "inbox" && <InboxScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain} />}
