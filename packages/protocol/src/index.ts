@@ -168,6 +168,8 @@ export const runOriginSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting", "meeting_ended"]), routineId: idSchema.optional() }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
+/** Whether what someone else wrote or said stays in the chat this run is in: an email, or a question from a meeting. An app routine's event is left out of later runs. */
+export const fromOthers = (origin: RunOrigin): boolean => origin.type === "connector" ? !origin.routineId : origin.type === "speech" && origin.presence === "meeting";
 export const runSchema = z.object({
   counterpart: z.object({
     id: idSchema, revision: z.int().positive(), name: z.string(),

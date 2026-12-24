@@ -8,7 +8,7 @@ import { realtimeRunner } from "@opendual/core/runners/realtime";
 import { scheduledRunner } from "@opendual/core/runners/scheduled";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
-import { computerOf, DEFAULT_COUNTERPART_ID, PROPOSE_COUNTERPART, type Settings, type StreamEvent } from "@opendual/protocol";
+import { computerOf, DEFAULT_COUNTERPART_ID, fromOthers, PROPOSE_COUNTERPART, type Settings, type StreamEvent } from "@opendual/protocol";
 import { CONNECT_APP } from "@opendual/protocol/connect";
 import { SELF_TOOLS } from "./self.ts";
 import { draftBlock } from "./app-routines.ts";
@@ -74,9 +74,9 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const found = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
-      // What a stranger wrote stays in the history of a chat their email started, so a reply or an automation there may
-      // follow it too. An app routine's event is left out of later runs, so the chat it is in stays as it is.
-      if (store.listRuns(run.conversationId).some(({ origin }) => origin.type === "connector" && !origin.routineId)) {
+      // What others wrote or said stays in the history of a chat their email or meeting started, so a reply or an automation
+      // there may follow it too.
+      if (store.listRuns(run.conversationId).some(({ origin }) => fromOthers(origin))) {
         found.settings = { ...found.settings, policy: handOffPolicy(found.settings.policy) };
       }
       const profile = store.getCounterpart(found.id);
