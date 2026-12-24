@@ -387,6 +387,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     standingGrant: (run, request) => {
       const profile = run.counterpart && store.getCounterpart(run.counterpart.id);
       if (request.tool !== "write_file" || !folder || !profile || !mayWrite(profile, folder)) return undefined;
+      // A chat another bot started always asks: the permission is for what the owner asks for.
+      if (store.listRuns(run.conversationId).some(({ origin }) => origin.type === "team")) return undefined;
       // The run keeps the rules it started with; a permission must not outlive the owner forbidding saves meanwhile.
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());

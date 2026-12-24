@@ -137,7 +137,10 @@ const isOpenMeet = (server: LoadedServer) => Boolean(toolOf(server, "wait_for_qu
 const stateOf = (server: LoadedServer) => `meeting:${server.id}` as const;
 
 /** OpenMeet's tools that need no approval here: they only read, or OpenMeet itself asks its operator before anything happens. */
-const SAFE = new Set(["get_meeting_context", "get_transcript", "message_operator", "show_work", "create_issue", "send_message"]);
+const ASKS_OPERATOR = ["message_operator", "show_work", "create_issue", "send_message"];
+const SAFE = new Set(["get_meeting_context", "get_transcript", ...ASKS_OPERATOR]);
+/** Whether a tool that counts as a read here may still send something, once OpenMeet's operator agrees. */
+export const asksOperator = (name: string): boolean => ASKS_OPERATOR.some((tool) => name.endsWith(`__${tool}`));
 /** Tools that turn up nothing of the owner's. What any other one found is for the owner to release before it is said aloud. */
 const PUBLIC = new Set([WEB_SEARCH, "web_fetch", "current_time"]);
 

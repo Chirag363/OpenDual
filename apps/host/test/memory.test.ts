@@ -166,6 +166,10 @@ it("indexes conversation summaries, and retries embedding after a failure", asyn
   store.saveRun(run);
   store.memory.saveCompaction({ throughRunId: run.id, summary: "The owner chose the blue invoice template." });
   expect(store.memory.recall("template")).toEqual([{ kind: "summary", text: "The owner chose the blue invoice template." }]);
+  // A chat with a stranger's words keeps its summary to itself: the bot's other chats act without asking.
+  store.saveRun({ ...run, origin: { type: "team", runId: run.id, by: "Trips", task: "Look", outside: true } });
+  expect(store.memory.recall("template")).toEqual([]);
+  store.saveRun(run);
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   cleanup.push(async () => { vi.useRealTimers(); });

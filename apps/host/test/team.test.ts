@@ -103,6 +103,19 @@ it("reads without asking, and asks the owner before a helper changes anything", 
   await app.act({ type: "approval.answer", approvalId: approval!.id, decision: "approve" });
   expect(await app.ended(run)).toMatchObject({ outcome: "done" });
   expect(existsSync(join(app.files, "reports", "trains.md"))).toBe(true);
+
+  // What the owner writes in that chat later still asks, and the task in its history is marked as another bot's.
+  app.models.Scout = scriptedProvider([call({ name: "write_file", input: { path: "reports/more.md", content: "x" } }), say("Left it.")]);
+  const more = runSchema.parse(await app.act({ type: "owner.message", conversationId: chat, text: "ok, go on" }));
+  const again = await vi.waitFor(async () => {
+    const pending = (await app.client.request(`/v1/conversations/${chat}/approvals`, approvalsSchema)).find(({ status }) => status === "pending");
+    expect(pending).toMatchObject({ tool: "write_file" });
+    return pending!;
+  }, { timeout: 4_000, interval: 20 });
+  expect(JSON.stringify(app.models.Scout.requests[0]!.messages[0])).toContain("not typed by the owner");
+  await app.act({ type: "approval.answer", approvalId: again.id, decision: "reject" });
+  await app.ended(more);
+  expect(existsSync(join(app.files, "reports", "more.md"))).toBe(false);
 });
 
 it("stops the helpers with their lead, and says why a bot could not help", async () => {
@@ -136,6 +149,29 @@ it("takes up a part again after a restart instead of starting it over", async ()
   expect(await again.parts(run)).toHaveLength(1);
   const chats = await again.client.request(`/v1/conversations?counterpartId=${scout.id}`, conversationSchema.array());
   expect(chats).toHaveLength(1);
+});
+
+it("asks again after a restart for a part whose answer the lead already used", async () => {
+  const ledger = (balance: string) => [say(balance)];
+  const first = await fixture({ Lead: [ask(["Ledger", "What is the balance?"]), () => new Promise(() => {})], Ledger: ledger("It is 1.") });
+  await first.bot("Ledger");
+  const run = await first.send("Check twice");
+  await vi.waitFor(() => expect(first.models.Lead!.requests).toHaveLength(2), { timeout: 4_000, interval: 20 });
+  await first.host.close();
+  const again = await fixture({ Lead: [ask(["Ledger", "What is the balance?"]), say("Now 2.")], Ledger: ledger("It is 2.") }, first.dir);
+  await again.ended(run);
+  expect(said(again.models.Lead!.requests.at(-1))).toContain("It is 2.");
+  expect(await again.parts(run)).toHaveLength(2);
+});
+
+it("keeps to four parts at once, however many calls ask for them", async () => {
+  const three = { parts: ["a1a", "b2b", "c3c"].map((task) => ({ bot: "Scout", task })) };
+  const app = await fixture({ Lead: [call({ name: ASK_TEAM, input: three }, { name: ASK_TEAM, input: { parts: three.parts.map(({ bot, task }) => ({ bot, task: `${task} more` })) } }), say("Done.")], Scout: [say("1"), say("2"), say("3")] });
+  await app.bot("Scout");
+  const run = await app.send("All of it");
+  await app.ended(run);
+  expect(said(app.models.Lead!.requests.at(-1))).toContain("Only 4 parts can be under way at once.");
+  expect(await app.parts(run)).toHaveLength(3);
 });
 
 it("asks about everything beyond reading when a stranger's words were in the lead's chat", async () => {

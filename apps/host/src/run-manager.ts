@@ -14,7 +14,7 @@ import { SELF_TOOLS } from "./self.ts";
 import { draftBlock } from "./app-routines.ts";
 import { TEAM_NOTE, teamPolicy, teammates } from "./team.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
-import { meetingRun } from "./meetings.ts";
+import { asksOperator, meetingRun } from "./meetings.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
@@ -75,9 +75,12 @@ export function runManager(options: RunManagerOptions): Orchestrator {
   return new Orchestrator({
     resolveRun: (run, settings) => {
       const found = counterpartScope(store, run.conversationId, settings, settingsForRun, options.grantable, options.embedder);
+      const origins = store.listRuns(run.conversationId).map(({ origin }) => origin);
+      // A chat another bot started keeps asking, whoever writes there next: the task in its history is not the owner's.
+      if (origins.some(({ type }) => type === "team")) found.settings = { ...found.settings, policy: teamPolicy(found.settings.policy) };
       // What others wrote or said stays in the history of a chat their email or meeting started, so a reply or an automation
       // there may follow it too.
-      if (store.listRuns(run.conversationId).some(({ origin }) => fromOthers(origin))) {
+      if (origins.some(fromOthers)) {
         found.settings = { ...found.settings, policy: handOffPolicy(found.settings.policy) };
       }
       const profile = store.getCounterpart(found.id);
@@ -97,9 +100,10 @@ export function runManager(options: RunManagerOptions): Orchestrator {
       if (run.origin.type === "team") {
         if (!scope.tools) throw new Error("The owner's Dual does not do parts for its bots.");
         // Its memory stays as it was: what another bot wrote is no fact about the owner. The browser is out too (see offered).
-        const tools = scope.tools.filter(({ name }) => name !== "remember" && name !== "forget");
+        const tools = scope.tools.filter(({ name }) => name !== "remember" && name !== "forget")
+          .map((tool) => asksOperator(tool.name) ? { ...tool, actionClass: "external" as const } : tool);
         const sections = options.prompt({ ...scope, conversationId: run.conversationId });
-        return { ...scope, tools, settings: { ...scope.settings, policy: teamPolicy(scope.settings.policy) }, system: promptText(withRun(sections, TEAM_NOTE)) };
+        return { ...scope, tools, system: promptText(withRun(sections, TEAM_NOTE)) };
       }
       const meeting = scope.tools ? undefined : meetingRun(store, run, unattended);
       if (meeting) {
