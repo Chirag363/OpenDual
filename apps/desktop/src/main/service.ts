@@ -4,7 +4,7 @@ import {
   createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, serviceUsageSchema, modelsRequestSchema, modelsSchema,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, serviceUsageSchema, teamPartsSchema, modelsRequestSchema, modelsSchema,
   runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import { HostError } from "@opendual/host-client";
@@ -247,6 +247,7 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),
     modelServices: () => supervisor.client().then((client) => newer(client.request("/v1/services", modelServicesSchema))),
     serviceUsage: () => supervisor.client().then((client) => newer(client.request("/v1/services/usage", serviceUsageSchema))),
+    team: (runId: unknown) => { const id = idSchema.parse(runId); return supervisor.client().then((client) => newer(client.request(`/v1/runs/${id}/team`, teamPartsSchema))); },
     async models(provider: unknown, baseUrl?: unknown) {
       const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });
       return (await (await supervisor.client()).request("/v1/models", modelsSchema, body)).models;

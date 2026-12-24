@@ -11,7 +11,7 @@ import { HostError, type HostClient } from "@opendual/host-client";
 import {
   activitySchema, approvalsSchema, appRoutinesSchema, auditSchema, computerOf, conversationSchema, conversationsSchema, counterpartProfileSchema, counterpartProfilesSchema,
   counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, dualStateSchema, inboxSchema, messagesSchema, modelServicesSchema, modelsSchema, ownerProfileSchema, presetOf, professionsSchema, routineOverviewSchema,
-  routineSchema, runsSchema, savedFactsSchema, serviceOf, serviceUsageSchema, settingsSchema, streamEventSchema, usageSchema, type ConfiguredModel, type CounterpartProfile, type ModelService, type Usage,
+  routineSchema, runsSchema, savedFactsSchema, serviceOf, serviceUsageSchema, settingsSchema, teamPartsSchema, streamEventSchema, usageSchema, type ConfiguredModel, type CounterpartProfile, type ModelService, type Usage,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
 import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest, type PhoneModel } from "@opendual/protocol/companion";
@@ -284,6 +284,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         return {};
       }
       case "usage": return companionResults.usage.parse(await client.request("/v1/services/usage", serviceUsageSchema));
+      case "team": return client.request(`/v1/runs/${request.runId}/team`, teamPartsSchema);
       case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);

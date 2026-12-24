@@ -72,3 +72,22 @@ it("shows what is left of each service, without where it runs", async () => {
   await phone.back();
   expect(back).toHaveBeenCalled();
 });
+
+it("shows who does what in a shared task, and opens a part's own chat", async () => {
+  const { client } = await computer([call({ name: "ask_team", input: { parts: [{ bot: "Scout", task: "Find trains to Pune" }] } }), say("The 9:10 train."), say("Take the 9:10.")], {});
+  const [lead, scout] = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [id, name] of [[lead, "Trips"], [scout, "Scout"]] as const) await client.call({ op: "createBot", counterpartId: id, templateId: "custom", name, responsibilities: ["Travel"] });
+  const people = (await client.counterparts())!.counterparts;
+  const chat = await client.call({ op: "createConversation", title: "Travel", counterpartId: lead });
+  const open = vi.fn();
+  const phone = await mount(<ChatScreen client={client} conversation={chat} counterpart={people.find(({ id }) => id === lead)!} onBack={vi.fn()} onUnpaired={async () => undefined} onPart={open} />);
+  await phone.sees("Live");
+  await phone.type("Message Trips", "Get me to Pune");
+  await phone.press("Send message");
+  await phone.sees("Take the 9:10.");
+  await phone.press("Scout: Find trains to Pune. Done");
+  const part = open.mock.calls[0]![0];
+  expect(part).toMatchObject({ counterpartId: scout, title: "Find trains to Pune" });
+  const theirs = await mount(<ChatScreen client={client} conversation={{ id: part.conversationId, title: part.title }} counterpart={people.find(({ id }) => id === scout)!} onBack={vi.fn()} onUnpaired={async () => undefined} />);
+  await theirs.sees(/Trips asked for this: Find trains to Pune[\s\S]*The 9:10 train\./);
+});

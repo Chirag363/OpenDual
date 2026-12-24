@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
-import { activitySchema, appGrantSchema, configuredModelSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, usageSchema } from "./counterparts.ts";
+import { activitySchema, appGrantSchema, configuredModelSchema, counterpartProfileSchema, counterpartTemplateSchema, memoryChangeSchema, savedFactsSchema, teamPartsSchema, usageSchema } from "./counterparts.ts";
 import { auditSchema, serviceUsageSchema } from "./records.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
@@ -63,6 +63,8 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("setChatModel"), conversationId: idSchema, choice: z.strictObject({ service: serviceId, modelId: configuredModelSchema.shape.modelId }).nullable() }),
   // What is left of each service, by name. Its address and its key stay on the computer.
   z.strictObject({ ...sealed, op: z.literal("usage") }),
+  // Who does what in a request a bot shared out.
+  z.strictObject({ ...sealed, op: z.literal("team"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("inbox") }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
@@ -160,6 +162,7 @@ export const companionResults = {
   serviceModels: z.array(modelOptionSchema),
   setChatModel: z.object({}),
   usage: serviceUsageSchema,
+  team: teamPartsSchema,
   inbox: inboxSchema,
   automations: phoneAutomationsSchema,
   createAutomation: z.object({}),

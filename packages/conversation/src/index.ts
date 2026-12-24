@@ -61,6 +61,7 @@ export function automatedRequest(origin: RunOrigin, text: string): string | unde
   if (origin.type === "speech" && origin.presence === "meeting") {
     return part("message") ? `Written to you privately in the meeting${part("message")}` : `Asked in the meeting${part("question")}`;
   }
+  if (origin.type === "team") return `${origin.by} asked for this: ${text}`;
   if (origin.type === "connector") return appEvents[origin.event];
   if (origin.type !== "schedule") return undefined;
   if (origin.kind === "cron" && origin.page) return `Checked a page you watch: ${URL.canParse(origin.page) ? new URL(origin.page).hostname : origin.page}`;

@@ -1,12 +1,12 @@
 import { CompanionError, UNPAIRED_CLOSE, type CompanionClient } from "@opendual/companion-client";
 import {
-  approvalInput, approvalPreview, approvalTitle, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, timeLeft, words, workSteps, type Thread,
+  approvalInput, approvalPreview, approvalTitle, askedTeam, automatedRequest, canContinue, connectionKey, CONTINUE_TEXT, emptyThread, endingText, groupSteps, mergeThread, offeredConnections, proposalFacts, receiveEvent, recordApproval, recordRun, teamStates, timeLeft, words, workSteps, type Thread,
 } from "@opendual/conversation";
-import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run } from "@opendual/protocol";
+import { counterpartProposalSchema, PROPOSE_COUNTERPART, type Approval, type ApprovalDecision, type Attachment, type Conversation, type Run, type TeamPart } from "@opendual/protocol";
 import type { PhoneCounterpart } from "@opendual/protocol/companion";
 import * as Clipboard from "expo-clipboard";
 import { ArrowLeft, Check, Copy, FileText, History, Image as ImageIcon, Plus, Send, Square, X } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View,
 } from "react-native";
@@ -24,7 +24,7 @@ function explain(error: unknown, action: string): string {
   return error instanceof Error ? error.message : `Could not ${action}.`;
 }
 
-export function ChatScreen({ client, conversation, counterpart, firstDraft = "", onBack, onUnpaired }: {
+export function ChatScreen({ client, conversation, counterpart, firstDraft = "", onBack, onUnpaired, onPart }: {
   client: CompanionClient;
   conversation: Pick<Conversation, "id" | "title">;
   counterpart: PhoneCounterpart;
@@ -32,6 +32,8 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
   firstDraft?: string;
   onBack: () => void;
   onUnpaired: () => Promise<void>;
+  /** Opens the chat where another bot does its part. */
+  onPart?: (part: TeamPart) => void;
 }) {
   const { tokens } = useTheme();
   const id = conversation.id;
@@ -269,7 +271,7 @@ export function ChatScreen({ client, conversation, counterpart, firstDraft = "",
           contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={<EmptyState title={`Ask ${counterpart.name} anything`} body="What needs your approval shows up here, in the chat." />}
-          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide}
+          renderItem={({ item: run }) => <Turn run={run} thread={thread} name={counterpart.name} decide={decide} team={<TeamCard client={client} runId={run.id} live={run.status !== "finished"} onPart={onPart} />}
             resume={run.id === latest?.id && !active && !counterpart.paused && canContinue(thread, run) ? () => void resume() : undefined} resuming={sending} />}
         />
         <View style={{ borderTopColor: tokens.line, borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, backgroundColor: tokens.bg, paddingBottom: 10 + insets.bottom }}>
@@ -393,9 +395,35 @@ function UserAttachments({ attachments }: { attachments: readonly Attachment[] }
   );
 }
 
+/** Who does what in a request that was shared out. Each part opens the chat it is done in, where its questions are. */
+function TeamCard({ client, runId, live, onPart }: { client: CompanionClient; runId: string; live: boolean; onPart?: (part: TeamPart) => void }) {
+  const { tokens } = useTheme();
+  const [parts, setParts] = useState<TeamPart[]>([]);
+  useEffect(() => {
+    let current = true;
+    // A read that fails leaves the last known state; the next one, a moment later, puts it right.
+    const read = () => void client.call({ op: "team", runId }).then((found) => { if (current) setParts(found); }).catch(() => {});
+    read();
+    const timer = live ? setInterval(read, 4_000) : undefined;
+    return () => { current = false; clearInterval(timer); };
+  }, [client, runId, live]);
+  return parts.map((part) => (
+    <Pressable key={part.runId} accessibilityRole="button" accessibilityLabel={`${part.name}: ${part.title}. ${teamStates[part.state]}`} disabled={!onPart} onPress={() => onPart?.(part)}
+      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderColor: tokens.line, borderWidth: 1, borderRadius: 12, backgroundColor: tokens.surface }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: tokens.text, fontSize: 15, fontFamily: fonts.semiBold }}>{part.name}</Text>
+        <Text numberOfLines={2} style={{ color: tokens.text2, fontSize: 13, fontFamily: fonts.sans, lineHeight: 19 }}>{part.title}</Text>
+      </View>
+      <Text style={{ color: part.state === "waiting" || part.state === "failed" ? tokens.warn : tokens.text2, fontSize: 13, fontFamily: fonts.semiBold }}>{teamStates[part.state]}</Text>
+    </Pressable>
+  ));
+}
+
 /** One request and everything that came of it: the message, approvals, the answer or its live draft, the outcome. */
-function Turn({ run, thread, name, decide, resume, resuming }: {
+function Turn({ run, thread, name, decide, team, resume, resuming }: {
   run: Run; thread: Thread; name: string; decide: (approval: Approval, decision: ApprovalDecision) => Promise<void>;
+  /** Who does what, shown when it gave parts to other bots. */
+  team: ReactNode;
   /** Tells it to go on with unfinished work. */
   resume?: () => void; resuming: boolean;
 }) {
@@ -425,6 +453,7 @@ function Turn({ run, thread, name, decide, resume, resuming }: {
             </View>
           );
       })}
+      {askedTeam(thread.events, run.id) && team}
       {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} name={name} decide={decide} />)}
       {[...answers, ...(partial ? [partial] : [])].map((text, index) => (
         <View key={index} style={{ alignSelf: "flex-start", maxWidth: "92%", gap: 2 }}>

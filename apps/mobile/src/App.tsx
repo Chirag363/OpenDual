@@ -18,7 +18,7 @@ import { ChatScreen } from "./ChatScreen";
 import { addComputer, loadComputers, removeComputer, showComputer, type Computer, type Computers } from "./computers";
 import { ComputerList } from "./ComputerList";
 import { Banner, BottomSheet, SkeletonRows } from "./components";
-import { ConversationsScreen, useConversationsData, type OpenChat } from "./ConversationsScreen";
+import { ConversationsScreen, profileOf, useConversationsData, type OpenChat } from "./ConversationsScreen";
 import { InboxScreen } from "./InboxScreen";
 import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
@@ -118,8 +118,12 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   if (chat) {
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        <ChatScreen client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft}
-          onBack={() => setChat(null)} onUnpaired={onPairAgain} />
+        <ChatScreen key={chat.conversation.id} client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft}
+          onBack={() => setChat(chat.from ?? null)} onUnpaired={onPairAgain}
+          onPart={(part) => {
+            const counterpart = profileOf(data.people, part.counterpartId);
+            if (counterpart) setChat({ conversation: { id: part.conversationId, title: part.title }, counterpart, from: chat });
+          }} />
       </View>
     );
   }

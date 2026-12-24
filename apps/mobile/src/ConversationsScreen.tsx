@@ -23,6 +23,8 @@ export interface OpenChat {
   counterpart: PhoneCounterpart;
   /** A message to start with. */
   draft?: string;
+  /** The chat it was opened from, which Back returns to. */
+  from?: OpenChat;
 }
 
 export function profileOf(people: CompanionCounterparts, id: string): PhoneCounterpart | undefined {
