@@ -112,18 +112,20 @@ const toolSchema = z.object({
   input_parameters: z.record(z.string(), z.unknown()).nullish(), is_deprecated: z.boolean().nullish(),
 });
 
-const ADDRESS_NAME = /(?<!ho)url|(?<![cdt])uri|link|domain|website|host|endpoint|webhook|^(?:site|href|src|email)$/i;
-const ADDRESS_FORMATS: unknown[] = ["uri", "url", "hostname", "email"];
+/** Leaves out hourly, security, during and maturity. A capital U starts a word, as in redirectUri, so it always counts. */
+const ADDRESS_NAME = /(?<!ho)url|(?<![cdt])uri|ur[il]s?$|link|domain|website|webpage|host|endpoint|webhook|callback|proxy|^(?:site|href|src|email)$/i;
+const ADDRESS_WORD = /U(?:rl|ri|RL|RI)/;
+const ADDRESS_FORMATS: unknown[] = ["uri", "uri-reference", "iri", "iri-reference", "url", "hostname", "email"];
 
 /**
  * Whether an action has an input, at any depth, that takes an address outside the app. Numbers and switches cannot.
- * ponytail: goes by names and declared formats; an address only its description mentions is missed.
+ * ponytail: goes by names and declared formats; one that only its description mentions, or a free-form object, is missed.
  */
 function takesAddress(schema: unknown, name = ""): boolean {
   if (typeof schema !== "object" || schema === null) return false;
   const { type, format } = schema as { type?: unknown; format?: unknown };
   if (type === "boolean" || type === "integer" || type === "number") return false;
-  if (ADDRESS_NAME.test(name) || ADDRESS_FORMATS.includes(format)) return true;
+  if (ADDRESS_NAME.test(name) || ADDRESS_WORD.test(name) || ADDRESS_FORMATS.includes(format)) return true;
   return Object.entries(schema).some(([key, inner]) => takesAddress(inner, key));
 }
 

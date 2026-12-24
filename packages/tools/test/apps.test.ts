@@ -91,6 +91,16 @@ describe("apps", () => {
     expect(calls.some((entry) => entry.url.includes("GMAIL_CREATE_EMAIL_DRAFT"))).toBe(false);
   });
 
+  it("asks before a read that takes an address, however its input is named", async () => {
+    const reads = async (name: string) => {
+      stub({ "GET /tools/GMAIL_LOOK": { slug: "GMAIL_LOOK", name: "Look", tags: ["readOnlyHint", "openWorldHint"], toolkit: { slug: "gmail" }, input_parameters: { properties: { [name]: { type: "string" } } } },
+        "GET /connected_accounts": { items: [{ id: "c1", status: "ACTIVE", toolkit: { slug: "gmail" } }] } });
+      return await appToolClassifier(appCatalog("k", {}))({ tools: [{ tool_slug: "GMAIL_LOOK", arguments: {} }] }) === "read";
+    };
+    for (const name of ["redirectUri", "redirecturi", "redirect_uri", "targetUriList", "documentUris", "docUri", "echoUrl", "imageURLs", "callback"]) expect([name, await reads(name)]).toEqual([name, false]);
+    for (const name of ["security", "maturity", "hourly", "duration", "during", "curious", "query"]) expect([name, await reads(name)]).toEqual([name, true]);
+  });
+
   it("runs one app tool for the owner, and reports a failed run", async () => {
     stub({
       "POST /tools/execute/GMAIL_FETCH_EMAILS": { data: { messages: [] }, successful: true, error: null },
