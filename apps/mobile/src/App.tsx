@@ -11,7 +11,9 @@ import { CalendarClock, Inbox, MessagesSquare, Settings as SettingsIcon } from "
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, Linking, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { AddBotScreen } from "./AddBotScreen";
 import { AutomationsScreen } from "./AutomationsScreen";
+import { BotScreen } from "./BotScreen";
 import { ChatScreen } from "./ChatScreen";
 import { addComputer, loadComputers, removeComputer, showComputer, type Computer, type Computers } from "./computers";
 import { ComputerList } from "./ComputerList";
@@ -70,6 +72,8 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   const { tokens } = useTheme();
   const [tab, setTab] = useState<Tab>("chats");
   const [chat, setChat] = useState<OpenChat | null>(null);
+  /** The bot whose page is open, or "new" while adding one. */
+  const [bot, setBot] = useState<string>();
   const [switching, setSwitching] = useState(false);
   const data = useConversationsData(client);
   /** Setup opened by the owner, or put off. A computer nobody has used yet opens it by itself. */
@@ -78,16 +82,17 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (chat || settingUp) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
+      if (chat || settingUp || bot) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
       if (tab !== "chats") { setTab("chats"); return true; }
       return false;
     });
     return () => back.remove();
-  }, [chat, tab, settingUp]);
+  }, [chat, tab, settingUp, bot]);
 
-  /** Goes straight to the first bot's own chat, with its first job written out. */
-  async function finishSetup({ bot, draft }: SetupDone) {
+  /** Goes straight to a new bot's own chat, with its first job written out. */
+  async function openNew({ bot, draft }: SetupDone) {
     setSetup("later");
+    setBot(undefined);
     if (!bot) return data.load();
     data.setWho(bot); // reads the new bots and this one's chats
     try {
@@ -100,7 +105,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   }
 
   if (settingUp) {
-    return <SetupScreen client={client} computer={computer.label} onDone={(done) => void finishSetup(done)} onLater={() => setSetup("later")} />;
+    return <SetupScreen client={client} computer={computer.label} onDone={(done) => void openNew(done)} onLater={() => setSetup("later")} />;
   }
 
   if (chat) {
@@ -112,10 +117,17 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     );
   }
 
+  if (bot === "new") {
+    return <AddBotScreen client={client} data={data} onDone={(done) => void openNew(done)} onBack={() => setBot(undefined)} />;
+  }
+  if (bot) {
+    return <BotScreen key={bot} client={client} data={data} id={bot} onOpen={setChat} onBack={() => setBot(undefined)} />;
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain}
+        {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onBot={setBot} onAddBot={() => setBot("new")} onUnpair={onPairAgain}
           computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
         {tab === "inbox" && <InboxScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain} />}
         {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} />}
