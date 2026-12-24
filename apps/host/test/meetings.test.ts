@@ -170,6 +170,8 @@ it("joins from a chat, answers aloud in a chat of its own, and writes notes it r
   // What was said is read before it leaves, because OpenMeet tells an agent that is gone nothing more.
   await app.send({ type: "owner.message", conversationId: chat.id, text: "Leave" });
   await until(async () => (await app.replies(meeting.id)).find((text) => text.includes("Action items")));
+  // The chat it left from goes on at the same time, and its request must not be taken for one below.
+  await until(async () => (await app.replies(chat.id)).filter((text) => text === "Done.").length === 2 || undefined);
   await app.send({ type: "owner.message", conversationId: meeting.id, text: "Thanks" });
   await until(async () => (await app.replies(meeting.id)).includes("Fine."));
   const later = JSON.stringify(app.provider.requests.at(-1)!.messages);
