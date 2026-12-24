@@ -66,6 +66,18 @@ const MAX_IN_FLIGHT = 8;
 /** Read every few seconds while the app is open. Logging each would bury what the phone actually did. */
 const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations"]);
 
+/** What the log says a request was about: ids, switches and the names of what it changed. Never anything the owner wrote. */
+function about(request: CompanionRequest): Record<string, unknown> {
+  const logged = ["counterpartId", "conversationId", "runId", "automationId", "approvalId", "decision", "factId", "action", "modelId", "enabled", "paused", "status"];
+  const fields = Object.entries(request);
+  return {
+    ...Object.fromEntries(fields.filter(([name]) => logged.includes(name))),
+    ...((request.op === "changeBot" || request.op === "changeAutomation") && {
+      changed: fields.map(([name]) => name).filter((name) => !["op", "t", "id", "revision", "counterpartId", "automationId"].includes(name)),
+    }),
+  };
+}
+
 /**
  * Per address: a token bucket and a cap on requests in flight. There is deliberately no lockout after failures: a
  * 256-bit key gains nothing from one, and anything sharing the phone's address could use it to lock the phone out.
@@ -340,12 +352,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     try {
       const value = await perform(message, phonePresence(device));
       if (!POLLED.has(message.op)) audit({
-        device: device.id, op: message.op, ok: true,
-        ...("counterpartId" in message ? { counterpartId: message.counterpartId } : {}),
-        ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
-        ...("runId" in message ? { runId: message.runId } : {}),
-        ...("automationId" in message ? { automationId: message.automationId } : {}),
-        ...("approvalId" in message ? { approvalId: message.approvalId, decision: message.decision } : {}),
+        device: device.id, op: message.op, ok: true, ...about(message),
         ...(message.op === "send" ? {
           chars: message.text.length,
           // How much was attached, never what: no file name and no contents reach the audit log.
@@ -355,7 +362,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       });
       return reply({ ok: true, value });
     } catch (error) {
-      audit({ device: device.id, op: message.op, ok: false });
+      audit({ device: device.id, op: message.op, ok: false, ...about(message) });
       if (error instanceof HostError) {
         // A refused body is the phone's own limit or the host's: say which, in words the owner can act on.
         const reason = error.status === 413 ? "This message is too large. Attach smaller files." : error.message;

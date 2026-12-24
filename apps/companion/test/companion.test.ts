@@ -530,7 +530,8 @@ describe("counterparts", () => {
     expect(await list()).toEqual([]);
 
     const audit = await readFile(join(app.dataDir, "audit.jsonl"), "utf8");
-    expect(audit).toContain(automationId);
+    expect(audit).toContain(`"ok":true,"automationId":"${automationId}","enabled":false,"changed":["name","cron","enabled"]`);
+    expect(audit).toContain(`"ok":false,"automationId":"${automationId}","changed":["cron"]`);
     expect(audit).not.toContain("SECRET PROMPT");
   });
 
