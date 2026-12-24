@@ -11,6 +11,7 @@ import { CalendarClock, Inbox, MessagesSquare, Settings as SettingsIcon } from "
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, Linking, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { AutomationsScreen } from "./AutomationsScreen";
 import { ChatScreen } from "./ChatScreen";
 import { addComputer, loadComputers, removeComputer, showComputer, type Computer, type Computers } from "./computers";
 import { ComputerList } from "./ComputerList";
@@ -20,16 +21,16 @@ import { fonts, ThemeProvider, useTheme } from "./theme";
 import { PairScreen } from "./PairScreen";
 import { clientFor, store } from "./session";
 import { SetupScreen, type SetupDone } from "./SetupScreen";
-import { InboxScreen, RoutinesScreen, SettingsScreen } from "./SecondaryScreens";
+import { InboxScreen, SettingsScreen } from "./SecondaryScreens";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Tab = "chats" | "inbox" | "routines" | "settings";
+type Tab = "chats" | "inbox" | "automations" | "settings";
 
 const tabs: { id: Tab; label: string; Icon: typeof MessagesSquare }[] = [
   { id: "chats", label: "Chats", Icon: MessagesSquare },
   { id: "inbox", label: "Inbox", Icon: Inbox },
-  { id: "routines", label: "Routines", Icon: CalendarClock },
+  { id: "automations", label: "Automations", Icon: CalendarClock },
   { id: "settings", label: "Settings", Icon: SettingsIcon },
 ];
 
@@ -76,17 +77,12 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (chat || settingUp) return false; // The screen on top handles it: a sheet or step first, then back to chats.
+      if (chat || settingUp) return false; // The screen on top handles it: a sheet or step first, then back to the tab under it.
       if (tab !== "chats") { setTab("chats"); return true; }
       return false;
     });
     return () => back.remove();
   }, [chat, tab, settingUp]);
-
-  function openChat(next: OpenChat) {
-    setChat(next);
-    setTab("chats");
-  }
 
   /** Goes straight to the first bot's own chat, with its first job written out. */
   async function finishSetup({ bot, draft }: SetupDone) {
@@ -96,7 +92,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     try {
       const [people, chats] = await Promise.all([client.counterparts(), client.call({ op: "conversations", counterpartId: bot })]);
       const counterpart = people?.counterparts.find(({ id }) => id === bot);
-      if (counterpart && chats[0]) openChat({ conversation: chats[0], counterpart, draft });
+      if (counterpart && chats[0]) setChat({ conversation: chats[0], counterpart, draft });
     } catch {
       // The bots exist; Chats shows them, or says why it cannot.
     }
@@ -110,7 +106,7 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
         <ChatScreen client={client} conversation={chat.conversation} counterpart={chat.counterpart} firstDraft={chat.draft}
-          onBack={() => { setChat(null); setTab("chats"); }} onUnpaired={onPairAgain} />
+          onBack={() => setChat(null)} onUnpaired={onPairAgain} />
       </View>
     );
   }
@@ -118,10 +114,10 @@ function PairedApp({ client, computer, computers, onShow, onAdd, onRemove, onPai
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
       <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-        {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={openChat} onUnpair={onPairAgain}
+        {tab === "chats" && <ConversationsScreen client={client} data={data} onOpen={setChat} onUnpair={onPairAgain}
           computer={computer.label} onSwitch={() => setSwitching(true)} onSetup={() => setSetup("open")} />}
-        {tab === "inbox" && <InboxScreen data={data} onOpen={openChat} onUnpair={onPairAgain} />}
-        {tab === "routines" && <RoutinesScreen />}
+        {tab === "inbox" && <InboxScreen data={data} onOpen={setChat} onUnpair={onPairAgain} />}
+        {tab === "automations" && <AutomationsScreen client={client} data={data} onOpen={setChat} />}
         {tab === "settings" && <SettingsScreen deviceName={computer.name} computer={computer.label} computers={computers}
           onShow={onShow} onAdd={onAdd} onUnpair={onRemove} />}
       </View>

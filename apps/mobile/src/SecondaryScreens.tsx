@@ -46,19 +46,6 @@ export function InboxScreen({ data, onOpen, onUnpair }: {
   );
 }
 
-export function RoutinesScreen() {
-  const { tokens } = useTheme();
-  return (
-    <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <Header title="Routines" />
-      <ScrollView contentContainerStyle={{ paddingTop: 12 }}>
-        <EmptyState title="Routines aren’t available on the phone yet"
-          body="Automations are set up and run from your computer or server. This list cannot load on the phone until a later step; nothing is missing from your computer." />
-      </ScrollView>
-    </View>
-  );
-}
-
 export function SettingsScreen({ deviceName, computer, computers, onShow, onAdd, onUnpair }: {
   deviceName: string; computer: string; computers: Computers; onShow: (id: string) => void; onAdd: () => void; onUnpair: () => Promise<void>;
 }) {
