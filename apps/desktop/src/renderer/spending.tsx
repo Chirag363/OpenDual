@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { SkeletonRows } from "./skeleton.tsx";
-import type { CounterpartProfile, Spending } from "@opendual/protocol";
+import { presets, type CounterpartProfile, type Spending } from "@opendual/protocol";
 import type { DesktopApi } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { byModel, roundUp, spendingCsv, totalOf, type Total } from "../shared/spending.ts";
@@ -67,7 +67,7 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
 
   const total = spending && totalOf(spending.rows);
   return <fieldset>
-    <legend>Last 30 days</legend>
+    <legend>Spending in the last 30 days</legend>
     {problem && <p role="alert" className="inline-error">{problem}</p>}
     {!spending && !problem && <SkeletonRows rows={3} label="Loading spending" />}
     {total && !total.tokens && <p className="key-state">Nothing used yet. Tokens show here after your first message.</p>}
@@ -76,8 +76,8 @@ export function SpendingSection({ api }: { api: DesktopApi }) {
       <DailyChart spending={spending} />
       <table className="spend-table">
         <thead><tr><th scope="col">Bot</th><th scope="col">Model</th><th scope="col">Tokens</th><th scope="col">Estimated cost</th></tr></thead>
-        <tbody>{byModel(spending.rows).map((row) => <tr key={`${row.counterpartId} ${row.provider} ${row.model}`}>
-          <th scope="row">{nameOf(row.counterpartId)}</th><td>{row.model || "Not recorded"}<small>{providers[row.provider] ?? row.provider}</small></td><td>{compact.format(row.tokens)}</td><td>{costText(row)}</td>
+        <tbody>{byModel(spending.rows).map((row) => <tr key={`${row.counterpartId} ${row.service ?? row.provider} ${row.model}`}>
+          <th scope="row">{nameOf(row.counterpartId)}</th><td>{row.model || "Not recorded"}<small>{presets.find(({ id }) => id === row.service)?.name ?? providers[row.provider] ?? row.provider}</small></td><td>{compact.format(row.tokens)}</td><td>{costText(row)}</td>
         </tr>)}</tbody>
       </table>
       <p className="settings-note">Estimated from Anthropic's list prices in December 2026, so your bill can differ. Shortening a long chat is not counted. Other providers and a ChatGPT subscription show tokens only.</p>

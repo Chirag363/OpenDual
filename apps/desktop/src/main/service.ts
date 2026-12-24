@@ -4,7 +4,7 @@ import {
   createAppRoutineSchema, moveAppAccessSchema, movedAppAccessSchema, nameAppAccountSchema, appRoutinesSchema, createRoutineSchema, routineSchema, routineEnabledSchema, updateRoutineSchema, routineOverviewSchema,
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
-  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, modelsRequestSchema, modelsSchema,
+  codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, serviceUsageSchema, modelsRequestSchema, modelsSchema,
   runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
 } from "@opendual/protocol";
 import { HostError } from "@opendual/host-client";
@@ -22,6 +22,11 @@ import type { Supervisor } from "./supervisor.ts";
 
 /** Checking an MCP server or an app can take a while; the host has its own, shorter limits. */
 const CONTROL_MS = 60_000;
+/** Null from a server that is older than what is asked of it. */
+const newer = <T>(ask: Promise<T>) => ask.catch((error: unknown) => {
+  if (error instanceof HostError && error.status === 404) return null;
+  throw error;
+});
 
 /** The desktop app is an owner presence: it shows replies and answers approvals. */
 export const desktopPresence: Presence = { kind: "desktop", name: "Desktop", can: ["text", "owner"] };
@@ -240,14 +245,8 @@ export function hostService(supervisor: Supervisor, credentials: Credentials, op
     /** The folders a server offers. On this computer the owner picks one in a system window instead. */
     folders: () => control("folders"),
     credential: (kind: unknown, baseUrl?: unknown) => control("credential", kind, baseUrl),
-    async modelServices() {
-      try {
-        return await (await supervisor.client()).request("/v1/services", modelServicesSchema);
-      } catch (error) {
-        if (error instanceof HostError && error.status === 404) return null;
-        throw error;
-      }
-    },
+    modelServices: () => supervisor.client().then((client) => newer(client.request("/v1/services", modelServicesSchema))),
+    serviceUsage: () => supervisor.client().then((client) => newer(client.request("/v1/services/usage", serviceUsageSchema))),
     async models(provider: unknown, baseUrl?: unknown) {
       const body = modelsRequestSchema.parse({ provider, baseUrl: baseUrl ?? undefined });
       return (await (await supervisor.client()).request("/v1/models", modelsSchema, body)).models;

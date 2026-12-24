@@ -1031,6 +1031,15 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .audit-list small, .audit-list .link-button { color: var(--text-3); font-size: 12px; text-align: start; }
 .audit-list time { font-variant-numeric: tabular-nums; }
 .audit-list ~ .button { align-self: flex-start; margin-inline: 8px; }
+.usage-card { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.usage-card p, .usage-card dl { margin: 0; }
+.usage-head { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.usage-head .app-icon { width: 28px; height: 28px; }
+.usage-limit p, .usage-amounts > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.usage-limit small { color: var(--text-3); font-size: 12px; }
+.usage-limit meter { width: 100%; height: 12px; }
+.usage-amounts dt { color: var(--text-2); }
+.usage-amounts dd { margin: 0; font-weight: 500; }
 .spend-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); font-size: 13px; }
 .spend-total strong { color: var(--text); font-size: 24px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .spend-readout { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -46,6 +46,7 @@ const api: DesktopApi = {
   audit: (id, before) => ipcRenderer.invoke(channels.audit, id, before),
   prompt: (id) => ipcRenderer.invoke(channels.prompt, id),
   spending: () => ipcRenderer.invoke(channels.spending),
+  serviceUsage: () => ipcRenderer.invoke(channels.serviceUsage),
   evals: () => ipcRenderer.invoke(channels.evals),
   setChatModel: (id, model) => ipcRenderer.invoke(channels.setChatModel, id, model),
   ownerProfile: () => ipcRenderer.invoke(channels.ownerProfile),

@@ -20,7 +20,7 @@ const profiles = [bot(DEFAULT_COUNTERPART_ID, "Dual"), bot(coding, "Code reviewe
 const nothing = () => {};
 const rail = (state: Dual | null) => renderToStaticMarkup(<Rail profiles={profiles} who={DEFAULT_COUNTERPART_ID} activity={[]} recent={[]} seen={() => 0} conversations={[]} selected={null}
   connection="live" inboxOpen={false} inbox={nothing} routines={nothing} switchTo={nothing} openChat={nothing} newChat={nothing} create={nothing} dual={{ dual: state, fresh: false }} openDual={nothing}
-  edit={nothing} archive={nothing} settings={nothing} computers={undefined} switchComputer={nothing} addComputer={nothing} />);
+  edit={nothing} archive={nothing} settings={nothing} usage={nothing} computers={undefined} switchComputer={nothing} addComputer={nothing} />);
 
 it("lists the Dual first, then each area with its bots, then the bots from before areas", () => {
   const html = rail(dual);

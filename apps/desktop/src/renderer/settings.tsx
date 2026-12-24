@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, Wallet, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -13,6 +13,7 @@ import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { RemoteSection } from "./remote.tsx";
 import { SpendingSection } from "./spending.tsx";
+import { UsageSection } from "./usage.tsx";
 import { StatusSection } from "./status.tsx";
 import { EvalsSection } from "./evals.tsx";
 import { readQuietHours, type QuietHours } from "./quiet.ts";
@@ -31,7 +32,7 @@ const groups: { label: string; sections: Section[] }[] = [
     { id: "apps", label: "Apps", icon: Blocks, keywords: "gmail calendar composio connect watch email" },
     { id: "mcp", label: "MCP servers", icon: Plug, keywords: "tools server" },
     { id: "phone", label: "Phone", icon: Smartphone, keywords: "android mobile pair companion" },
-    { id: "spending", label: "Spending", icon: Wallet, keywords: "cost tokens usage money budget limit export csv" },
+    { id: "spending", label: "Usage", icon: Gauge, keywords: "spending cost tokens credits balance plan chatgpt money budget limit left export csv" },
     { id: "status", label: "Status", icon: Activity, keywords: "host diagnostics version data folder restart" },
     { id: "evals", label: "Evals", icon: FlaskConical, keywords: "evaluation behaviour test judge score compare runs" },
   ] },
@@ -386,7 +387,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} server={server} />}
-        {tab === "spending" && <SpendingSection api={api} />}
+        {tab === "spending" && <><UsageSection api={api} /><SpendingSection api={api} /></>}
         {tab === "status" && <StatusSection api={api} server={server} />}
         {tab === "evals" && <EvalsSection api={api} />}
         {saves && (settings ? (

@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ModelService, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ModelService, ProviderKind, Run, ServiceUsage, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -78,6 +78,8 @@ export interface DesktopApi {
   /** What a counterpart's model is told on a chat turn, section by section. */
   prompt(id: string): Promise<PromptPreview>;
   spending(): Promise<Spending>;
+  /** What is left of each AI service. Null on a server from before it could tell. */
+  serviceUsage(): Promise<ServiceUsage[] | null>;
   /** Live behaviour eval runs on this computer, newest first. */
   evals(): Promise<EvalRuns>;
   /** The model for one chat, or null for the counterpart's. */
@@ -183,6 +185,7 @@ export const channels = {
   audit: "opendual:audit",
   prompt: "opendual:prompt",
   spending: "opendual:spending",
+  serviceUsage: "opendual:service-usage",
   evals: "opendual:evals",
   setChatModel: "opendual:set-chat-model",
   ownerProfile: "opendual:owner-profile",

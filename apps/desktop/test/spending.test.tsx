@@ -1,6 +1,8 @@
+import { limitName } from "@opendual/conversation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Spending } from "@opendual/protocol";
+import { UsageCard } from "../src/renderer/usage.tsx";
 import { costText, DailyChart } from "../src/renderer/spending.tsx";
 import { byModel, costOf, roundUp, spendingCsv, totalOf } from "../src/shared/spending.ts";
 
@@ -35,4 +37,12 @@ it("draws one bar a day, scaled to the busiest", () => {
   expect(html.match(/class="spend-day"/g)).toHaveLength(3);
   expect(html).toMatch(/height:55(\.0+\d)?%/);
   expect(html).toContain("busiest day");
+});
+
+it("shows a plan's limits, credits and tokens in words", () => {
+  const now = new Date(2026, 11, 24, 9).getTime();
+  const html = renderToStaticMarkup(<UsageCard now={now} usage={{ id: "codex", name: "ChatGPT subscription", note: null, tokens: { today: 1_500, month: 2_000_000 },
+    limits: [{ minutes: 300, usedPercent: 41.6, resetsAt: now + 3_600_000 }, { minutes: 10_080, usedPercent: 7, resetsAt: now + 3 * 86_400_000 }], amounts: [{ label: "Extra credits", value: "12.5" }] }} />);
+  for (const text of ["5-hour limit", "42% used", "Resets at ", "Weekly limit", "Resets Sun", "Extra credits", "12.5", "1.5K tokens today · 2M in 30 days"]) expect(html).toContain(text);
+  expect([1_440, 60, 4_320, null].map(limitName)).toEqual(["Daily limit", "Hourly limit", "3-day limit", "Limit"]);
 });

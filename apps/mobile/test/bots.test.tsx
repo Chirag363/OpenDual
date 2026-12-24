@@ -20,7 +20,7 @@ it("adds a bot, opens its page from Chats, edits, pauses, archives and restores 
     if (page === "new") return <AddBotScreen client={client} data={data} onBack={() => setPage(undefined)} onDone={(done) => { created(done); void data.load(); data.setWho(done.bot!); setPage(undefined); }} />;
     if (page) return <BotScreen client={client} data={data} id={page} onOpen={vi.fn()} onBack={() => setPage(undefined)} />;
     return <ConversationsScreen client={client} data={data} computer="My computer" onOpen={vi.fn()} onBot={setPage} onAddBot={() => setPage("new")}
-      onSwitch={vi.fn()} onSetup={vi.fn()} onUnpair={async () => undefined} />;
+      onSwitch={vi.fn()} onSetup={vi.fn()} onUsage={vi.fn()} onUnpair={async () => undefined} />;
   }
   const bots = async () => (await host.request("/v1/counterparts", counterpartProfilesSchema)).slice(1);
   const phone = await mount(<Phone />);

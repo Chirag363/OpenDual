@@ -147,9 +147,11 @@ Work that a new email starts is different, because anyone can send you one. Your
 
 Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
-## Spending and limits
+## Usage, spending and limits
 
-**Settings → Spending** shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.
+**Usage**, in the sidebar and at the top of Chats on the phone, shows what is left: how much of a ChatGPT plan is used and when it starts over, and the credits behind a DeepSeek key or what an OpenRouter key has spent. Other services don't let OpenDual read your credits, so it shows the tokens it used there and you check the rest on their website.
+
+On the computer the same page, **Settings → Usage**, shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.
 
 ## Where your data is
 
