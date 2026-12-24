@@ -1,10 +1,10 @@
 name: Server image
 
 # Publishing a reviewed release also publishes its server image. An owner can publish one from main by hand.
-# "latest" is what servers update to, so a build by hand moves it only when asked to.
+# "latest" is what servers update to: a beta never moves it, and a build by hand only when asked to.
 on:
   release:
-    types: [released]
+    types: [published] # betas too; "released" leaves them out
   workflow_dispatch:
     inputs:
       latest:
@@ -41,5 +41,5 @@ jobs:
           push: true
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
-            ${{ (github.event_name == 'release' || inputs.latest) && 'ghcr.io/gatt101/opendual:latest' || '' }}
+            ${{ ((github.event_name == 'release' && !github.event.release.prerelease) || inputs.latest) && 'ghcr.io/gatt101/opendual:latest' || '' }}
             ghcr.io/gatt101/opendual:${{ github.event.release.tag_name || github.sha }}

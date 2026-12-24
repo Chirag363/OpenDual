@@ -73,4 +73,6 @@ jobs:
           "$hash  $($installer.Name)" | Out-File -Encoding ascii "$($installer.FullName).sha256"
           Copy-Item "docs/releases/$env:TAG.md" notes.md
           Add-Content notes.md "`n**SHA-256** ``$($installer.Name)``: ``$hash``"
-          gh release create $env:TAG --draft --verify-tag --title "OpenDual $env:TAG" --notes-file notes.md $installer.FullName "$($installer.FullName).sha256"
+          # A tag such as v0.2.0-beta.1 is a beta, which never becomes the latest release or the servers' "latest" image.
+          $beta = @(if ($env:TAG -like "*-*") { "--prerelease" })
+          gh release create $env:TAG @beta --draft --verify-tag --title "OpenDual $env:TAG" --notes-file notes.md $installer.FullName "$($installer.FullName).sha256"
