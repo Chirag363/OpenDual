@@ -490,8 +490,17 @@ describe("counterparts", () => {
     expect((await device.request({ op: "setChatModel", ...about, modelId: "large" })).reply).toMatchObject({ ok: true, value: {} });
     expect(await host.request(`/v1/conversations/${chat.id}`, conversationSchema)).toMatchObject({ model: { provider: "openai-compatible", modelId: "large" } });
     expect(JSON.stringify(await model())).not.toContain(baseUrl);
+    // A model of another service, chosen on the computer, stays with that service when the phone picks it again.
+    const other = { kind: "configured", provider: "anthropic", modelId: "their-model" };
+    await host.request(`/v1/conversations/${chat.id}`, conversationSchema, { model: other }, "PUT");
+    expect((await device.request({ op: "setChatModel", ...about, modelId: "their-model" })).reply).toMatchObject({ ok: true });
+    expect(await host.request(`/v1/conversations/${chat.id}`, conversationSchema)).toMatchObject({ model: other });
     expect((await device.request({ op: "setChatModel", ...about, modelId: null })).reply).toMatchObject({ ok: true });
     expect(await model()).toMatchObject({ own: null });
+    await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", model: "small" }, "PUT");
+    const { reply } = await device.request({ op: "chatModel", ...about });
+    expect(reply).toMatchObject({ ok: false, error: expect.stringMatching(/^Could not list the AI models\./) });
+    expect(JSON.stringify(reply)).not.toContain("127.0.0.1");
     expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET NOTES");
   });
 

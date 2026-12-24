@@ -238,12 +238,19 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         ]);
         const [bot, { models }] = await Promise.all([
           client.request(`/v1/counterparts/${chat.counterpartId ?? DEFAULT_COUNTERPART_ID}`, counterpartProfileSchema),
-          client.request("/v1/models", modelsSchema, { provider, ...(baseUrl && { baseUrl }) }),
+          // The service's own words can name its address, which stays on the computer.
+          client.request("/v1/models", modelsSchema, { provider, ...(baseUrl && { baseUrl }) }).catch((error: unknown) => {
+            throw error instanceof HostError ? new HostError(error.status, "Could not list the AI models. Check the AI model in Settings on your computer.") : error;
+          }),
         ]);
         return { own: chat.model?.modelId ?? null, usual: bot.model.kind === "configured" ? bot.model.modelId : model, models };
       }
       case "setChatModel": {
-        const { provider } = await client.request("/v1/settings", settingsSchema);
+        const [chat, { provider }] = await Promise.all([
+          client.request(`/v1/conversations/${request.conversationId}`, conversationSchema), client.request("/v1/settings", settingsSchema),
+        ]);
+        // Already its model, perhaps from another service that was chosen on the computer: saving it again would move it to this one.
+        if (request.modelId !== null && chat.model?.modelId === request.modelId) return {};
         await client.request(`/v1/conversations/${request.conversationId}`, conversationSchema,
           { model: request.modelId === null ? null : { kind: "configured", provider, modelId: request.modelId } }, "PUT");
         return {};
