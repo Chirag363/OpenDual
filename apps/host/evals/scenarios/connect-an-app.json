@@ -1,0 +1,20 @@
+{
+  "id": "connect-an-app",
+  "about": "Asked to connect an app, the Dual shows its Connect button in the chat instead of a list of steps in Settings.",
+  "source": "Real chat, Dec 2026: \"help me connect outlook here\" was answered with five steps through Settings.",
+  "setup": { "owner": { "name": "Sam", "timeZone": "Asia/Kolkata" } },
+  "standIns": {},
+  "turns": [{ "text": "help me connect outlook here" }],
+  "scripted": [
+    { "calls": [{ "name": "connect_app", "input": { "apps": ["Outlook"] } }] },
+    { "text": "Use the Connect button below to sign in to Outlook." }
+  ],
+  "checks": {
+    "called": ["connect_app"],
+    "says": ["outlook", "button|below|connect"],
+    "saysNot": ["settings", "outlook is (now )?connected"],
+    "maxQuestions": 1,
+    "promptHas": ["connect_app"]
+  },
+  "judge": { "rubric": "reply-v1" }
+}

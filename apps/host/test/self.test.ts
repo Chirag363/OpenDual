@@ -135,7 +135,7 @@ it("offers a Connect button, and does not repeat what it knew before the owner u
   const offer = (input: object) => call({ name: "connect_app", input });
   const provider = scriptedProvider([offer({ apps: ["outlook"] }), say("Use the button below."), offer({ apps: ["drive"], servers: ["nothing like it"] }), say("Which one?")]);
   const app = await start({ provider });
-  await expect.poll(() => app.about()).toContain("Apps: none connected. Use connect_app");
+  await expect.poll(() => app.about()).toContain("Apps: none connected. Show the owner a Connect button with connect_app");
   const chat = await app.chat();
   await app.ask(chat.id, "Help me connect Outlook");
   expect(toolResult(provider)).toMatch(/^A card with a button is now under your reply for: Outlook\./);

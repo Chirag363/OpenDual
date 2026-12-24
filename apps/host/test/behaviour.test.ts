@@ -2,6 +2,7 @@
 // each case (the prompt, the tools offered and run, the stand-ins, approvals) without a model. Live evals play the
 // same files against a real one.
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { loadScenarios, score, scenarioSchema, type Evidence } from "../evals/scenario.ts";
 import { runScenario } from "../evals/world.ts";
 import { checkReply } from "../src/reply-checks.ts";
@@ -49,6 +50,13 @@ it("checks a reply in a real host: logged by default, held back and written agai
   expect(corrected.turns[0]!.checked).toEqual(["denied, held back"]);
   expect(score(mail, corrected)).toEqual([]);
 }, 20_000);
+
+it("takes an offered Connect button as a reason only for apps, not for files", () => {
+  const tool = (name: string) => ({ name, description: name === "read_from_app" ? "gmail" : name, actionClass: "read", input: z.object({}), run: () => "" }) as unknown as Parameters<typeof checkReply>[0]["offered"][number];
+  const checked = (reply: string) => checkReply({ reply, offered: [tool("read_file"), tool("read_from_app")], calls: [{ tool: "connect_app", ok: true, changes: false }] })?.check;
+  expect(checked("I can't access your files.")).toBe("denied");
+  expect(checked("I can't access your Outlook inbox yet.")).toBeUndefined();
+});
 
 it("does not take opening a web page for changing something", () => {
   const checked = (tool: string) => checkReply({ reply: "I've saved it.", offered: [], calls: [{ tool, ok: true, changes: true }] })?.check;

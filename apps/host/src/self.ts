@@ -4,9 +4,9 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { decide } from "@opendual/core/policy";
 import { defineTool, type Tool } from "@opendual/core/tools";
-import { catalogApps, findApps, popularApps } from "@opendual/protocol/app-catalog";
+import { catalogApps, popularApps } from "@opendual/protocol/app-catalog";
 import { CONNECT_APP, connectChoices, connectInputSchema } from "@opendual/protocol/connect";
-import { findServers, mcpPresets } from "@opendual/protocol/mcp-catalog";
+import { mcpPresets } from "@opendual/protocol/mcp-catalog";
 import { computerOf, DEFAULT_COUNTERPART_ID, presetOf, type CounterpartProfile, type Settings } from "@opendual/protocol";
 import { accountNames, type AppConnection } from "@opendual/tools/apps";
 import { z } from "zod";
@@ -39,7 +39,7 @@ const OFFERED_MS = 15 * 60_000;
 
 /** One line of a name that came from outside, so it cannot add lines of its own to the prompt. */
 const plain = (text: string) => text.replace(/[\p{C}\p{Z}]+/gu, " ").trim().slice(0, 80);
-const OFFER = `Use ${CONNECT_APP} to show the owner a Connect button.`;
+const OFFER = `Show the owner a Connect button with ${CONNECT_APP}, or if you don't have that tool, say they can connect it in Settings → Apps.`;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function modelLine(settings: Settings): string {
@@ -202,12 +202,11 @@ export function selfKnowledge(options: SelfOptions) {
     if (found.length) {
       offeredAt = options.now();
       lines.push(`A card with a button is now under your reply for: ${found.map((item) => item.kind === "app" ? item.app.name : `${item.server.title} (MCP server)`).join(", ")}. `
-        + "It signs the owner in, asks for a key or token itself if one is needed, and lets them turn it on for you. If it is already connected, the card says so. "
-        + "Tell them in one short sentence to use the button below. Don't list steps, and never ask for a password, key or token in the chat. "
+        + "It signs the owner in, asks for a key or token itself if one is needed, and lets them turn it on for you. If it is already connected, the card says so, and its Manage button opens Settings → Apps, for a second account or one that stopped working. "
+        + "Tell them in one short sentence to use the button below. Don't say that you added or connected anything, don't list steps, and never ask for a password, key or token in the chat. "
         + "The card shows in OpenDual on their computer, not in the phone app. Check with opendual_status before you say it is connected.");
     }
-    for (const name of unknown) {
-      const near = [...findApps(name).slice(0, 6).map((app) => app.name), ...findServers(name).slice(0, 4).map(({ title }) => `${title} (MCP server)`)];
+    for (const { name, near } of unknown) {
       lines.push(near.length ? `No card for "${plain(name)}": it could be ${near.join(", ")}. Call this again with the exact name, or ask the owner which one.`
         : `No card for "${plain(name)}": it is not in OpenDual's lists. The search in Settings → Apps also finds newer apps, and Settings → MCP servers takes any server by its address.`);
     }

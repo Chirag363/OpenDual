@@ -1,7 +1,7 @@
 // Offering a connection in a chat. The host's tool and the desktop's card both read the model's words through here, so a
 // card can only ever be for an app or server in OpenDual's own lists, never for an address the model or a page made up.
 import { z } from "zod";
-import { catalogApps, findApps, type CatalogApp } from "./app-catalog.ts";
+import { appGroups, catalogApps, type CatalogApp } from "./app-catalog.ts";
 import { mcpPresets, type McpPreset } from "./mcp-catalog.ts";
 
 export const CONNECT_APP = "connect_app";
@@ -16,27 +16,52 @@ export type Connectable = { kind: "app"; app: CatalogApp } | { kind: "server"; s
 
 const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+/** Other names people use for an app in the list. */
+const alsoCalled: Record<string, string> = { office365: "microsoft_365", googlemail: "gmail", gcal: "googlecalendar", gdrive: "googledrive" };
+/** "GitHub MCP server" and "Slack workspace" name GitHub and Slack. */
+const bare = (name: string) => name.replace(/(?:\s+(?:mcp|server|account|workspace|app))+$/i, "");
+
+/** An app by its name only, never by a part of a word or a description: "SAP" must not offer WhatsApp. */
 function appNamed(name: string): CatalogApp | undefined {
-  const exact = [...catalogApps.values()].find((app) => plain(app.name) === plain(name) || plain(app.slug) === plain(name));
+  const apps = [...catalogApps.values()];
+  const called = (words: string) => catalogApps.get(alsoCalled[words] ?? "") ?? apps.find((app) => plain(app.name) === words || plain(app.slug) === words);
+  const words = plain(bare(name));
+  if (!words) return undefined;
+  const exact = called(plain(name)) ?? called(words) ?? called(words.replace(/^(?:microsoft|ms)(?=.)/, ""));
   if (exact) return exact;
   // "Teams" is Microsoft Teams, but "Drive" could be two apps, so that one is asked about.
-  const found = findApps(name);
-  const inName = found.filter((app) => app.name.toLowerCase().includes(name.toLowerCase()));
-  return found.length === 1 ? found[0] : inName.length === 1 ? inName[0] : undefined;
+  const makers = ["microsoft", "google"].flatMap((maker) => called(maker + words) ?? []);
+  return makers.length === 1 && apps.filter((app) => plain(app.name).includes(words)).length === 1 ? makers[0] : undefined;
 }
-const serverNamed = (name: string) => mcpPresets.find((server) => plain(server.title) === plain(name) || plain(server.name) === plain(name));
+const serverNamed = (name: string) => [plain(name), plain(bare(name))].map((words) => mcpPresets.find((server) => plain(server.title) === words || plain(server.name) === words)).find(Boolean);
 
-/** What the words stand for, each once, and the words that fit nothing or more than one thing. */
-export function connectChoices(input: unknown): { found: Connectable[]; unknown: string[] } {
+/** What the owner may have meant: each word of `name` starts a word in what is said about the app or server. */
+function near(name: string): string[] {
+  const words = bare(name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const fits = (text: string) => { const said = text.toLowerCase().split(/[^a-z0-9]+/); return words.length > 0 && words.every((word) => said.some((other) => other.startsWith(word))); };
+  const inside = plain(bare(name)); // OneDrive for "Drive"
+  return [
+    ...appGroups.flatMap(({ label, apps }) => apps.filter((app) => fits(`${app.name} ${app.about} ${label}`) || (inside.length > 3 && plain(app.name).includes(inside)))).slice(0, 10).map((app) => app.name),
+    ...mcpPresets.filter((server) => fits(`${server.title} ${server.about}`)).slice(0, 4).map(({ title }) => `${title} (MCP server)`),
+  ];
+}
+
+/** What the words stand for, each once, and the words that name nothing here, with what they could mean. */
+export function connectChoices(input: unknown): { found: Connectable[]; unknown: { name: string; near: string[] }[] } {
   const parsed = connectInputSchema.safeParse(input);
   const found = new Map<string, Connectable>();
-  const unknown: string[] = [];
+  const unknown: { name: string; near: string[] }[] = [];
   const add = (name: string, app: CatalogApp | undefined, server: McpPreset | undefined) => {
     if (app) found.set(`app ${app.slug}`, { kind: "app", app });
     else if (server) found.set(`server ${server.name}`, { kind: "server", server });
-    else unknown.push(name);
+    else unknown.push({ name, near: near(name) });
   };
-  for (const name of parsed.data?.apps ?? []) { const app = appNamed(name); add(name, app, app ? undefined : serverNamed(name)); }
-  for (const name of parsed.data?.servers ?? []) { const server = serverNamed(name); add(name, server ? undefined : appNamed(name), server); }
+  const either = (name: string, server: boolean) => {
+    const wanted = server ? serverNamed(name) : undefined;
+    const app = wanted ? undefined : appNamed(name);
+    add(name, app, wanted ?? (app ? undefined : serverNamed(name)));
+  };
+  for (const name of parsed.data?.apps ?? []) either(name, /\bmcp\b/i.test(name));
+  for (const name of parsed.data?.servers ?? []) either(name, true);
   return { found: [...found.values()], unknown };
 }
