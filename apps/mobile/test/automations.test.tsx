@@ -57,3 +57,24 @@ it("keeps saying why a change was refused until the owner asks to read again", a
   await screen.press("Retry");
   await expect.poll(() => screen.text()).not.toContain("Not found");
 });
+
+it("asks before a draft is lost, and saves only what the owner changed", async () => {
+  const { host, client } = await computer();
+  const chat = await client.call({ op: "createConversation", title: "Plans" });
+  await client.call({ op: "createAutomation", conversationId: chat.id, name: "Weekly", prompt: "Summarize.", cron: "0 8 * * 1", timeZone: "UTC" });
+  const saved = async () => (await host.request("/v1/routines", routineOverviewSchema))[0]!.routine;
+  const writing = vi.fn();
+  const screen = await mount(<AutomationsScreen client={client} data={data} onOpen={vi.fn()} onForm={writing} />);
+  await screen.press(/^Weekly\./);
+  await screen.press("Edit");
+  expect(writing).toHaveBeenLastCalledWith(true);
+  await screen.type("Name", "Monday summary");
+  await screen.back();
+  await screen.sees("Leave without saving?");
+  await screen.press("Keep writing");
+  await host.request(`/v1/routines/${(await saved()).id}`, routineSchema, { prompt: "Summarize in two lines." }, "PUT");
+  await screen.press("Save changes");
+  await screen.sees(/Monday summary[\s\S]*Summarize in two lines\./);
+  expect(await saved()).toMatchObject({ name: "Monday summary", prompt: "Summarize in two lines.", cron: "0 8 * * 1" });
+  expect(writing).toHaveBeenLastCalledWith(false);
+});

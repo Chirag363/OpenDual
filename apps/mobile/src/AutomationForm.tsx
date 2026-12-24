@@ -5,7 +5,7 @@ import { DEFAULT_COUNTERPART_ID, type Conversation } from "@opendual/protocol";
 import type { CompanionCounterparts } from "@opendual/protocol/companion";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Banner, Button, Field, Header, Select, TimeField, useBack } from "./components";
+import { Banner, Button, Field, Header, Select, TimeField, useLeave } from "./components";
 import { errorText } from "./remote";
 import { fonts, useTheme } from "./theme";
 
@@ -38,8 +38,14 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
   const [problem, setProblem] = useState("");
   const made = useRef<{ bot: string; id: string }>(undefined); // a chat made by a try that then failed is used again
   const timeZone = editing?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const cancel = () => { if (!busy) onCancel(); };
-  useBack(cancel);
+  const cron = repeat === CUSTOM && editing ? editing.cron : scheduleFor(clock, repeat);
+  /** What an edit sends: only what differs, so an older form cannot bring back what was changed elsewhere since. */
+  const changes = {
+    ...(name.trim() && name.trim() !== editing?.name && { name: name.trim() }),
+    ...(prompt.trim() !== editing?.prompt && { prompt: prompt.trim() }),
+    ...(cron !== editing?.cron && { cron }),
+  };
+  const { back, sheet } = useLeave(editing ? Object.keys(changes).length > 0 : !!name.trim() || typed !== undefined, () => { if (!busy) onCancel(); });
 
   useEffect(() => {
     if (editing) return;
@@ -51,7 +57,11 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
       const newest = [...found].sort((a, b) => b.createdAt - a.createdAt);
       setChats(newest);
       setChat(newest[0]?.id ?? NEW_CHAT);
-    }).catch((error: unknown) => { if (live) setProblem(errorText(error, "Could not load the chats.")); });
+    }).catch((error: unknown) => {
+      if (!live) return;
+      setChats([]); // a new chat still works
+      setProblem(errorText(error, "Could not load the chats.", true));
+    });
     return () => { live = false; };
   }, [client, bot, editing]);
 
@@ -68,15 +78,14 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
 
   async function save() {
     if (busy || !prompt.trim()) return;
+    if (editing && !Object.keys(changes).length) return onDone();
     setBusy(true);
     setProblem("");
-    const input = {
-      ...(name.trim() && { name: name.trim() }), prompt: prompt.trim(), timeZone,
-      cron: repeat === CUSTOM && editing ? editing.cron : scheduleFor(clock, repeat),
-    };
     try {
-      if (editing) await client.call({ op: "changeAutomation", automationId: editing.id, ...input });
-      else await client.call({ op: "createAutomation", conversationId: await chatId(), ...input });
+      if (editing) await client.call({ op: "changeAutomation", automationId: editing.id, ...changes });
+      else {
+        await client.call({ op: "createAutomation", conversationId: await chatId(), ...(name.trim() && { name: name.trim() }), prompt: prompt.trim(), cron, timeZone });
+      }
       onDone();
     } catch (error) {
       setProblem(errorText(error, "Could not save the automation."));
@@ -87,7 +96,7 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
   const note = (text: string) => <Text style={{ color: tokens.text2, fontSize: 13, lineHeight: 19, fontFamily: fonts.sans }}>{text}</Text>;
   return (
     <View style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <Header title={editing ? "Edit automation" : "New automation"} onBack={cancel} />
+      <Header title={editing ? "Edit automation" : "New automation"} onBack={back} />
       {problem ? <Banner tone="error" text={problem} /> : null}
       <ScrollView contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
         <Field label="Name" value={name} maxLength={200} placeholder="Optional, such as Morning briefing" onChangeText={setName} />
@@ -106,6 +115,7 @@ export function AutomationForm({ client, people, who, editing, onDone, onCancel 
           : "It drafts in its chat without opening apps or files. To let it use the project folder, make it on your computer.")}
         <Button label={editing ? "Save changes" : "Save automation"} loading={busy} disabled={!prompt.trim() || (!editing && !chats)} onPress={() => void save()} />
       </ScrollView>
+      {sheet}
     </View>
   );
 }
