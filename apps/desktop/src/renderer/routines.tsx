@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Info, MoreHorizontal } from "lucide-react";
-import { cronForPicker, nextDayLabel, oneOffText, plainSchedule, promptTitle, scheduleFor, skipped, suggestion, weekDays, type CronRoutine, type OneOff } from "@opendual/conversation";
+import { cronForPicker, nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, scheduleFor, skipped, suggestion, weekDays, type CronRoutine, type OneOff } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { accountName } from "./app-name.ts";
@@ -80,11 +80,8 @@ export function RoutineRow({ item, name, profile, archived, busy, toggle, run, r
   const enabled = routine.enabled !== false;
   const title = routine.name?.trim() || promptTitle(routine.prompt);
   const schedule = archived ? `${plainSchedule(routine.cron)}. Archived` : !enabled ? `${plainSchedule(routine.cron)}. Paused` : `${plainSchedule(routine.cron)}. Next: ${nextDayLabel(routine.dueAt)}`;
-  const drafts = !routine.actions && (routine.draftOnly || owner(item) !== DEFAULT_COUNTERPART_ID);
   const { watch } = routine;
-  const result = watch ? `Checked ${watch.checkedAt ? `${nextDayLabel(watch.checkedAt)} at ${time.format(watch.checkedAt)}` : "not yet"}`
-    : last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet";
-  const access = watch ? `Watches ${URL.canParse(watch.url) ? new URL(watch.url).hostname : "a page"}` : routine.saves ? "Can save project files" : drafts ? "Drafts only" : "Tools allowed";
+  const { result, access } = routineFacts(routine, last, owner(item) === DEFAULT_COUNTERPART_ID);
   return <article className="routine-row">
     <div className="routine-main">
       <div className="routine-head">

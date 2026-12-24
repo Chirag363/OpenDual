@@ -74,6 +74,17 @@ export function nextDayLabel(dueAt: number, now = Date.now()): string {
   return date.format(dueAt);
 }
 
+/** How an automation's last run went, and what it may do by itself. `own`: it runs in a chat with the default Dual. */
+export function routineFacts(routine: CronRoutine, last: string | null, own: boolean): { result: string; access: string } {
+  const { watch } = routine;
+  return {
+    result: watch ? `Checked ${watch.checkedAt ? `${nextDayLabel(watch.checkedAt)} at ${time.format(watch.checkedAt)}` : "not yet"}`
+      : last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet",
+    access: watch ? `Watches ${URL.canParse(watch.url) ? new URL(watch.url).hostname : "a page"}` : routine.saves ? "Can save project files"
+      : !routine.actions && (routine.draftOnly || !own) ? "Drafts only" : "Tools allowed",
+  };
+}
+
 /** The owner-facing line for one-off scheduled work, unwrapping the instructions the scheduler stores. */
 export function oneOffText(routine: OneOff): { label: string; text: string } {
   if (routine.kind === "meeting") return { label: "Meeting prep", text: routine.meeting.title };
