@@ -414,6 +414,34 @@ describe("counterparts", () => {
     expect((await device.request({ ...input, dual: { ...input.dual, title: "Someone else" } })).reply).toMatchObject({ ok: false, status: 409 });
   });
 
+  it("shows a bot, changes it and archives it, without its private details or any say in what it may use", async () => {
+    const { app, host, atlas, device } = await withAtlas();
+    const show = async () => value("bot", await device.request({ op: "bot", counterpartId: atlas.id }));
+    const bot = await show();
+    expect(bot).toMatchObject({ name: "Atlas", uses: { files: "none", web: false, browser: false, apps: [], servers: [] }, usage: { messages: 0 } });
+    expect(JSON.stringify(bot)).not.toContain("private-model");
+    expect(value("bot", await device.request({ op: "bot", counterpartId: DEFAULT_COUNTERPART_ID })).uses).toBeNull();
+
+    const edit = { op: "changeBot", counterpartId: atlas.id, revision: bot.revision };
+    for (const grant of [{ web: true }, { workspace: null }, { apps: [] }, { servers: [] }, { computer: "auto" }, { dailyTokens: null }, { model: { kind: "inherit" } }, { playbook: "" }]) {
+      expect((await device.request({ ...edit, ...grant })).status).toBe(400);
+    }
+    expect((await device.request({ ...edit, name: "Nova", style: "SECRET STYLE", paused: true })).reply).toMatchObject({ ok: true, value: {} });
+    expect(await show()).toMatchObject({ name: "Nova", style: "SECRET STYLE", paused: true, role: atlas.role });
+    expect((await device.request({ ...edit, name: "Old" })).reply).toMatchObject({ ok: false, status: 409 });
+    expect((await device.request({ ...edit, revision: bot.revision + 1, status: "archived" })).reply).toMatchObject({ ok: true });
+    expect(value("archivedBots", await device.request({ op: "archivedBots" }))).toMatchObject([{ id: atlas.id, name: "Nova" }]);
+
+    const made = { op: "createBot", counterpartId: crypto.randomUUID(), templateId: "custom", name: "Receipts", role: "Receipts", responsibilities: ["Sort receipts"] };
+    expect((await device.request({ ...made, web: true })).status).toBe(400);
+    for (let tries = 0; tries < 2; tries++) expect((await device.request(made)).reply).toMatchObject({ ok: true });
+    expect((await device.request({ ...made, counterpartId: crypto.randomUUID(), templateId: "no-such-job" })).reply).toMatchObject({ ok: false, status: 404 });
+    const saved = (await host.request("/v1/counterparts", counterpartProfilesSchema)).filter(({ name }) => name === "Receipts");
+    expect(saved).toMatchObject([{ responsibilities: ["Sort receipts"], status: "active" }]);
+    expect([saved[0]!.workspace, saved[0]!.web, saved[0]!.apps, saved[0]!.servers]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(await readFile(join(app.dataDir, "audit.jsonl"), "utf8")).not.toContain("SECRET STYLE");
+  });
+
   it("makes, changes, runs and deletes an automation, which can only draft", async () => {
     const { app, host, device } = await withAtlas([say("Your briefing.")]);
     const chat = value("createConversation", await device.request({ op: "createConversation", title: "Plans" }));

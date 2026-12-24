@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
-  activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
+  activitySchema, computerOf, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, usageSchema, type CounterpartProfile, type Usage, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
   streamEventSchema, appRoutinesSchema, inboxSchema, routineOverviewSchema, routineSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
-import { companionCounterpartsSchema, companionRequestSchema, phoneAutomationsSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
+import { companionCounterpartsSchema, companionRequestSchema, companionResults, phoneAutomationsSchema, phoneBotSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
 import {
   envelopeSchema, FreshnessGuard, newId, open, pairingLink, seal, type Envelope,
 } from "@opendual/secure-channel";
@@ -109,6 +109,17 @@ class Limits {
   }
 }
 
+/** A bot as its page on the phone shows it. */
+function phoneBot(profile: CounterpartProfile, usage: Usage) {
+  const { workspace, web = false, apps = [], servers = [] } = profile;
+  return phoneBotSchema.parse({
+    ...profile, usage,
+    uses: profile.id === DEFAULT_COUNTERPART_ID ? null : {
+      files: workspace?.access ?? "none", web, browser: computerOf(profile) !== "off", apps, servers: servers.map(({ name }) => name),
+    },
+  });
+}
+
 export async function startCompanion(options: CompanionOptions): Promise<Companion> {
   const now = options.now ?? Date.now;
   prepareDataDirectory(options.dataDir);
@@ -191,6 +202,25 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       });
       case "stop": return client.send(presence, { type: "run.stop", runId: request.runId });
       case "decide": return client.send(presence, { type: "approval.answer", approvalId: request.approvalId, decision: request.decision });
+      case "bot": {
+        const path = `/v1/counterparts/${request.counterpartId}`;
+        const [profile, usage] = await Promise.all([client.request(path, counterpartProfileSchema), client.request(`${path}/usage`, usageSchema)]);
+        return phoneBot(profile, usage);
+      }
+      case "archivedBots":
+        return companionResults.archivedBots.parse((await client.request("/v1/counterparts", counterpartProfilesSchema)).filter(({ status }) => status === "archived"));
+      case "changeBot": {
+        const { op: _op, t: _t, id: _id, counterpartId, ...changes } = request;
+        await client.request(`/v1/counterparts/${counterpartId}`, counterpartProfileSchema, changes, "PUT");
+        return {};
+      }
+      case "createBot": {
+        const { op: _op, t: _t, id: _id, counterpartId, ...bot } = request;
+        const template = (await client.request("/v1/counterpart-templates", counterpartTemplatesSchema)).find(({ id }) => id === bot.templateId);
+        if (!template) throw new HostError(404, "OpenDual on the computer does not have this job.");
+        await client.request("/v1/counterparts", counterpartProfileSchema, { id: counterpartId, templateVersion: template.version, ...bot });
+        return {};
+      }
       case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);

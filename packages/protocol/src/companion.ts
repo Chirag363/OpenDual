@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { areaSchema, dualSchema, phoneSetupSchema, professionsSchema } from "./dual.ts";
 import { withChatMessage } from "./attachments.ts";
-import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
+import { activitySchema, appGrantSchema, counterpartProfileSchema, counterpartTemplateSchema, usageSchema } from "./counterparts.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
@@ -15,6 +15,9 @@ const sealed = {
   t: z.number(),
   id: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
 };
+
+/** What a phone may change about a bot. Like setup, it has no field for access: that is only ever chosen at the computer. */
+const { name, role, style, responsibilities, color, areaId, paused, status } = counterpartProfileSchema.shape;
 
 export const companionRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...sealed, op: z.literal("pair"), name: z.string().trim().min(1).max(60) }),
@@ -33,6 +36,17 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   withChatMessage({ ...sealed, op: z.literal("send"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("decide"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision }),
+  z.strictObject({ ...sealed, op: z.literal("bot"), counterpartId: idSchema }),
+  z.strictObject({ ...sealed, op: z.literal("archivedBots") }),
+  z.strictObject({
+    ...sealed, op: z.literal("changeBot"), counterpartId: idSchema, revision: counterpartProfileSchema.shape.revision,
+    ...z.strictObject({ name, role, style, responsibilities, color, areaId, paused, status }).partial().shape,
+  }),
+  // The phone picks the id, so a create sent again after a lost answer finds the same bot.
+  z.strictObject({
+    ...sealed, op: z.literal("createBot"), counterpartId: idSchema, templateId: counterpartTemplateSchema.shape.id, name,
+    ...z.strictObject({ role, responsibilities, areaId }).partial().shape,
+  }),
   z.strictObject({ ...sealed, op: z.literal("inbox") }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
@@ -48,18 +62,32 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
 
 export const conversationStateSchema = z.object({ messages: messagesSchema, runs: runsSchema, approvals: approvalsSchema });
 
+const phoneCounterpartSchema = z.object({
+  id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
+  color: counterpartProfileSchema.shape.color.catch(undefined),
+  avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
+  areaId: idSchema.nullish(),
+  paused: z.boolean().optional(),
+});
+
+/** One bot in full. What it may use is said in general: never the folder, the account or the server behind it. */
+export const phoneBotSchema = phoneCounterpartSchema.extend({
+  revision: z.int(), status: z.enum(["active", "archived"]), style: z.string(), responsibilities: z.array(z.string()), playbook: z.string().optional(),
+  /** Null for the default Dual, which uses everything by the owner's rules. */
+  uses: z.object({
+    files: z.enum(["none", "read", "write"]), web: z.boolean(), browser: z.boolean(),
+    apps: z.array(appGrantSchema.pick({ app: true, access: true })), servers: z.array(z.string()),
+  }).nullable(),
+  usage: usageSchema,
+});
+export type PhoneBot = z.infer<typeof phoneBotSchema>;
+
 /**
  * Who the owner can talk to from a phone, and what each is doing. Only what the phone shows: a counterpart's folder,
  * model and grants stay on the computer. A colour newer than the app reads as none rather than losing the list.
  */
 export const companionCounterpartsSchema = z.object({
-  counterparts: z.array(z.object({
-    id: idSchema, name: z.string(), role: z.string(), templateId: z.string(),
-    color: counterpartProfileSchema.shape.color.catch(undefined),
-    avatar: counterpartProfileSchema.shape.avatar.catch(undefined),
-    areaId: idSchema.nullish(),
-    paused: z.boolean().optional(),
-  })),
+  counterparts: z.array(phoneCounterpartSchema),
   activity: activitySchema,
   /** The owner's Dual and its areas: null until it is set up, absent on a computer from before there was one. */
   dual: z.object({ title: dualSchema.shape.title, areas: z.array(z.object(areaSchema.shape)) }).nullish(),
@@ -96,6 +124,10 @@ export const companionResults = {
   send: runSchema,
   stop: runSchema,
   decide: approvalSchema,
+  bot: phoneBotSchema,
+  archivedBots: z.array(phoneCounterpartSchema),
+  changeBot: z.object({}),
+  createBot: z.object({}),
   inbox: inboxSchema,
   automations: phoneAutomationsSchema,
   createAutomation: z.object({}),
