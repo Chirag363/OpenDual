@@ -7,6 +7,8 @@
     ".": "./src/index.ts",
     "./controls": "./src/controls.ts",
     "./companion": "./src/companion.ts",
+    "./app-catalog": "./src/app-catalog.ts",
+    "./mcp-catalog": "./src/mcp-catalog.ts",
     "./presence": "./src/presence.ts"
   },
   "dependencies": {

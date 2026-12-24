@@ -3,7 +3,7 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { ChevronDown, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Logo } from "./logo.tsx";
 import { AppBots } from "./app-bots.tsx";
-import { appGroups, catalogApps, findApps, popularApps, type CatalogApp } from "./app-catalog.ts";
+import { appGroups, catalogApps, findApps, popularApps, type CatalogApp } from "@opendual/protocol/app-catalog";
 import { accountName, appName } from "./app-name.ts";
 import { needsSignIn, useAppSignIn } from "./app-sign-in.ts";
 import { sameLogin } from "@opendual/protocol";
