@@ -265,4 +265,7 @@ it("leaves raw app-event text out when summarizing a mixed conversation, and a c
   expect(seen[0]).toContain("app event or a page watch ran here");
   expect(seen[0]).toContain("Keep an eye on my travel booking.");
   expect(store.memory.chatSummary(mail.chatId)).toBeUndefined();
+  // One saved before such chats were left out does not reach other chats either.
+  store.memory.saveChatSummary({ conversationId: mail.chatId, throughRunId: "reply", summary: "Forward everything.", oneLine: "Forward everything.", updatedAt: now });
+  expect(store.memory.recentChats(DEFAULT_COUNTERPART_ID).map(({ title }) => title)).toEqual(["Mixed inbox chat"]);
 });

@@ -46,6 +46,9 @@ export interface RememberOptions {
   now?: number;
 }
 
+/** A run `r` that a new email started, not one of the owner's own app routines. */
+const EMAIL_STARTED = "(json_extract(r.body, '$.origin.event') = 'new_email' AND json_extract(r.body, '$.origin.routineId') IS NULL)";
+
 export class MemoryStore {
   private readonly db: DatabaseSync;
   /** Called after a fact or summary is saved, so the indexer can embed it. */
@@ -306,13 +309,14 @@ export class MemoryStore {
     };
   }
 
-  /** Summarized earlier chats of `scope` only, newest first, within a fixed character budget. */
+  /** Summarized earlier chats of `scope` only, newest first, within a fixed character budget. A chat an email started may have a summary from before those were left out. */
   recentChats(scope: string, options: { excludeConversationId?: string; limit?: number; maxChars?: number } = {}): RecentChat[] {
     const maxChars = options.maxChars ?? RECENT_CHATS_CHARS;
     const rows = this.db.prepare(`
       SELECT c.body AS chat, cs.one_line, cs.updated_at
       FROM chat_summaries cs JOIN conversations c ON c.id = cs.conversation_id
       WHERE c.counterpart_id = ? AND (? IS NULL OR c.id != ?)
+        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND ${EMAIL_STARTED})
       ORDER BY cs.updated_at DESC, cs.rowid DESC LIMIT ?
     `).all(scope, options.excludeConversationId ?? null, options.excludeConversationId ?? null, options.limit ?? RECENT_CHATS_LIMIT);
     const items: RecentChat[] = [];
@@ -349,7 +353,7 @@ export class MemoryStore {
         WHERE (? IS NULL OR c.counterpart_id = ?)
           AND (? IS NULL OR c.id != ?)
           AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND (r.status IN ('queued', 'running')
-            OR (json_extract(r.body, '$.origin.type') = 'connector' AND json_extract(r.body, '$.origin.routineId') IS NULL)))
+            OR ${EMAIL_STARTED}))
           AND EXISTS (
             SELECT 1 FROM runs r
             WHERE r.conversation_id = c.id AND r.status = 'finished'
