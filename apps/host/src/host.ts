@@ -11,9 +11,12 @@ import { isDeepStrictEqual } from "node:util";
 import { counterpartTemplates } from "./counterpart-templates.ts";
 import { professions } from "./jobs.ts";
 import { acceptProposal, counterpartTools, createProfile, requireArea, requireRoom, setUpDual, type NewCounterpartOptions } from "./new-counterpart.ts";
+import { pageWatches, WATCH_PAGE } from "./page-watch.ts";
+import { pdfPrinter } from "./print-pdf.ts";
 import { RequestError } from "./request-error.ts";
 import { Browsers, type BrowserOptions } from "./browser.ts";
 import { browserTools, isBrowserTool } from "./browser-tools.ts";
+import { RESEARCH_MANY, researchTool } from "./research.ts";
 import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
@@ -209,7 +212,7 @@ export async function startHost(options: HostOptions): Promise<OpenDualHost> {
       loaded = await loadTools(options.dataDir, {
         ...(options.serverWorkspace && { restrictedServer: true, workspace: options.serverWorkspace }),
         reserved: builtIn.map((tool) => tool.name), composioKey: options.allowRealApps === false ? undefined : process.env.COMPOSIO_API_KEY || undefined,
-        mcpToken: options.mcpToken,
+        mcpToken: options.mcpToken, printPdf: options.browser === false ? undefined : pdfPrinter(options.browser?.path),
       });
       const redact = options.redactProviderError ?? secretRedactor(process.env);
       for (const problem of loaded.problems) console.warn(`OpenDual tools: ${redact(problem)}`);
@@ -261,6 +264,12 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     store, settings: () => settings(), provider: (current) => modelProvider(current),
     redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
   }) : undefined;
+  const fetchPage = given.tools.find(({ name }) => name === "web_fetch");
+  const research: Tool | undefined = search && fetchPage && !given.tools.some(({ name }) => name === RESEARCH_MANY) ? researchTool({
+    store, settings: () => settings(), provider: (current) => modelProvider(current), tools: [search, fetchPage],
+    redact: given.redactProviderError ?? secretRedactor(process.env), now: () => given.scheduleClock.now(),
+  }) : undefined;
+  const web = [...search ? [search] : [], ...research ? [research] : []];
   const browsers = given.grantable && given.browser !== false && given.allowRealApps !== false ? new Browsers(join(given.dataDir, "browser"), {
     ...given.browser, needed: (bot) => store.openApprovals().some(({ conversationId, tool }) => isBrowserTool({ name: tool }) && counterpartOf(conversationId) === bot),
   }) : undefined;
@@ -270,9 +279,14 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     if (!profile || computerOf(profile) === "off") throw new Error("The browser is off for you. The owner can turn it on in your Computer tab.");
     return profile.id;
   });
+  const pages = given.grantable && !given.tools.some(({ name }) => name === WATCH_PAGE) ? pageWatches({
+    store, settings: () => settings(), provider: (current) => (given.backgroundProvider ?? modelProvider)(current), clock: given.scheduleClock,
+    redact: given.redactProviderError ?? secretRedactor(process.env), submit: (trigger, queued) => manager.submit(trigger, queued),
+    fetchPage, ...(browser && { browsePage: (bot, url, signal) => browsers!.readPage(bot, url, signal) }),
+  }) : undefined;
   const options: typeof given = given.grantable ? {
-    ...given, tools: [...given.tools, ...search ? [search] : [], ...browser ?? []],
-    grantable: { ...given.grantable, ...(search && { web: [...given.grantable.web ?? [], search] }), ...(browser && { browser }) },
+    ...given, tools: [...given.tools, ...web, ...browser ?? [], ...pages ? [pages.tool] : []],
+    grantable: { ...given.grantable, ...(web.length && { web: [...given.grantable.web ?? [], ...web] }), ...(browser && { browser }) },
   } : given;
   const wsServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
   const subscribers = new Set<Subscription>();
@@ -729,9 +743,16 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       if (method === "GET") return respond(response, 200, await browsers.view(id, validate(cursorSchema, Number(url.searchParams.get("after") ?? "0"))));
       if (method === "POST") {
         const input = await readJson(request, browserActionSchema);
-        if (input.type === "take" && computerOf(activeCounterpart(id)) === "off") throw new RequestError(409, "Turn the browser on first.");
+        if ((input.type === "take" || input.type === "teach") && computerOf(activeCounterpart(id)) === "off") throw new RequestError(409, "Turn the browser on first.");
         return respond(response, 200, await browsers.act(id, input));
       }
+    }
+    if (collection === "replays" && action === undefined && method === "GET" && id && idSchema.safeParse(id).success) {
+      const run = found(store.getRun(id));
+      const bot = counterpartOf(run.conversationId);
+      const shot = url.searchParams.get("shot");
+      if (shot === null) return respond(response, 200, await browsers?.replays.list(bot, id) ?? []);
+      return respond(response, 200, { jpeg: await browsers?.replays.picture(bot, id, validate(cursorSchema, Number(shot))) ?? null });
     }
     if (collection === "spending" && id === undefined && method === "GET") return respond(response, 200, store.spending(USAGE_DAYS, Date.now()));
     if (collection === "evals" && id === undefined && method === "GET") return respond(response, 200, readEvalRuns(join(options.dataDir, "evals.sqlite")));
@@ -880,7 +901,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       const editsSchedule = input.name !== undefined || input.prompt !== undefined || input.cron !== undefined || input.timeZone !== undefined;
       if (editsSchedule && existing.kind !== "cron") throw new RequestError(409, "Only a recurring automation can be edited.");
       if (editsSchedule && store.schedule.update(id, input, options.scheduleClock.now()) === undefined) {
-        throw new RequestError(400, "Expected a valid five-field cron expression and time zone.");
+        throw new RequestError(400, existing.kind === "cron" && existing.watch ? "A page can be checked every 15 minutes at most." : "Expected a valid five-field cron expression and time zone.");
       }
       if (input.enabled !== undefined) found(store.schedule.setEnabled(id, input.enabled, options.scheduleClock.now()));
       return respond(response, 200, found(store.schedule.get(id)));
@@ -1026,7 +1047,8 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     summarizer?.start();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
       // Reminders and meeting prep cost little or nothing, so only a pause holds them.
-      ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)));
+      ({ kind, conversationId }) => kind === "reminder" || kind === "meeting" ? store.held(counterpartOf(conversationId)) : store.blocked(counterpartOf(conversationId)),
+      (id) => void pages?.check(id));
     watchTimer = setInterval(() => void watches.check(), WATCH_EVERY_MS);
     watchTimer.unref();
     void watches.check();
@@ -1059,7 +1081,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       server.closeAllConnections();
       wsServer.close();
       try {
-        await Promise.all([stopped, manager.close(), watches.stop(), options.meetings.stop()]);
+        await Promise.all([stopped, manager.close(), watches.stop(), pages?.stop(), options.meetings.stop()]);
         await browsers?.closeAll();
       } finally {
         closeCodex();

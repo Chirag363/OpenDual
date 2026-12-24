@@ -69,6 +69,7 @@ export function approvalTitle(approval: Approval, fallback = "OpenDual"): string
     return approval.tool === "browser_confirm" ? `${who} wants to press “${typeof button === "string" ? visible(button) : "a button"}” on ${place}` : `${who} needs you on ${place}`;
   }
   if (approval.tool === "web_search") return `${who} wants to search the web`;
+  if (approval.tool === "research_many") return `${who} wants to research several things on the web`;
   if (approval.tool === "web_fetch") return `${who} wants to open a page on ${siteOf(approval.input)}`;
   if (approval.tool === PROPOSE_COUNTERPART) {
     const proposed = approval.choice?.name ?? (approval.input as { name?: unknown } | null)?.name;

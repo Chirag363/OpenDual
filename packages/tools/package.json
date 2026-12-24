@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/config.ts",
     "./apps": "./src/apps.ts",
+    "./documents": "./src/documents/read.ts",
     "./git": "./src/git.ts",
     "./mcp": "./src/mcp.ts",
     "./shell": "./src/shell.ts",
@@ -15,6 +16,13 @@
   "dependencies": {
     "@opendual/core": "workspace:*",
     "@opendual/protocol": "workspace:*",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "unpdf": "3.1.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/mdast": "^4.0.4"
   }
 }

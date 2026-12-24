@@ -60,6 +60,7 @@ export function automatedRequest(origin: RunOrigin, text: string): string | unde
   }
   if (origin.type === "connector") return appEvents[origin.event];
   if (origin.type !== "schedule") return undefined;
+  if (origin.kind === "cron" && origin.page) return `Checked a page you watch: ${URL.canParse(origin.page) ? new URL(origin.page).hostname : origin.page}`;
   if (origin.kind === "cron") return `Scheduled routine: ${text}`;
   if (origin.kind === "meeting") return `Preparing for ${origin.meeting ? `"${origin.meeting.title}"` : "a scheduled meeting"}`;
   return origin.kind === "reminder" ? "A reminder you set is due" : "A follow-up is due";

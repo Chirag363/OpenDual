@@ -13,12 +13,14 @@ import type { SqliteStore } from "./sqlite-store.ts";
 /** How often the host checks. ponytail: one pace for every watch; give each its own if a quota gets tight. */
 export const WATCH_EVERY_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
-/** Ids a watch remembers, newest first, so a long-running host does not grow its state without end. */
-const SEEN_LIMIT = 500;
 /** New emails put in front of one run; the rest wait for the next check. */
 const EMAILS_PER_RUN = 10;
 /** Runs new email may start in a day, since any sender can make the host spend model calls and raise approvals. */
 export const EMAIL_RUNS_PER_DAY = 20;
+/** Days back a check looks for email, since mail waits while a run asks the owner, a day at most for each question. */
+const EMAIL_DAYS = 7;
+/** Ids a watch remembers, newest first: all the email that can start work in those days, so none does so twice. */
+const SEEN_LIMIT = (EMAIL_DAYS + 1) * EMAIL_RUNS_PER_DAY * EMAILS_PER_RUN;
 /**
  * Emails one check reads, newest first. ponytail: more new mail than this between two checks is never seen; page
  * through Gmail's history instead if that happens.
@@ -163,7 +165,7 @@ export function watchApps(options: WatchOptions) {
     const runs = (state.runs ?? []).filter((time) => time > at - DAY_MS);
     if ((last && last.status !== "finished") || runs.length >= EMAIL_RUNS_PER_DAY) return;
     if (store.blocked(DEFAULT_COUNTERPART_ID) || store.schedule.limit(null)) return;
-    const after = Math.floor(Math.max(state.since, at - 2 * DAY_MS) / 1000);
+    const after = Math.floor(Math.max(state.since, at - EMAIL_DAYS * DAY_MS) / 1000);
     const emails = emailsIn(await runTool("GMAIL_FETCH_EMAILS", {
       query: `in:inbox category:primary after:${after}`, max_results: EMAILS_PER_CHECK, verbose: false,
     }));

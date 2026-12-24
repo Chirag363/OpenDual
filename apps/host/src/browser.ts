@@ -1,11 +1,14 @@
 // Each bot's private browser: one of the browsers already on this computer, run without a window on a profile of its
 // own. The bot works in it through browser-tools.ts; the owner watches it and can take over from the Computer tab.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { untilAborted } from "@opendual/core/guards";
 import { BROWSER_HEIGHT, BROWSER_WIDTH, type BrowserAction, type BrowserInput, type BrowserState, type BrowserView } from "@opendual/protocol";
 import type { BrowserContext, CDPSession, Dialog, Page } from "playwright-core";
+import { Lesson } from "./browser-lesson.ts";
 import { guardedProxy, type GuardedProxy } from "./browser-proxy.ts";
+import { Replays } from "./browser-replay.ts";
 import { RequestError } from "./request-error.ts";
 
 const IDLE_MS = 30 * 60_000;
@@ -48,6 +51,23 @@ function browserEnvironment(): Record<string, string> {
   return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => needed.test(entry[0]) && entry[1] !== undefined));
 }
 
+/**
+ * What stays off in Edge. It would sign a bot in to the Microsoft account of whoever uses this computer, and open its list
+ * of downloads as a tab. Only the last such list counts, so Playwright's own follows; a test compares the two.
+ */
+const EDGE_OFF = [
+  "msImplicitSignin", "msDownloadsHub",
+  "AvoidUnnecessaryBeforeUnloadCheckSync", "DestroyProfileOnBrowserClose", "HttpsUpgrades", "HttpsFirstBalancedModeAutoEnable", "LensOverlay", "MediaRouter",
+  "PaintHolding", "SuppressFullscreenFromUnfocusedView", "ThirdPartyStoragePartitioning", "AvoidCorsURLLoaderRestartOnRedirect", "TcpPortRandomizationWin",
+  "OptimizationHints", "NetworkTimeServiceQuerying", "AimEnabled", "PreconnectToSearch", "msForceBrowserSignIn", "msEdgeUpdateLaunchServicesPreferredVersion",
+];
+
+/** How every browser here starts. The host closes its browsers itself; Playwright would end the whole process. */
+export const launchSettings = (path: string) => ({
+  args: /msedge|microsoft.edge/i.test(path) ? [`--disable-features=${EDGE_OFF.join(",")}`] : [],
+  executablePath: path, headless: true, chromiumSandbox: true, env: browserEnvironment(), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
+});
+
 /** The address as http or https, or undefined for anything else: files, scripts and the browser's own pages stay closed. */
 export function webAddress(text: string): string | undefined {
   const guess = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : /^[^\s/]+\.[^\s/]+(?:[/?#:].*)?$|^localhost\b/i.test(text) ? `https://${text}` : undefined;
@@ -68,6 +88,13 @@ export interface OpenBrowser {
   seenBy?: string;
   /** What the bot is doing right now, so the owner takes over after it and not in the middle. */
   step?: Promise<unknown>;
+  /** Tabs that read a page on the side, and whether the next tab to open is one. */
+  aside: Set<Page>;
+  openingAside?: boolean;
+  /** The tab in front before the newest one, for when that turns out to be a pop-up of a tab on the side. */
+  before?: { page: Page; seenBy: string | undefined };
+  /** What the bot's step did, in the owner's words, for the replay. */
+  did?: string;
   /** Messages for the bot's next look: files that arrived, questions a page asked. */
   notes: string[];
   owner?: { since: number; done: Promise<void>; finish: () => void; visited: Set<string> };
@@ -79,8 +106,50 @@ export interface OpenBrowser {
   frameWaiters: Set<() => void>;
 }
 
+/** The tabs the owner and the bot work in, without one that only reads a page on the side. */
+export const tabsOf = (browser: Pick<OpenBrowser, "context" | "aside">): Page[] => browser.context.pages().filter((page) => !browser.aside.has(page));
+
+/** Files that run no scripts, so they can pass as they are, however big. An unknown or missing type may still turn out to be a page. */
+const INERT = /^(?:image\/(?!svg)|audio\/|video\/|text\/(?:plain|csv)\b|application\/(?:pdf|json|zip|octet-stream)\b)/i;
+
+/**
+ * Has the browser itself refuse new tabs from `page`, whatever its links, forms and scripts do. One that opened while
+ * `page` closes would look like the bot's own tab. The request still goes through the proxy; its answer is handed over
+ * again with a rule added, since Chrome ignores a rule that is only added to the headers of an answer passing by. A file
+ * to save is refused: nobody wants it here, and Edge would open its list of downloads in a new tab.
+ */
+async function noPopups(context: BrowserContext, page: Page): Promise<void> {
+  const session = await context.newCDPSession(page);
+  session.on("Fetch.requestPaused", ({ requestId, responseStatusCode: status, responseStatusText, responseHeaders = [] }) => {
+    const answer = async () => {
+      if (status === undefined) return session.send("Fetch.continueRequest", { requestId });
+      const header = (wanted: string) => responseHeaders.filter(({ name }) => name.toLowerCase() === wanted).map(({ value }) => value.trim());
+      if (header("content-disposition").some((value) => /^attachment\b/i.test(value))) throw new Error("A file to save");
+      const types = header("content-type");
+      if ((status >= 300 && status < 400) || status === 204 || (types.length === 1 && INERT.test(types[0]!))) return session.send("Fetch.continueResponse", { requestId });
+      const { body, base64Encoded } = await session.send("Fetch.getResponseBody", { requestId });
+      return session.send("Fetch.fulfillRequest", {
+        requestId, responseCode: status, body: base64Encoded ? body : Buffer.from(body).toString("base64"),
+        responsePhrase: responseStatusText || "Unknown", // without one it refuses codes it has no name for, such as Cloudflare's 520
+        // The body is already unpacked.
+        responseHeaders: [...responseHeaders.filter(({ name }) => !/^(?:content-(?:encoding|length)|transfer-encoding)$/i.test(name)),
+          { name: "Content-Security-Policy", value: "sandbox allow-scripts allow-same-origin allow-forms" }],
+      });
+    };
+    void answer().catch(() => session.send("Fetch.failRequest", { requestId, errorReason: "Failed" })).catch(() => {}); // never left waiting
+  });
+  // A page that a site's own service worker answers would never come past here.
+  await session.send("Network.enable");
+  await session.send("Network.setBypassServiceWorker", { bypass: true });
+  await session.send("Fetch.enable", { patterns: [{ resourceType: "Document", requestStage: "Response" }] });
+}
+
+/** The browser is in use, so a page was not read on the side. It says nothing about the page. */
+export class BrowserBusy extends Error {}
+
 export class Browsers {
   readonly path: string | undefined;
+  readonly replays: Replays;
   private readonly root: string;
   private readonly allowPrivateNetwork: boolean;
   private readonly needed: (bot: string) => boolean;
@@ -90,11 +159,14 @@ export class Browsers {
   private readonly live = new Map<string, OpenBrowser>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly working = new Set<string>();
+  /** What the owner is showing, or showed, each bot. */
+  private readonly lessons = new Map<string, Lesson | undefined>();
   private readonly timer: ReturnType<typeof setInterval>;
   private closed = false;
 
   constructor(root: string, options: BrowserOptions = {}) {
     this.root = root;
+    this.replays = new Replays(root);
     this.path = options.path ?? findBrowser();
     this.allowPrivateNetwork = options.allowPrivateNetwork ?? false;
     this.needed = options.needed ?? (() => false);
@@ -103,6 +175,30 @@ export class Browsers {
   }
 
   private folder(bot: string, name: "profile" | "files"): string { return join(this.root, bot, name); }
+  private lessonFile(bot: string): string { return join(this.root, bot, "lesson.json"); }
+
+  /** What the owner showed the bot. Finished steps are also on disk, so they outlast the host until they are saved or thrown away. */
+  private lessonOf(bot: string): Lesson | undefined {
+    if (!this.lessons.has(bot)) {
+      let steps: unknown;
+      try { steps = JSON.parse(readFileSync(this.lessonFile(bot), "utf8")); } catch { /* nothing was shown */ }
+      this.lessons.set(bot, Array.isArray(steps) ? Lesson.shown(steps.filter((step) => typeof step === "string")) : undefined);
+    }
+    return this.lessons.get(bot);
+  }
+
+  private keepLesson(bot: string, lesson: Lesson): void {
+    try {
+      mkdirSync(join(this.root, bot), { recursive: true });
+      writeFileSync(this.lessonFile(bot), JSON.stringify(lesson.steps), { mode: 0o600 });
+    } catch { /* still there until the host stops */ }
+  }
+
+  private forgetLesson(bot: string): void {
+    this.lessons.set(bot, undefined);
+    rmSync(this.lessonFile(bot), { force: true });
+  }
+
   private sitesFile(bot: string): string { return join(this.root, bot, "sites.json"); }
 
   private savedSites(bot: string): string[] {
@@ -186,17 +282,15 @@ export class Browsers {
     const { chromium } = await import("playwright-core");
     const proxy = await guardedProxy({ allowPrivateNetwork: this.allowPrivateNetwork });
     let context: BrowserContext;
+    const settings = launchSettings(this.path);
     try {
       const profile = this.folder(bot, "profile");
       mkdirSync(profile, { recursive: true });
       context = await chromium.launchPersistentContext(profile, {
-        executablePath: this.path, headless: true, chromiumSandbox: true, env: browserEnvironment(),
-        // The host closes its browsers itself. Playwright would end the whole process.
-        handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
-        viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
+        ...settings, viewport: { width: BROWSER_WIDTH, height: BROWSER_HEIGHT },
         // Chromium skips a proxy for this computer's own addresses unless told not to.
         proxy: { server: proxy.url, bypass: "<-loopback>" },
-        args: ["--webrtc-ip-handling-policy=disable_non_proxied_udp"],
+        args: [...settings.args, "--webrtc-ip-handling-policy=disable_non_proxied_udp"],
       });
     } catch (cause) {
       proxy.close();
@@ -205,19 +299,25 @@ export class Browsers {
     context.setDefaultTimeout(10_000);
     context.setDefaultNavigationTimeout(30_000);
     const page = context.pages()[0] ?? await context.newPage();
+    // A profile that was used before opens with one more empty tab.
+    for (const extra of context.pages()) if (extra !== page && extra.url() === "about:blank") await extra.close().catch(() => {});
     const browser: OpenBrowser = {
-      bot, context, page, proxy, usedAt: Date.now(), notes: [], watchedAt: 0, frame: { seq: 0, jpeg: "" }, frameWaiters: new Set(),
+      bot, context, page, proxy, usedAt: Date.now(), notes: [], watchedAt: 0, frame: { seq: 0, jpeg: "" }, frameWaiters: new Set(), aside: new Set(),
     };
     context.pages().forEach((item) => this.follow(browser, item));
     context.on("page", (item) => {
+      if (browser.openingAside) { browser.openingAside = false; browser.aside.add(item); return; }
       this.follow(browser, item);
-      if (context.pages().length > MAX_TABS) { void item.close().catch(() => {}); return; }
+      if (tabsOf(browser).length > MAX_TABS) { void item.close().catch(() => {}); return; }
+      browser.before = { page: browser.page, seenBy: browser.seenBy };
       browser.page = item; // a page opened by a click is where the work goes on
       browser.seenBy = undefined;
     });
     context.on("close", () => {
       proxy.close();
       browser.owner?.finish();
+      const lesson = this.lessons.get(bot);
+      if (lesson?.recording) { lesson.recording = false; this.keepLesson(bot, lesson); }
       if (this.live.get(bot) === browser) { this.live.delete(bot); this.opened.delete(bot); }
     });
     this.live.set(bot, browser);
@@ -227,9 +327,9 @@ export class Browsers {
 
   private follow(browser: OpenBrowser, page: Page): void {
     page.on("close", () => {
-      if (browser.page === page) browser.page = browser.context.pages().findLast((item) => !item.isClosed()) ?? page;
+      if (browser.page === page) browser.page = tabsOf(browser).findLast((item) => !item.isClosed()) ?? page;
       if (browser.dialog?.page() === page) browser.dialog = undefined;
-      browser.seenBy = undefined;
+      if (!browser.aside.has(page)) browser.seenBy = undefined;
     });
     // The bot's answer to a question is always no: yes could confirm something only the owner may. The owner answers for themselves.
     page.on("dialog", (dialog) => {
@@ -258,7 +358,7 @@ export class Browsers {
         let name = `${wanted}${active}`;
         for (let copy = 2; existsSync(join(folder, name)); copy++) name = dot > 0 ? `${wanted.slice(0, dot)} (${copy})${wanted.slice(dot)}${active}` : `${wanted} (${copy})`;
         await download.saveAs(join(folder, name));
-        browser.notes.push(`Downloaded "${name}". The owner finds it in the Computer tab.`);
+        browser.notes.push(`Downloaded "${name}". Read it with browser_file; the owner finds it in the Computer tab.`);
       })().catch(() => { browser.notes.push("A download did not finish."); });
     });
   }
@@ -272,9 +372,10 @@ export class Browsers {
       const folder = this.folder(bot, "files");
       files = readdirSync(folder).map((name) => ({ name, bytes: statSync(join(folder, name)).size }));
     } catch { /* nothing was downloaded yet */ }
-    const base = { available: this.path !== undefined, sites: this.savedSites(bot), files };
+    const lesson = this.lessonOf(bot);
+    const base = { available: this.path !== undefined, sites: this.savedSites(bot), files, ...(lesson && { lesson: { recording: lesson.recording, steps: lesson.steps } }) };
     if (!browser) return { ...base, open: false, control: "bot", address: "", tabs: [] };
-    const tabs = await Promise.all(browser.context.pages().map(async (page) => ({
+    const tabs = await Promise.all(tabsOf(browser).map(async (page) => ({
       title: (await Promise.race([page.title().catch(() => ""), new Promise<string>((resolve) => { setTimeout(resolve, 500, ""); })])).slice(0, 200) || hostOf(page.url()) || "New tab",
       active: page === browser.page,
     })));
@@ -331,6 +432,74 @@ export class Browsers {
     }
   }
 
+  /** What a page says, read in a tab of its own that closes again. The tabs the bot and the owner use stay as they are. */
+  async readPage(bot: string, address: string, signal: AbortSignal): Promise<string> {
+    if (this.live.get(bot)?.owner) throw new BrowserBusy("The owner is using the browser.");
+    let begun = false;
+    let late = false;
+    const reading = this.serial(bot, async () => {
+      signal.throwIfAborted();
+      if (late) return ""; // whoever asked no longer waits
+      begun = true;
+      const running = this.live.has(bot);
+      const browser = await this.open(bot);
+      try {
+        return await this.readAside(browser, address, AbortSignal.any([signal, AbortSignal.timeout(STEP_MS)]));
+      } finally {
+        // Opened only for this, and nobody went on to use it.
+        if (!running && !browser.owner && browser.page.url() === "about:blank") await this.close(bot);
+      }
+    });
+    reading.catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const busy = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { if (!begun) { late = true; reject(new BrowserBusy("The browser was busy for too long.")); } }, STEP_MS);
+    });
+    try {
+      return await untilAborted(() => Promise.race([reading, busy]), signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Whatever this page does, only its own tab closes. */
+  private async readAside(browser: OpenBrowser, address: string, signal: AbortSignal): Promise<string> {
+    const already = new Set(browser.aside);
+    browser.openingAside = true;
+    const opening = browser.context.newPage().finally(() => { browser.openingAside = false; });
+    const page = await untilAborted(() => opening, signal).catch((error: unknown) => {
+      void opening.then((late) => late.close()).catch(() => {});
+      throw error;
+    });
+    // The owner opened a tab in the same moment, and the two were taken for each other.
+    for (const other of browser.aside) if (other !== page && !already.has(other)) { browser.aside.delete(other); this.follow(browser, other); browser.page = other; }
+    browser.aside.add(page);
+    page.on("close", () => browser.aside.delete(page));
+    const dismiss = (popup: Page) => {
+      browser.aside.add(popup);
+      popup.on("popup", dismiss);
+      if (browser.page === popup && browser.before) { browser.page = browser.before.page; browser.seenBy = browser.before.seenBy; }
+      popup.on("close", () => browser.aside.delete(popup));
+      void popup.close().catch(() => {});
+    };
+    page.on("popup", dismiss);
+    page.on("dialog", (dialog) => void dialog.dismiss().catch(() => {}));
+    page.on("download", (download) => void download.cancel().catch(() => {}));
+    try {
+      return await untilAborted(async () => {
+        await noPopups(browser.context, page);
+        const response = await page.goto(address, { waitUntil: "domcontentloaded" });
+        if (response && response.status() >= 400) throw new Error(`The site answered with error ${response.status()}.`);
+        await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+        return page.locator("body").innerText();
+      }, signal);
+    } catch (error) {
+      throw new Error(error instanceof Error && error.message.startsWith("The site") ? error.message : "The page could not be opened.");
+    } finally {
+      void page.close().catch(() => {});
+    }
+  }
+
   private uncast(browser: OpenBrowser): void {
     void browser.cast?.session.then((session) => session?.detach()).catch(() => {});
     browser.cast = undefined;
@@ -339,12 +508,14 @@ export class Browsers {
   /** What the owner does from the Computer tab. Anything on the page needs control first, so they and the bot never act at once. */
   async act(bot: string, action: BrowserAction): Promise<BrowserState> {
     if (action.type === "clear") {
+      this.forgetLesson(bot);
       // Closing first ends whatever the bot is doing or waiting for, which holds the queue.
       await this.close(bot);
       await this.serial(bot, async () => {
         await this.close(bot);
         await rm(this.folder(bot, "profile"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
         this.saveSites(bot, []);
+        await this.replays.clear(bot);
       });
       return this.state(bot);
     }
@@ -354,12 +525,16 @@ export class Browsers {
       else await this.serial(bot, async () => this.signOut(await this.open(bot), action.site));
       return this.state(bot);
     }
+    if (action.type === "forget") {
+      this.forgetLesson(bot);
+      return this.state(bot);
+    }
     if (action.type === "release") {
       const browser = this.live.get(bot);
       if (browser) await this.release(browser);
       return this.state(bot);
     }
-    if (action.type === "take") {
+    if (action.type === "take" || action.type === "teach") {
       const browser = await this.open(bot).catch((error: unknown) => { throw new RequestError(409, error instanceof Error ? error.message : "The browser could not start."); });
       if (!browser.owner) {
         let finish = () => {};
@@ -374,6 +549,7 @@ export class Browsers {
         }
         browser.seenBy = undefined;
       }
+      if (action.type === "teach" && browser.owner) this.lessons.set(bot, new Lesson(browser.page.url()));
       return this.state(bot);
     }
     const browser = this.live.get(bot);
@@ -392,25 +568,28 @@ export class Browsers {
 
   private async drive(browser: OpenBrowser, action: BrowserAction): Promise<void> {
     const { page, owner } = browser;
+    const lesson = this.lessons.get(browser.bot);
+    const goal = action.type === "go" ? webAddress(action.address) ?? `https://duckduckgo.com/?q=${encodeURIComponent(action.address)}` : "";
+    if (lesson?.recording && action.type !== "input") {
+      const tab = action.type === "selectTab" ? tabsOf(browser)[action.tab] : undefined;
+      await lesson.act(page, action, { address: goal, tab: await tab?.title().catch(() => ""), question: browser.dialog?.message() });
+    }
     const quiet = () => {}; // a page that is slow or down shows as such in the picture
     switch (action.type) {
-      case "go": {
-        const address = webAddress(action.address) ?? `https://duckduckgo.com/?q=${encodeURIComponent(action.address)}`;
-        await page.goto(address, { waitUntil: "commit" }).catch(quiet);
-        break;
-      }
+      case "go": await page.goto(goal, { waitUntil: "commit" }).catch(quiet); break;
       case "back": await page.goBack({ waitUntil: "commit" }).catch(quiet); break;
       case "forward": await page.goForward({ waitUntil: "commit" }).catch(quiet); break;
       case "reload": await page.reload({ waitUntil: "commit" }).catch(quiet); break;
       case "newTab": await browser.context.newPage(); break;
-      case "selectTab": browser.page = browser.context.pages()[action.tab] ?? page; await browser.page.bringToFront(); break;
+      case "selectTab": browser.page = tabsOf(browser)[action.tab] ?? page; await browser.page.bringToFront(); break;
       case "closeTab": {
-        if (browser.context.pages().length === 1) await browser.context.newPage(); // the browser closes with its last tab
-        await browser.context.pages()[action.tab]?.close();
+        if (tabsOf(browser).length === 1) await browser.context.newPage(); // the browser closes with its last tab
+        await tabsOf(browser)[action.tab]?.close();
         break;
       }
       case "input":
         for (const event of action.events) {
+          await lesson?.input(page, event);
           if (browser.owner !== owner) return; // handed back while a slow page held these up
           await input(page, event);
         }
@@ -427,6 +606,8 @@ export class Browsers {
   async release(browser: OpenBrowser): Promise<void> {
     const { owner } = browser;
     if (!owner) return;
+    const lesson = this.lessons.get(browser.bot);
+    if (lesson?.recording) { await lesson.finish(browser.page); this.keepLesson(browser.bot, lesson); }
     const kept: string[] = [];
     for (const host of new Set([...this.savedSites(browser.bot), ...owner.visited])) {
       const cookies = await browser.context.cookies([`https://${host}`, `http://${host}`]).catch(() => []);

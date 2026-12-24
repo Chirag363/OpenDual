@@ -375,7 +375,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
           <AppsSection api={api} server={server} />
           {settings && <fieldset disabled={busy}>
             <legend>Watch apps</legend>
-            <p className="settings-note">Your Dual checks every five minutes and acts without asking. Connect Gmail or Google Calendar first.</p>
+            <p className="settings-note">Your Dual checks every five minutes. It reads a new email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. Connect Gmail or Google Calendar first.</p>
             <label className="switch-row">Start work when new email arrives in Gmail<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.email)}
               onChange={(event) => void saveWatches({ email: event.target.checked })} /></label>
             <label className="switch-row">Prepare for meetings on Google Calendar<input type="checkbox" role="switch" className="switch" checked={Boolean(settings.watches?.calendar)}

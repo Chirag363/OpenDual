@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { writeWord } from "../src/documents/write-word.ts";
 import { htmlToText, isPrivateAddress, webFetchTool } from "../src/web.ts";
 
 let server: Server;
@@ -19,6 +20,9 @@ beforeAll(async () => {
     } else if (request.url === "/big") {
       response.writeHead(200, { "Content-Type": "text/plain" });
       response.end("z".repeat(10_000));
+    } else if (request.url === "/tender") {
+      response.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+      response.end(writeWord("# Tender 42\n\nCloses on 5 January."));
     } else {
       response.writeHead(200, { "Content-Type": "image/png" });
       response.end(Buffer.alloc(10));
@@ -65,6 +69,7 @@ describe("web_fetch", () => {
     expect(page).toContain("Title\nHello & welcome");
     expect(page).not.toContain("alert");
     expect(await fetchWith(`${base}/big`, { allowPrivateNetwork: true, maxBytes: 100 })).toContain("[cut at 100 bytes]");
+    expect(await fetchWith(`${base}/tender`, { allowPrivateNetwork: true })).toContain("# Tender 42\nCloses on 5 January.");
     expect(await fetchWith(`${base}/image`, { allowPrivateNetwork: true })).toContain("content type is image/png");
   });
 

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, ShieldQuestion } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Images, LoaderCircle, ShieldQuestion } from "lucide-react";
 import type { StreamEvent } from "@opendual/protocol";
 import { appAction, siteOf, words } from "@opendual/conversation";
+import { connectChoices } from "@opendual/protocol/connect";
 
 export interface Step {
   id: string;
@@ -63,6 +64,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   recall: () => "Searched its memory",
   current_time: () => "Checked the time",
   web_search: () => "Searched the web",
+  research_many: (_path, input) => { const { things } = (input ?? {}) as { things?: unknown }; return `Researched ${Array.isArray(things) ? `${things.length} things` : "several things"} side by side`; },
   web_fetch: (_path, input) => `Opened a page on ${siteOf(input)}`,
   browser_open: (_path, input) => `Opened ${siteOf(input)} in its browser`,
   browser_look: () => "Read a page in its browser",
@@ -70,6 +72,7 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   browser_type: () => "Typed on a page",
   browser_select: () => "Chose from a list on a page",
   browser_move: () => "Moved around a page",
+  browser_file: (_path, input) => `Read ${words(String((input as { name?: unknown } | null)?.name ?? "a file"))} from its downloads`,
   browser_confirm: (_path, input) => `Pressed “${words(String((input as { button?: unknown } | null)?.button ?? "a button"))}”`,
   browser_sign_in: () => "Asked you to use its browser",
   find_app_actions: () => "Looked up what it can do in an app",
@@ -77,11 +80,13 @@ const verbs: Record<string, (path: string | undefined, input: unknown) => string
   act_in_app: (_path, input) => `Used an app: ${appAction(input)}`,
   write_note: () => "Saved a note",
   read_notes: () => "Read your notes",
+  watch_page: (_path, input) => `Started watching ${siteOf(input)}`,
   schedule_routine: () => "Scheduled a routine",
   remind_me: () => "Set a reminder",
   prepare_meeting: () => "Scheduled meeting prep",
   record_commitment: () => "Recorded a promise",
   run_shell: () => "Ran a command",
+  connect_app: (_path, input) => { const { found } = connectChoices(input); return found.length ? `Offered to connect ${found.map((item) => item.kind === "app" ? item.app.name : item.server.title).join(", ")}` : "Looked for an app to connect"; },
   opendual_status: () => "Checked OpenDual",
   opendual_help: () => "Read OpenDual's guide",
 };
@@ -122,9 +127,13 @@ function summary(steps: Step[]): string {
   return parts.join(" · ");
 }
 
+/** Whether it did something in its browser, which has pictures. */
+export const hasReplay = (events: readonly StreamEvent[], runId: string): boolean => events.some(({ runId: owner, data }) =>
+  owner === runId && data.type === "harness.event" && data.event.type === "tool.call" && /^browser_(?:open|click|type|select|move|confirm)$/.test(data.event.tool));
+
 const icons = { running: LoaderCircle, done: CircleCheck, failed: CircleAlert, asking: ShieldQuestion, declined: CircleAlert };
 
-export function WorkSteps({ events, runId, live, waiting }: { events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean }) {
+export function WorkSteps({ events, runId, live, waiting, replay }: { events: readonly StreamEvent[]; runId: string; live: boolean; waiting: boolean; replay?: () => void }) {
   const steps = workSteps(events, runId, waiting);
   const grouped = groupSteps(steps);
   const [open, setOpen] = useState(live);
@@ -139,6 +148,7 @@ export function WorkSteps({ events, runId, live, waiting }: { events: readonly S
         <span>{live ? "Working" : "Worked through"} {summary(steps)}</span>
         <ChevronDown className={open ? "flip" : undefined} aria-hidden="true" />
       </button>
+      {replay && !live && hasReplay(events, runId) && <button type="button" className="work-summary" onClick={replay}><Images aria-hidden="true" /><span>Replay</span></button>}
       {open && <ol>
         {grouped.map((step) => {
           const Icon = icons[step.state];

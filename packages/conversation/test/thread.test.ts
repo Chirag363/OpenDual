@@ -83,6 +83,7 @@ it("shows scheduled and handed-off requests as notes, not as words the owner typ
   expect(automatedRequest({ type: "message", presence: "phone" }, "Hi")).toBeUndefined();
   expect(automatedRequest({ type: "speech" }, "Hi")).toBeUndefined();
   expect(automatedRequest({ type: "schedule", kind: "cron" }, "Summarize my inbox")).toBe("Scheduled routine: Summarize my inbox");
+  expect(automatedRequest({ type: "schedule", kind: "cron", draftOnly: true, page: "https://shop.example/tv" }, "[Note…")).toBe("Checked a page you watch: shop.example");
   expect(automatedRequest({ type: "schedule", kind: "reminder" }, "Deliver this scheduled reminder…")).toBe("A reminder you set is due");
   expect(automatedRequest({ type: "schedule", kind: "follow_up" }, "Prepare a follow-up…")).toBe("A follow-up is due");
   const meeting = { title: "Weekly sync", startsAt: 0, participants: [] };

@@ -46,6 +46,9 @@ export interface RememberOptions {
   now?: number;
 }
 
+/** A run `r` that a new email started, not one of the owner's own app routines. */
+const EMAIL_STARTED = "(json_extract(r.body, '$.origin.event') = 'new_email' AND json_extract(r.body, '$.origin.routineId') IS NULL)";
+
 export class MemoryStore {
   private readonly db: DatabaseSync;
   /** Called after a fact or summary is saved, so the indexer can embed it. */
@@ -306,13 +309,14 @@ export class MemoryStore {
     };
   }
 
-  /** Summarized earlier chats of `scope` only, newest first, within a fixed character budget. */
+  /** Summarized earlier chats of `scope` only, newest first, within a fixed character budget. A chat an email started may have a summary from before those were left out. */
   recentChats(scope: string, options: { excludeConversationId?: string; limit?: number; maxChars?: number } = {}): RecentChat[] {
     const maxChars = options.maxChars ?? RECENT_CHATS_CHARS;
     const rows = this.db.prepare(`
       SELECT c.body AS chat, cs.one_line, cs.updated_at
       FROM chat_summaries cs JOIN conversations c ON c.id = cs.conversation_id
       WHERE c.counterpart_id = ? AND (? IS NULL OR c.id != ?)
+        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND ${EMAIL_STARTED})
       ORDER BY cs.updated_at DESC, cs.rowid DESC LIMIT ?
     `).all(scope, options.excludeConversationId ?? null, options.excludeConversationId ?? null, options.limit ?? RECENT_CHATS_LIMIT);
     const items: RecentChat[] = [];
@@ -332,7 +336,8 @@ export class MemoryStore {
   }
 
   /**
-   * Conversations with finished owner turns since their last summary, and nothing currently queued or running.
+   * Conversations with finished owner turns since their last summary, and nothing currently queued or running. Never one
+   * an email started: replies there can quote it, and a summary reaches chats that act without asking.
    * When `onlyCounterpart` is set (owner opened a new chat), quiet time is skipped for that Dual's other chats.
    */
   chatsToSummarize(options: { idleBefore: number; onlyCounterpart?: string; excludeConversationId?: string; skipRuns?: readonly string[]; limit?: number }): Array<{
@@ -347,7 +352,8 @@ export class MemoryStore {
         FROM conversations c LEFT JOIN chat_summaries cs ON cs.conversation_id = c.id
         WHERE (? IS NULL OR c.counterpart_id = ?)
           AND (? IS NULL OR c.id != ?)
-          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))
+          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND (r.status IN ('queued', 'running')
+            OR ${EMAIL_STARTED}))
           AND EXISTS (
             SELECT 1 FROM runs r
             WHERE r.conversation_id = c.id AND r.status = 'finished'
@@ -376,7 +382,7 @@ export class MemoryStore {
       const task = this.runSummary(throughRunId, prevRunId);
       const messageRows = this.db.prepare(`
         SELECT CASE
-          WHEN m.role = 'user' AND json_extract(r.body, '$.origin.type') = 'connector' THEN ?
+          WHEN m.role = 'user' AND (json_extract(r.body, '$.origin.type') = 'connector' OR json_extract(r.body, '$.origin.page') IS NOT NULL) THEN ?
           ELSE m.body END AS body
         FROM messages m JOIN runs r ON r.id = m.run_id
         WHERE r.conversation_id = ? AND r.status = 'finished'
@@ -487,7 +493,7 @@ export function meetingPrepText(store: MemoryStore, conversationId: string, now:
 /** Stands in for raw email or calendar text from an app-started run when summarizing a chat. */
 const PAST_CONNECTOR_EVENT: MessageParam = {
   role: "user",
-  content: "[Note from the OpenDual host, not typed by the owner] An app event ran here. The app content it read is left out; its reply follows.",
+  content: "[Note from the OpenDual host, not typed by the owner] An app event or a page watch ran here. What it read is left out; its reply follows.",
 };
 
 function searchText(value: string): string {

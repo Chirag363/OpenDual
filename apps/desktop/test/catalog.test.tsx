@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { DesktopApi } from "../src/shared/bridge.ts";
-import { appGroups, catalogApps, findApps, popularApps } from "../src/renderer/app-catalog.ts";
+import { appGroups, catalogApps, findApps, popularApps } from "@opendual/protocol/app-catalog";
 import { appName } from "../src/renderer/app-name.ts";
 import { AppsSection } from "../src/renderer/apps.tsx";
 import { logoOf } from "../src/renderer/logo.tsx";
 import { McpSection } from "../src/renderer/mcp.tsx";
-import { findServers, mcpPresets, presetLogo, presetOf } from "../src/renderer/mcp-catalog.ts";
+import { findServers, mcpPresets, presetLogo, presetOf } from "@opendual/protocol/mcp-catalog";
 
 it("has every app once, each with a logo", () => {
   expect(appGroups.flatMap(({ apps }) => apps)).toHaveLength(catalogApps.size);

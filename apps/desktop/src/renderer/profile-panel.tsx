@@ -183,7 +183,7 @@ export function ProfilePanel({ api, dual, openDual, profile, profiles, settings,
         </>}
       </div>}
 
-      {tab === "computer" && profile && <Computer api={api} profile={profile} widen={widen} paused={paused} server={server} problem={problem}
+      {tab === "computer" && profile && <Computer api={api} profile={profile} widen={widen} paused={paused} server={server} problem={problem} zone={settings?.owner?.timeZone} openChat={openChat}
         stops={working && scoped} disabled={granting || profile.status === "archived"} change={(computer) => void save({ computer }, "Could not change this.")} />}
 
       {tab === "activity" && <>

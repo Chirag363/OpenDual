@@ -47,7 +47,12 @@ async function fixture(script: ScriptedTurn[], search: ((request: SearchRequest)
     await expect.poll(() => provider.requests.length, { timeout: 5_000 }).toBe(until);
     return provider.requests.at(-1)!;
   };
-  const offers = async (counterpartId?: string) => (await ask("Hi", 1, counterpartId)).tools.some(({ name }) => name === "web_search");
+  const offers = async (counterpartId?: string) => {
+    const { tools } = await ask("Hi", 1, counterpartId);
+    const [search, research] = ["web_search", "research_many"].map((name) => tools.some((tool) => tool.name === name));
+    expect(research).toBe(search); // helpers that cannot search are no use
+    return search;
+  };
   return { client, chats, ask, offers, host, dataDir };
 }
 

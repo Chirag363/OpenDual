@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { browserInputSchema, type Approval } from "@opendual/protocol";
 import { ApprovalCard } from "../src/renderer/approval.tsx";
-import { keyOf } from "../src/renderer/computer.tsx";
+import { keyOf, taughtTask } from "../src/renderer/computer.tsx";
 
 const press = (key: string, held: Partial<Parameters<typeof keyOf>[0]> = {}) => keyOf({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, altGraph: false, ...held });
 
@@ -15,6 +15,10 @@ it("sends typed letters as text and the rest as keys, and keeps Escape and paste
   for (const kept of ["Escape", "Shift", "Dead", "Process"]) expect(press(kept)).toBeUndefined();
   expect(press("v", { ctrlKey: true })).toBeUndefined();
   for (const event of [press("ArrowDown"), press("+", { ctrlKey: true }), press("F5"), press("é"), press("Enter")]) expect(browserInputSchema.safeParse(event).success).toBe(true);
+});
+
+it("asks the bot for the steps the owner showed, without empty lines", () => {
+  expect(taughtTask("Open https://shop.example/\n\n  Click \"Reports\" \n")).toContain("the way I showed you:\n1. Open https://shop.example/\n2. Click \"Reports\"\n\nPages change");
 });
 
 it("offers the browser on a card that needs the owner there", () => {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Trigger } from "@opendual/core/orchestrator";
 import { defineTool, toolSpec, type Tool } from "@opendual/core/tools";
-import { DEFAULT_COUNTERPART_ID, commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type UpdateRoutine, type createRoutineSchema } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, commitmentDetailsSchema, meetingSchema, type RoutineOverview, type Commitment, type CommitmentDetails, type OwnerRoutine, type Run, type UpdateRoutine, type createRoutineSchema, type pageWatchSchema } from "@opendual/protocol";
 import { CronExpressionParser } from "cron-parser";
 import { z } from "zod";
 import type { SqliteStore } from "./sqlite-store.ts";
@@ -18,6 +18,24 @@ export const HOST_DAILY_LIMIT = 100;
 export const MAX_PENDING_REMINDERS = 20;
 /** Meeting prep runs this long before the meeting starts, so the notes reflect what memory holds by then. */
 export const MEETING_PREP_LEAD_MS = 15 * 60 * 1_000;
+/** Watched pages on the whole host, and the shortest time between two checks of one, to be fair to the sites. */
+export const MAX_WATCHES = 50;
+export const MIN_WATCH_GAP_MS = 15 * 60_000;
+export type PageWatch = z.infer<typeof pageWatchSchema>;
+/** What the host knows of a watched page. */
+export interface PageState {
+  /** What it said when it was last looked at. */
+  text: string;
+  /** Checks in a row that could not read it, and whether the owner heard about them. */
+  failures: number;
+  warned?: boolean;
+  /** An error or sign-in the site showed in place of the page, so the same one is not judged twice. */
+  broken?: string;
+  /** The run that tells the owner about a change, and what the page said before it, in case that run fails. */
+  told?: { run: string; before: string; tries: number };
+  /** The last change never reached the owner, however often it was tried. */
+  unheard?: boolean;
+}
 type Recurring = Extract<OwnerRoutine, { kind: "cron" }>;
 /** What kind of scheduled run a run is; reminder and follow-up runs get restricted tools. */
 export type ScheduledRunKind = OwnerRoutine["kind"];
@@ -151,6 +169,12 @@ export class ScheduleStore {
     };
     try {
       edited.dueAt = nextOccurrence(edited, now);
+      // A schedule can have short gaps between long ones, such as at 0 and 50 minutes past the hour.
+      for (let at = edited.dueAt, count = 0; edited.watch && count < 100; count++) {
+        const next = nextOccurrence(edited, at);
+        if (next - at < MIN_WATCH_GAP_MS) return;
+        at = next;
+      }
     } catch {
       // An unparsable schedule or time zone keeps the stored one, like a failed create.
       return;
@@ -163,7 +187,8 @@ export class ScheduleStore {
   runNow(id: string, now: number): OwnerRoutine | undefined {
     const routine = this.get(id);
     if (!routine) return;
-    const due = routine.kind === "cron" ? { ...routine, dueAt: now, enabled: true, skipReason: undefined } : { ...routine, dueAt: now };
+    // The owner asks for it, so a page is looked at even when that was just done.
+    const due = routine.kind === "cron" ? { ...routine, ...(routine.watch && { watch: { ...routine.watch, checkedAt: undefined } }), dueAt: now, enabled: true, skipReason: undefined } : { ...routine, dueAt: now };
     this.save(due);
     return due;
   }
@@ -180,7 +205,27 @@ export class ScheduleStore {
   }
 
   cancel(id: string): boolean {
+    this.db.prepare("DELETE FROM app_watches WHERE kind = ?").run(`page:${id}`);
     return Number(this.db.prepare("DELETE FROM routines WHERE id = ?").run(id).changes) > 0;
+  }
+
+  /** How many pages are being watched. */
+  watches(): number {
+    return Number(this.db.prepare("SELECT count(*) AS n FROM app_watches WHERE kind GLOB 'page:*'").get()!.n);
+  }
+
+  page(id: string): PageState | undefined {
+    const row = this.db.prepare("SELECT state FROM app_watches WHERE kind = ?").get(`page:${id}`);
+    return row && JSON.parse(String(row.state)) as PageState;
+  }
+
+  savePage(id: string, state: PageState): void {
+    this.db.prepare("INSERT INTO app_watches (kind, state) VALUES (?, ?) ON CONFLICT(kind) DO UPDATE SET state = excluded.state").run(`page:${id}`, JSON.stringify(state));
+  }
+
+  /** Moves a watched page on to its next check. */
+  checked(routine: Recurring, now: number): void {
+    this.save({ ...routine, skipReason: undefined, dueAt: nextOccurrence(routine, now) });
   }
 
   /** The earliest due routine, unparsed, so one corrupt row can be set aside instead of stopping the scheduler. */
@@ -241,6 +286,8 @@ export function startScheduler(
   enqueue: (trigger: Trigger, onQueued: (run: Run) => void) => Run | undefined,
   /** Why a routine must wait, such as a paused counterpart: a recurring one skips the occurrence, a one-off one checks again shortly. */
   held: (routine: OwnerRoutine) => Recurring["skipReason"] = () => undefined,
+  /** Looks at a watched page, which starts a run only when something changed. */
+  checkPage: (id: string) => void = () => {},
 ): () => void {
   const tick = () => {
     const now = clock.now();
@@ -258,6 +305,11 @@ export function startScheduler(
         }
         if (routine.kind === "cron" && store.stillRunning(routine)) {
           store.skip(routine, now);
+          continue;
+        }
+        if (routine.kind === "cron" && routine.watch) {
+          store.checked(routine, now);
+          checkPage(routine.id);
           continue;
         }
         if (routine.kind === "cron") {
@@ -327,6 +379,7 @@ export function schedulingTools(store: SqliteStore, clock: SchedulerClock) {
         return JSON.stringify(found.map(({ routine, conversation, last }) => ({
           kind: routine.kind === "cron" ? "automation" : routine.kind,
           ...(routine.kind === "cron" && { name: routine.name, cron: routine.cron, timeZone: routine.timeZone, on: routine.enabled !== false, last }),
+          ...(routine.kind === "cron" && routine.watch && { watches: routine.watch.url, problem: routine.watch.problem }),
           nextRun: new Date(routine.dueAt).toISOString(),
           conversation: conversation.id === run.conversationId ? "this one" : conversation.title,
           task: routine.prompt.slice(0, 500),

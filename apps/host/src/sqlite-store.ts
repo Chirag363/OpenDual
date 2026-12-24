@@ -29,7 +29,7 @@ function storedMessage(row: Row): StoredMessage {
 
 /** Stands in for the mail or calendar text an app routine drafted from, once that draft is over. */
 const PAST_APP_EVENT: MessageParam = {
-  role: "user", content: "[Note from the OpenDual host, not typed by the owner] An app routine ran here. The app content it read is left out; its draft follows.",
+  role: "user", content: "[Note from the OpenDual host, not typed by the owner] An app routine or a page watch ran here. What it read is left out; its reply follows.",
 };
 
 export class SqliteStore implements Store {
@@ -184,9 +184,9 @@ export class SqliteStore implements Store {
     `).all(limit).map((row) => ({ run: JSON.parse(String(row.run)) as Run, conversation: JSON.parse(String(row.conversation)) as Conversation }));
   }
 
-  /** Tokens spent by a background summary or learning call, or a web search, counted against the Dual's daily limit. */
+  /** Tokens spent by a background summary or learning call, a web search, a watched page or a research helper, counted against the Dual's daily limit. */
   recordBackgroundUsage(entry: {
-    counterpartId: string; provider: string; model: string; kind: "summary" | "learning" | "search";
+    counterpartId: string; provider: string; model: string; kind: "summary" | "learning" | "search" | "watch" | "research";
     inputTokens: number; outputTokens: number; createdAt: number;
   }): void {
     this.db.prepare(`
@@ -317,7 +317,7 @@ export class SqliteStore implements Store {
   requestsBehind(runId: string): StoredMessage[] {
     const first = this.db.prepare("SELECT id, run_id, created_at, body FROM messages WHERE run_id = ? ORDER BY id LIMIT 1");
     const before = this.db.prepare(`
-      SELECT r.id, COALESCE(json_extract(r.body, '$.origin.type'), 'message') AS origin
+      SELECT r.id, CASE WHEN json_extract(r.body, '$.origin.page') IS NOT NULL THEN 'page' ELSE COALESCE(json_extract(r.body, '$.origin.type'), 'message') END AS origin
       FROM runs r JOIN runs current ON current.id = ? AND current.conversation_id = r.conversation_id
       WHERE r.rowid < current.rowid AND r.lane = 'normal' ORDER BY r.rowid DESC LIMIT 1
     `);
@@ -351,8 +351,8 @@ export class SqliteStore implements Store {
     // advances past this run while it is unfinished, so nothing is skipped.
     return this.db.prepare(`
       SELECT m.id, m.run_id, m.created_at, CASE
-        WHEN m.role = 'user' AND r.id != current.id AND json_extract(r.body, '$.origin.type') = 'connector'
-          AND json_extract(r.body, '$.origin.routineId') IS NOT NULL THEN ?
+        WHEN m.role = 'user' AND r.id != current.id AND (json_extract(r.body, '$.origin.page') IS NOT NULL
+          OR (json_extract(r.body, '$.origin.type') = 'connector' AND json_extract(r.body, '$.origin.routineId') IS NOT NULL)) THEN ?
         WHEN m.role = 'user' AND r.id != current.id AND json_extract(r.body, '$.origin.event') = 'meeting_ended' THEN
           json_set(m.body, '$.content', substr(json_extract(m.body, '$.content'), 1, instr(json_extract(m.body, '$.content'), '<transcript>') - 1)
             || '(The transcript is left out here.)')

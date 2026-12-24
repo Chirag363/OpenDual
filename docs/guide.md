@@ -12,6 +12,10 @@ A Claude subscription can't be used; Claude needs an API key. Each bot can have 
 
 ## Connect Gmail, Calendar and other apps
 
+The quickest way is to ask in a chat on your computer, for example "connect Outlook". Your Dual answers with a card: choose **Connect**, sign in on the page that opens in your browser, then turn the app on for that bot if the card asks.
+
+You can also do it in Settings:
+
 1. Open **Settings → Apps**. The first time, paste a Composio API key; the page links to where you get one for free.
 2. Search for the app at the top, or pick a kind such as **Files and docs**, click it, then sign in on the page that opens in your browser.
 3. Click the connected app and turn it on for each bot that should use it. No bot gets it by itself. You can also do this in a bot's **Abilities**.
@@ -41,6 +45,8 @@ Ask in a chat, for example "every weekday at 8, summarize my new email", or open
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
 
+To hear about a change on a web page, ask for that: "tell me when this price goes under ₹50,000", with the address. OpenDual checks the page every hour, or as often as every 15 minutes, and writes in the chat only when what you asked about changes. While the page stays the same, a check uses no tokens. It works on pages anyone can open, and on pages that bot's browser is signed in to. If a page can't be read, the automation says why, and after five tries in a row the bot tells you.
+
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
 For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.
@@ -63,13 +69,19 @@ Choose the one folder OpenDual's file tools work in under **Settings → Project
 
 After you change it, bots have no file access until you turn it on again in their **Abilities**. Nothing in the old folder is moved or deleted.
 
-Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. They work with text files; PDF, Word and Excel files can't be read yet. Hidden files, installed packages and build folders are left out of a search.
+Ask for a file by what is in it, for example "find where the refund rule is written". Bots can search the folder, read long files in parts, and change a few lines without rewriting the rest. Hidden files, installed packages and build folders are left out of a search.
+
+Bots read PDF, Word, Excel and PowerPoint files too, in the folder, in a message you attach them to on your computer, on the web, and in what their browser downloads. They read the text, not the pictures, so a scanned PDF can't be read yet.
+
+Ask for a document and a bot makes a real one, for example "write the offer letter as a Word file" or "put these numbers in an Excel sheet with a total". PDF files need Brave, Chrome or Edge on the computer. A bot can replace a document it made itself. It never replaces one that you made or changed; it saves its own under a new name.
 
 ## Search the web
 
 Your Dual can search the web and open pages. To let a bot do it, open its panel, go to **Abilities** and turn on **Web**.
 
 Searches use the search built into your model's provider, so there is nothing to set up. It works with Claude, with OpenAI and with a ChatGPT subscription. With an API key the provider charges for each search on top of the tokens; with ChatGPT it counts toward your plan. Models from other services and models on this computer can't search; they can still open a page you give them.
+
+To compare many things, ask for a table: "find the head office, size and prices of these 20 companies". Your Dual sends out helpers that work side by side, up to 20 things at a time, and gives you one table with links to the pages it used. It takes a few minutes and a few searches for each thing.
 
 Only the question is sent for a search, not your chat.
 
@@ -80,8 +92,11 @@ Your Dual has a private browser of its own for sites that need clicking, forms o
 Open a bot's panel and choose **Computer** to watch it. There you can:
 
 - Choose **Take control** to use the browser yourself, and **Hand back** when you are done. The bot waits meanwhile, and gets control back after 10 minutes without you.
+- Choose **Teach a task**, do the task once yourself, and choose **Done**. OpenDual writes down what you clicked, chose and typed, never passwords or codes. Check the steps, give the task a name and a time, and the bot repeats it. **Try it now** runs it once right away. Dragging and scrolling are not written down, so add those in words.
 - Choose when to use it: **Auto** uses connected apps first, **Browser** uses it for any website, **Off** turns it off. It is on for your Dual and off for your other bots until you turn it on.
 - Sign out of a site, see what it downloaded, or choose **Clear browser data**.
+
+To check what a bot did there, choose **Replay** next to its steps in the chat. It shows a picture of the page after each click and entry, with the time, and one from right before anything you said yes to. Pages with a password, code or card number in them get no picture. OpenDual keeps the last 20 tasks of each bot on this computer, and **Clear browser data** deletes them.
 
 When a site needs a sign-in, a code or a card number, the bot shows a card. Choose **Open browser**, do it yourself, then choose **Done**. The bot never sees passwords, and stays signed in for next time.
 
@@ -118,7 +133,9 @@ The first time, OpenDual shows the server's own key for you to accept. If nobody
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
-Add more tools in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
+Work that a new email starts is different, because anyone can send you one. Your Dual reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. While it waits for your answer, up to a day for each question, newer email waits too. To have new email start work, look in **Settings → Apps**, under **Watch apps**.
+
+Add more tools by asking in a chat, for example "add the Context7 MCP server", or in **Settings → MCP servers**. Search the list and click one: servers under **Ready to use** need nothing else, and the others ask for a token once. You can also add your own by its address. Adding one restarts OpenDual, which stops work in progress.
 
 ## Spending and limits
 

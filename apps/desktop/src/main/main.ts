@@ -12,6 +12,7 @@ import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
+import { documentKind, documentText } from "@opendual/tools/documents";
 import { hostService } from "./service.ts";
 import { desktopSmoke } from "./smoke.ts";
 import { Supervisor } from "./supervisor.ts";
@@ -156,9 +157,15 @@ async function start() {
     [channels.restartHost]: async () => { await host.restart().catch(() => {}); return status(); },
     [channels.openDataFolder]: async () => { if (await shell.openPath(data)) throw new Error("The data folder could not be opened."); },
     [channels.browser]: service.browser, [channels.browserAct]: service.browserAct,
+    [channels.replay]: service.replay, [channels.replayPicture]: service.replayPicture,
     [channels.openDownloads]: async (id: unknown) => {
       if (host.remote) throw new Error("These files are on the server.");
       if (await shell.openPath(join(data, "browser", idSchema.parse(id), "files"))) throw new Error("The folder could not be opened.");
+    },
+    [channels.readDocument]: (name: unknown, bytes: unknown) => {
+      const kind = documentKind(z.string().max(300).parse(name));
+      if (!kind || !(bytes instanceof ArrayBuffer)) throw new Error("That kind of file cannot be read.");
+      return documentText(new Uint8Array(bytes), kind);
     },
     [channels.copyDiagnostics]: diagnostics,
     [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },

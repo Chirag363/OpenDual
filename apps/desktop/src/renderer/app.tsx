@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
-import { attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
+import { fromOthers, attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
 import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
+import { errorText } from "../shared/model-setup.ts";
 import { ApprovalCard } from "./approval.tsx";
-import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readImageAttachment, readTextAttachment, TEXT_ACCEPT } from "./attachments.ts";
+import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readFileAttachment, readImageAttachment, TEXT_ACCEPT } from "./attachments.ts";
 import { CounterpartWizard } from "./counterpart-wizard.tsx";
 import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
@@ -16,11 +17,13 @@ import { ModelPicker } from "./model-picker.tsx";
 import { PanelEdge, ROOMY_WIDTH, savedPanelWidth, savePanelWidth } from "./panel-edge.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
 import { quietNow, readQuietHours } from "./quiet.ts";
+import { Replay } from "./replay.tsx";
 import { Routines } from "./routines.tsx";
 import { Rail } from "./rail.tsx";
 import { SettingsDialog, type SettingsTab } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { WorkSteps } from "./work-steps.tsx";
+import { ConnectCards, offeredConnections } from "./connect-card.tsx";
 import { automatedRequest, canContinue, chatsFor, colorOf, CONTINUE_TEXT, emptyThread, endingText, mergeConversations, mergeThread, receiveEvent, recordApproval, recordRun } from "@opendual/conversation";
 
 const WHO_KEY = "opendual.counterpart";
@@ -58,6 +61,8 @@ export function App({ api }: { api: DesktopApi }) {
   const [draftModels, setDraftModels] = useState<Record<string, ConfiguredModel | undefined>>({});
   const [connection, setConnection] = useState<FeedState>("connecting");
   const [routines, setRoutines] = useState<"list" | "suggest">();
+  /** The task whose browser pictures are shown. */
+  const [replay, setReplay] = useState<string>();
   const [suggestFor, setSuggestFor] = useState<string>();
   const [panel, setPanel] = useState<"profile" | "inbox" | null>(() => window.innerWidth >= 1100 ? "profile" : null);
   const [tab, setTab] = useState<Tab>("profile");
@@ -228,6 +233,8 @@ export function App({ api }: { api: DesktopApi }) {
   const pick = (lane: Run["lane"], status: Run["status"]) => current.runs.find((run) => run.lane === lane && run.status === status);
   const active = pick("normal", "running") ?? pick("normal", "queued") ?? pick("realtime", "running") ?? pick("realtime", "queued");
   const chronicle = [...current.runs].sort((left, right) => left.createdAt - right.createdAt);
+  /** Everything in a chat an email or a meeting started asks each time, so its questions offer no standing permission. */
+  const othersIn = chronicle.some(({ origin }) => fromOthers(origin));
   const empty = !chronicle.length && !current.messages.length;
 
   function updateDraft(text: string) {
@@ -268,12 +275,15 @@ export function App({ api }: { api: DesktopApi }) {
     setAttachProblem("");
     setAttaching(true);
     try {
-      const attachment = kind === "text" ? await readTextAttachment(file) : await readImageAttachment(file);
+      const { attachment, cut } = kind === "text" ? await readFileAttachment(file, api.readDocument) : { attachment: await readImageAttachment(file), cut: false };
       const refusal = attachmentRefusal(attachments, attachment);
       if (refusal) setAttachProblem(refusal);
-      else setAttachments((current) => [...current, attachment]);
+      else {
+        setAttachments((current) => [...current, attachment]);
+        if (cut) setAttachProblem(`${attachment.name} is long, so only its first part fits a message. For all of it, put the file in the project folder and ask about it there.`);
+      }
     } catch (error) {
-      setAttachProblem(error instanceof Error ? error.message : "That file could not be attached.");
+      setAttachProblem(errorText(error, "That file could not be attached."));
     } finally {
       setAttaching(false);
       if (textPicker.current) textPicker.current.value = "";
@@ -503,7 +513,7 @@ export function App({ api }: { api: DesktopApi }) {
                   return automated ? <p className="turn-status" key={message.id}>{automated}</p> : <UserMessage key={message.id} text={message.text} attachments={message.attachments} />;
                 })}
                 <Reply profile={me} name={name}>
-                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} />}
+                  {showSteps && <WorkSteps events={current.events} runId={run.id} live={run.status !== "finished"} waiting={waiting} replay={() => setReplay(run.id)} />}
                   {answers.map((message) => <div key={message.id}>
                     <MessageMarkdown text={message.text} openLink={openLink} />
                     {run.status === "finished" && <MessageActions api={api} message={message}
@@ -512,13 +522,15 @@ export function App({ api }: { api: DesktopApi }) {
                       retryDisabled={sending || Boolean(active)} />}
                   </div>)}
                   {partial && <MessageMarkdown text={partial} openLink={openLink} />}
+                  <ConnectCards api={api} choices={offeredConnections(current.events, run.id)} bot={me} busy={Boolean(active)} paused={settingsOpen !== false} saved={changed} openSettings={setSettingsOpen}
+                    reload={() => void api.counterparts().then(setProfiles).catch(() => {})} />
                   {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={decide} who={name}
                     browse={async () => {
                       await api.browserAct(who, { type: "take" }).catch((error: unknown) => { throw new Error(errorMessage(error)); });
                       openPanel("computer");
                     }}
                     creating={{ api, folder: workspace?.path ?? null, others: profiles, open: (id, firstTask) => void openProposed(id, firstTask) }}
-                    allow={run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
+                    allow={othersIn || run.origin.type === "connector" || run.origin.type === "hand_off" ? undefined : async (id, folder) => { await api.allowFolder(id, { folder, days: 30, perDay: 10 }).catch((error: unknown) => { throw new Error(errorMessage(error)); }); }} />)}
                   {run.status === "queued" && <p className="turn-status">Queued</p>}
                   {run.status === "running" && !partial && !waiting && <p className="turn-status"><span className="dot dot-green" />{name} is working…</p>}
                   {run.status === "finished" && run.outcome !== "done" && <RunProblem outcome={run.outcome} error={run.error} openSettings={() => setSettingsOpen("model")}
@@ -575,7 +587,7 @@ export function App({ api }: { api: DesktopApi }) {
             <div className="composer-toolbar">
               <div className="composer-tools">
                 <AttachMenu pick={(kind) => chooseAttachment(kind, openPicker)} busy={attaching} />
-                <input ref={textPicker} className="attach-file-input" type="file" accept={TEXT_ACCEPT} aria-label="Choose a text file"
+                <input ref={textPicker} className="attach-file-input" type="file" accept={TEXT_ACCEPT} aria-label="Choose a file"
                   onChange={(event) => void attach("text", event.target.files?.[0])} />
                 <input ref={imagePicker} className="attach-file-input" type="file" accept={IMAGE_ACCEPT} aria-label="Choose a picture"
                   onChange={(event) => void attach("image", event.target.files?.[0])} />
@@ -608,6 +620,7 @@ export function App({ api }: { api: DesktopApi }) {
         setSettingsOpen(false);
         void api.counterparts().then(setProfiles).catch(() => {}); // their access may have changed there
       }} />}
+      {replay && <Replay api={api} runId={replay} name={name} dismiss={() => setReplay(undefined)} />}
       {routines && <Routines suggest={routines === "suggest"} api={api} profiles={profiles} who={who} selected={selected} zone={settings?.owner?.timeZone}
         dismiss={() => setRoutines(undefined)} open={(id, chatId) => { setRoutines(undefined); openChat(id, chatId); }} />}
       {dualOpen && dual?.dual && <DualPage api={api} dual={dual.dual} profiles={profiles} dismiss={() => setDualOpen(false)} saved={(state) => { setDual(state); setDualOpen(false); }} reload={reload} />}
@@ -624,7 +637,7 @@ export function App({ api }: { api: DesktopApi }) {
 export type AttachKind = "text" | "image";
 /** The two choices, in one place so the menu and its test cannot drift apart. */
 export const attachChoices = [
-  { kind: "text", label: "Text files", icon: FilePlus2 },
+  { kind: "text", label: "Files", icon: FilePlus2 },
   { kind: "image", label: "Pictures", icon: ImagePlus },
 ] as const;
 /** A menu choice starts its picker through this one call, so a choice can never open the wrong one. */

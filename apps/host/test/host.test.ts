@@ -378,7 +378,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 7)).toEqual([...memory, "web_fetch", "notes__echo"]);
-  expect(offered.slice(-7)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines", ...SELF_TOOLS]);
+  expect(offered.slice(-9)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines", "watch_page", ...SELF_TOOLS]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
   // Revoking the account removes its tools for the next request.
@@ -742,7 +742,7 @@ it("offers the built-in tools and refuses to start with an invalid tools.json", 
   await app.stream(conversation.id).until(finished(run.id));
   expect(provider.requests[0]!.tools.map((tool) => tool.name)).toEqual([
     "current_time", "write_note", "read_notes", "remember", "forget", "recall", "search_chats", "schedule_routine", "list_routines", "remind_me", "prepare_meeting", "record_commitment",
-    "read_file", "list_files", "write_file", "git_changes", "web_fetch", "run_shell", ...SELF_TOOLS, "list_counterparts", "propose_counterpart",
+    "read_file", "list_files", "write_file", "git_changes", "web_fetch", "run_shell", "watch_page", ...SELF_TOOLS, "list_counterparts", "propose_counterpart",
   ]);
   expect(JSON.stringify(provider.requests[1]!.messages.at(-1))).toContain("(empty folder)");
   expect(existsSync(join(dataDir, "files"))).toBe(true);

@@ -9,7 +9,7 @@ const output = resolve(process.env.OPENDUAL_BUILD_DIR ?? "dist");
 
 await Promise.all([
   bundle({
-    entryPoints: { main: "src/main/main.ts", preload: "src/preload/preload.ts", host: "src/main/host-worker.ts", companion: "src/main/companion-worker.ts" },
+    entryPoints: { main: "src/main/main.ts", preload: "src/preload/preload.ts", host: "src/main/host-worker.ts", companion: "src/main/companion-worker.ts", "document-worker": "../../packages/tools/src/documents/worker.ts" },
     bundle: true,
     platform: "node",
     format: "cjs",

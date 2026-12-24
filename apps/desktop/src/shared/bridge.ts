@@ -1,5 +1,5 @@
 import type { Dual, DualState, Profession, SetupDual } from "@opendual/protocol";
-import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
+import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserState, BrowserView, Replay, CodexStatus, Conversation, KeyKind, ModelOption, ProviderKind, Run, Settings, StreamEvent, WorkspaceStatus } from "@opendual/protocol";
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -46,6 +46,8 @@ export interface DesktopApi {
   stop(id: string): Promise<Run>;
   /** `choice` answers a proposed Dual: its name, role and what it may use. */
   decide(id: string, decision: ApprovalDecision, choice?: CounterpartChoice): Promise<Approval>;
+  /** The text of a PDF, Word, Excel or PowerPoint file the owner picked for a message. */
+  readDocument(name: string, bytes: ArrayBuffer): Promise<string>;
   openLink(url: string): Promise<void>;
   copyMessage(text: string): Promise<void>;
   /** Saves a reported reply as a redacted, replayed eval case on this computer. */
@@ -133,6 +135,9 @@ export interface DesktopApi {
   /** A bot's browser now, with a new picture when it looks different from picture `after`. */
   browser(id: string, after: number): Promise<BrowserView>;
   browserAct(id: string, action: BrowserAction): Promise<BrowserState>;
+  /** What a bot did in its browser during a task, and the picture of one step, as JPEG in base64. */
+  replay(runId: string): Promise<Replay>;
+  replayPicture(runId: string, shot: number): Promise<string | null>;
   /** Opens the folder with what a bot's browser downloaded. Only on this computer. */
   openDownloads(id: string): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
@@ -212,7 +217,10 @@ export const channels = {
   openDataFolder: "opendual:open-data-folder",
   browser: "opendual:browser",
   browserAct: "opendual:browser-act",
+  replay: "opendual:replay",
+  replayPicture: "opendual:replay-picture",
   openDownloads: "opendual:open-downloads",
+  readDocument: "opendual:read-document",
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
   reportBadAnswer: "opendual:report-bad-answer",

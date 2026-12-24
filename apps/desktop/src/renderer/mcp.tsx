@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { Plug, Plus, Search, Server, Terminal, Trash2 } from "lucide-react";
 import { Logo } from "./logo.tsx";
-import { findServers, mcpPresets, presetLogo, presetOf, type McpPreset } from "./mcp-catalog.ts";
+import { findServers, mcpPresets, presetLogo, presetOf, type McpPreset } from "@opendual/protocol/mcp-catalog";
 import type { DesktopApi, McpServerInfo } from "../shared/bridge.ts";
 
 const message = (error: unknown, fallback: string) => error instanceof Error

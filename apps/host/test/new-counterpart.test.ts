@@ -200,7 +200,7 @@ it("lists the other Duals, and gives none of this to counterparts or to work the
   await app.json("/v1/counterparts", z.unknown(), { id, templateId: "custom", templateVersion: 1, name: "Ada", role: "Books", web: true });
   const chat = await app.chat();
   await app.finished((await app.send(chat.id, "who does my books?")).id);
-  expect(offered(provider, 0)).toEqual(expect.arrayContaining(["list_counterparts", "propose_counterpart"]));
+  expect(offered(provider, 0)).toEqual(expect.arrayContaining(["list_counterparts", "propose_counterpart", "connect_app"]));
   expect(toolResult(provider)).toContain("Ada");
   expect(toolResult(provider)).toContain("the web");
 
@@ -211,7 +211,7 @@ it("lists the other Duals, and gives none of this to counterparts or to work the
   await app.json(`/v1/routines/${routine.id}/run`, z.unknown(), {});
   await expect.poll(() => provider.requests.length, { timeout: 5000 }).toBe(4);
   expect(offered(provider, 3)).toContain("schedule_routine");
-  expect(offered(provider, 3)).not.toContain("propose_counterpart");
+  for (const name of ["propose_counterpart", "connect_app"]) expect(offered(provider, 3)).not.toContain(name);
 });
 
 it("refuses a counterpart choice on any other approval", async () => {

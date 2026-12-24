@@ -8,6 +8,7 @@ import { z } from "zod";
 import { APP_RUNNER, APP_TOOL_CLASSES, appCatalog, appToolClassifier, appToolClassSchema, appsServer, type AppCatalog } from "./apps.ts";
 import { gitChangesTool } from "./git.ts";
 import { httpTransport, McpClient, mcpTools, stdioTransport, type McpTransport } from "./mcp.ts";
+import type { PrintPdf } from "./documents/write.ts";
 import { shellTool } from "./shell.ts";
 import { webFetchTool } from "./web.ts";
 import { workspaceTools } from "./workspace.ts";
@@ -141,6 +142,8 @@ export async function loadTools(dataDir: string, options: {
   reserved?: readonly string[];
   composioKey?: string;
   mcpToken?: McpTokenResolver;
+  /** Makes PDF files. Without it, bots save Word files instead. */
+  printPdf?: PrintPdf;
 } = {}): Promise<LoadedTools> {
   const saved = await readToolsConfig(dataDir);
   const problems: string[] = [];
@@ -164,7 +167,7 @@ export async function loadTools(dataDir: string, options: {
   if (fromWorkspace === "" || (fromWorkspace !== ".." && !fromWorkspace.startsWith(`..${sep}`) && !isAbsolute(fromWorkspace))) {
     throw new Error(`${TOOLS_CONFIG_FILE}: the workspace may not be the OpenDual data directory or a folder that contains it.`);
   }
-  const builtIn = [...workspaceTools(workspace), gitChangesTool(workspace), webFetchTool(), ...(options.restrictedServer ? [] : [shellTool(workspace)])];
+  const builtIn = [...workspaceTools(workspace, { printPdf: options.printPdf }), gitChangesTool(workspace), webFetchTool(), ...(options.restrictedServer ? [] : [shellTool(workspace)])];
   const taken = new Set([...(options.reserved ?? []), ...builtIn.map((tool) => tool.name)]);
   const clients: McpClient[] = [];
   /** The servers that did not answer. */

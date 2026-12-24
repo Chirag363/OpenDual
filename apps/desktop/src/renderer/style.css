@@ -296,7 +296,8 @@ input[type="checkbox"]:not(.switch), input[type="radio"] { accent-color: var(--l
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 8px; }
 .composer-tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .attach-wrap { position: relative; display: inline-flex; }
-.attach-menu { top: auto; bottom: calc(100% + 4px); right: auto; left: 0; min-width: 180px; }
+/* Two classes, so it wins over .menu further down. */
+.menu.attach-menu { top: auto; bottom: calc(100% + 4px); right: auto; left: 0; min-width: 180px; }
 /* The picker itself is out of sight: the menu's choices open it. */
 .composer input.attach-file-input[type="file"] { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; border: 0; opacity: 0; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
 .attach-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 2px 8px 4px; list-style: none; }
@@ -342,6 +343,18 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .inline-error { color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
 
 /* Approval: the moment the Dual stops and asks */
+/* A Connect button the Dual offered in its reply. */
+.connect-cards { display: grid; gap: 8px; max-width: 520px; margin: 12px 0 0; padding: 0; list-style: none; }
+.connect-card { padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.connect-row, .connect-token { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.connect-row .app-text { flex: 1 1 180px; }
+.connect-row .app-text small { white-space: normal; }
+.connect-token { margin-top: 12px; }
+.connect-token input { flex: 1 1 180px; min-width: 0; }
+.connect-card .inline-error { margin-top: 8px; }
+.connect-done { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: 13px; }
+.connect-done svg { width: 14px; height: 14px; }
+
 .approval { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .approval-pending { background: var(--warn-surface); border-color: var(--warn-line); }
 .approval-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -1119,10 +1132,23 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .screen-live:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .screen-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--text-3); font-size: 13px; line-height: 20px; text-align: center; }
 .screen-empty svg { width: 20px; height: 20px; stroke-width: 1.5; }
-.screen-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-inline: 8px; }
-.screen-status { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
+.screen-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 36px; padding-inline: 8px; }
+.screen-status { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; color: var(--text-3); font-size: 12px; line-height: 16px; }
 .screen-status > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .screen-status strong { color: var(--text); font-size: 13px; line-height: 20px; font-weight: 500; }
+.lesson { padding-inline: 8px; }
+.lesson .settings-grid { margin: 0; }
+.panel-body .lesson p.panel-note { margin: 12px 0 0; }
+.lesson .screen-bar { margin-top: 12px; padding-inline: 0; }
+.lesson-steps { max-height: 160px; margin: 0; padding: 0 8px 0 32px; overflow: auto; color: var(--text-2); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.replay { display: flex; flex-direction: column; gap: 12px; }
+/* The whole picture fits the window, whatever its height. */
+.replay .screen { max-width: calc((100vh - 320px) * 1.6); margin-inline: auto; }
+.replay-step { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.replay-step strong { flex: 1; font-weight: 500; }
+.replay-step span, .replay-bar span { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.replay-bar { display: flex; align-items: center; gap: 8px; }
+.replay-bar input { flex: 1; min-width: 0; accent-color: var(--live); }
 .computer-modes { display: grid; margin: 0 8px; }
 .computer-modes button { padding: 0 8px; }
 .browser-bar { display: flex; flex-direction: column; gap: 4px; }

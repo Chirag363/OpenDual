@@ -17,13 +17,13 @@ export type Answer = boolean | { grant: string };
 export type Approver = (request: ApprovalRequest) => Promise<Answer>;
 
 export interface Policy {
-  /** Run every available tool without an approval prompt, except those only the owner can answer. */
+  /** Run every available tool without an approval prompt, except those only the owner can answer and what `askBeyondRead` covers. */
   autoApprove?: boolean;
   classes: Record<ActionClass, Decision>;
   /** Per-tool decisions win over the class decision. */
   tools?: Record<string, Decision>;
   approvalTimeoutMs: number;
-  /** Every action beyond reading asks, whatever the class or tool decision allows. Denials still hold. */
+  /** Every action beyond reading asks, whatever the class or tool decision or `autoApprove` allows. Denials still hold. */
   askBeyondRead?: boolean;
 }
 
@@ -35,15 +35,16 @@ export const DEFAULT_POLICY: Policy = {
 export function decide(policy: Policy, tool: string, actionClass: ActionClass, alwaysAsk: boolean | "owner" = false): Decision {
   const decision = (policy.tools && Object.hasOwn(policy.tools, tool) ? policy.tools[tool] : undefined) ?? policy.classes[actionClass];
   if (alwaysAsk === "owner") return decision === "deny" ? "deny" : "ask";
+  // First, since work an email started may carry a stranger's instructions.
+  if (policy.askBeyondRead && actionClass !== "read") return decision === "deny" ? "deny" : "ask";
   if (policy.autoApprove) return decision === "deny" ? "deny" : "allow";
-  const asks = alwaysAsk || (policy.askBeyondRead === true && actionClass !== "read");
-  return asks && decision === "allow" ? "ask" : decision;
+  return alwaysAsk && decision === "allow" ? "ask" : decision;
 }
 
 /**
- * The policy for work a live turn handed off. Whatever the owner allows, every action that changes something asks
- * first: the task was written by a fast model from spoken words, which may quote other people. Reads follow the
- * owner's policy, and denials still hold.
+ * The policy for work a live turn handed off, and for a chat an email started. Whatever the owner allows, every action
+ * that changes something asks first: a fast model wrote the task from spoken words, which may quote other people, or
+ * a stranger's email is in view. Reads follow the owner's policy, and denials still hold.
  */
 export const handOffPolicy = (policy: Policy): Policy => ({ ...policy, askBeyondRead: true });
 
