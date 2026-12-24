@@ -58,6 +58,30 @@ it("adds a bot, opens its page from Chats, edits, pauses, archives and restores 
   await phone.press("Add a bot");
 });
 
+it("opens the bot an earlier try made, even under another name", async () => {
+  const { host, client } = await computer();
+  const created = vi.fn();
+  let lost = false;
+  const flaky = { ...client, call: ((input: Parameters<typeof client.call>[0]) => {
+    if (input.op !== "conversations" || !("counterpartId" in input) || lost) return client.call(input);
+    lost = true;
+    return Promise.reject(new Error("The connection dropped."));
+  }) as typeof client.call };
+  const Page = () => <AddBotScreen client={flaky} data={useConversationsData(client)} onBack={vi.fn()} onDone={created} />;
+  const phone = await mount(<Page />);
+  await phone.press("Something else. Describe the job yourself.");
+  await phone.type("What it handles, one per line", "Sort receipts");
+  await phone.type("Name", "\u{1F469}\u200D\u{1F4BB} Coder");
+  await phone.sees("Try it without.");
+  await phone.type("Name", "Receipts");
+  await phone.press("Create and open chat");
+  await phone.sees("The connection dropped.");
+  await phone.type("Name", "Expenses");
+  await phone.press("Create and open chat");
+  await expect.poll(() => created.mock.calls, { timeout: 5000 }).toHaveLength(1);
+  expect((await host.request("/v1/counterparts", counterpartProfilesSchema)).slice(1)).toMatchObject([{ name: "Receipts" }]);
+});
+
 it("shows what a bot remembers and did, and forgets a fact only after asking", async () => {
   const { client } = await computer([call({ name: "remember", input: { fact: "Prefers trains" } }), say("Saved.")]);
   const bot = crypto.randomUUID();

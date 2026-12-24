@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Avatar } from "./Avatar";
-import { AreaField, lines } from "./BotForm";
+import { AreaField, lines, nameProblem } from "./BotForm";
 import { Banner, Button, Card, ErrorState, Field, Header, ListRow, SkeletonRows, useBack } from "./components";
 import { profileOf, type ConversationsData } from "./ConversationsScreen";
 import { errorText, useRemote } from "./remote";
@@ -53,6 +53,9 @@ export function AddBotScreen({ client, data, onDone, onBack }: {
       await client.call({
         op: "createBot", counterpartId: id, templateId: job.id, name: name.trim(), ...(area && { areaId: area }),
         ...(job === own && { role: name.trim(), responsibilities: lines(handles) }),
+      }).catch(async (error: unknown) => {
+        // An earlier try may have made it and then lost its way: open that one, whatever was typed since.
+        await client.call({ op: "bot", counterpartId: id }).catch(() => { throw error; });
       });
       const chats = await client.call({ op: "conversations", counterpartId: id });
       if (!chats.length) await client.call({ op: "createConversation", title: name.trim(), counterpartId: id });
@@ -85,8 +88,9 @@ export function AddBotScreen({ client, data, onDone, onBack }: {
           <Field label="Name" value={name} maxLength={80} placeholder="Such as Invoice Tracker" onChangeText={setName} />
           <AreaField areas={people.dual?.areas ?? []} value={area} onChange={setArea} />
           {job === own ? <Field label="What it handles, one per line" multiline value={handles} onChangeText={setHandles} /> : note(job.description)}
+          {nameProblem(name) ? note(nameProblem(name)) : null}
           {note("It starts with no access to files, apps or the web. Turn that on at your computer.")}
-          <Button label="Create and open chat" loading={creating} disabled={!name.trim() || (job === own && !lines(handles).length)} onPress={() => void create()} />
+          <Button label="Create and open chat" loading={creating} disabled={!name.trim() || !!nameProblem(name) || (job === own && !lines(handles).length)} onPress={() => void create()} />
         </ScrollView>
       ) : (
         <ScrollView key="jobs" contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}>

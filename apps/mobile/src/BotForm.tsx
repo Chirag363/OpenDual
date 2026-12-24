@@ -1,7 +1,7 @@
 // Changing a bot's name, look, area and job. How it speaks comes from the owner's Dual.
 import type { CompanionClient } from "@opendual/companion-client";
 import { colorKey, palette, type Color } from "@opendual/conversation";
-import { DEFAULT_COUNTERPART_ID, type Area } from "@opendual/protocol";
+import { counterpartProfileSchema, DEFAULT_COUNTERPART_ID, type Area } from "@opendual/protocol";
 import type { PhoneBot } from "@opendual/protocol/companion";
 import { Check } from "lucide-react-native";
 import { useState } from "react";
@@ -12,6 +12,9 @@ import { errorText } from "./remote";
 import { fonts, useTheme } from "./theme";
 
 export const lines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+/** Said here, since the computer turns the whole request away without naming the box. */
+export const nameProblem = (name: string) => !name.trim() || counterpartProfileSchema.shape.name.safeParse(name).success ? ""
+  : "OpenDual cannot use one of the characters in this name, such as a combined emoji. Try it without.";
 const colorNames: Record<Color, string> = { sky: "Blue", coral: "Coral", lilac: "Lilac", lime: "Lime", amber: "Amber" };
 
 /** The area a bot belongs to. The empty choice is none. */
@@ -42,6 +45,7 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
   const [problem, setProblem] = useState("");
   // The default Dual's job and instructions are the owner's Dual itself.
   const isDefault = bot.id === DEFAULT_COUNTERPART_ID;
+  const odd = nameProblem(name) || nameProblem(role);
   const long = lines(handles).some((line) => line.length > 500) || lines(handles).length > 30;
 
   const changes = {
@@ -98,7 +102,8 @@ export function BotForm({ client, bot, areas, working, onDone, onCancel, onRefus
           <Text style={[styles.note, { color: tokens.text2 }]}>Its tone and standards come from your Dual.</Text>
           {working && <Text style={[styles.note, { color: tokens.warn }]}>Saving stops what {bot.name} is working on now.</Text>}
         </>}
-        <Button label="Save changes" loading={busy} disabled={!name.trim() || !role.trim() || long} onPress={() => void save()} />
+        {odd ? <Text accessibilityLiveRegion="polite" style={[styles.note, { color: tokens.warn }]}>{odd}</Text> : null}
+        <Button label="Save changes" loading={busy} disabled={!name.trim() || !role.trim() || !!odd || long} onPress={() => void save()} />
       </ScrollView>
       {sheet}
     </View>
