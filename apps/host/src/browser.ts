@@ -103,11 +103,16 @@ export const tabsOf = (browser: Pick<OpenBrowser, "context" | "aside">): Page[] 
  */
 async function noPopups(context: BrowserContext, page: Page): Promise<void> {
   const session = await context.newCDPSession(page);
-  session.on("Fetch.requestPaused", ({ requestId, responseStatusCode, responseHeaders = [] }) => {
+  session.on("Fetch.requestPaused", ({ requestId, responseStatusCode, responseStatusText, responseHeaders = [] }) => {
     const sandbox = { name: "Content-Security-Policy", value: "sandbox allow-scripts allow-same-origin allow-forms" };
     void (responseStatusCode === undefined ? session.send("Fetch.continueRequest", { requestId })
-      : session.send("Fetch.continueResponse", { requestId, responseCode: responseStatusCode, responseHeaders: [...responseHeaders, sandbox] })).catch(() => {});
+      : session.send("Fetch.continueResponse", { requestId, responseCode: responseStatusCode, responseHeaders: [...responseHeaders, sandbox],
+        responsePhrase: responseStatusText || "Unknown" })) // without a phrase it refuses codes it has no name for, such as Cloudflare's 520
+      .catch(() => session.send("Fetch.failRequest", { requestId, errorReason: "Failed" })).catch(() => {}); // never left waiting
   });
+  // A page that a site's own service worker answers would never come past here.
+  await session.send("Network.enable");
+  await session.send("Network.setBypassServiceWorker", { bypass: true });
   await session.send("Fetch.enable", { patterns: [{ resourceType: "Document", requestStage: "Response" }] });
 }
 

@@ -41,6 +41,7 @@ const site = createServer((incoming, response) => {
   const path = incoming.url!.split("?")[0]!;
   hits.push(`${incoming.method} ${path}`);
   if (path === "/file") return void response.writeHead(200, { "Content-Disposition": 'attachment; filename="../re:port.csv"' }).end("a,b");
+  if (path === "/odd") return void response.writeHead(520, "").end("Odd");
   if (path === "/moved") return void response.writeHead(302, { Location: "/next", "Set-Cookie": "seen=1" }).end();
   if (path === "/in") response.setHeader("Set-Cookie", "session=1; Max-Age=9999; HttpOnly");
   const answer = () => response.setHeader("Content-Type", "text/html").end(pages[path] ?? "<title>In</title>Welcome");
@@ -412,6 +413,7 @@ describe.skipIf(!findBrowser())("in a real browser", { timeout: 60_000 }, () => 
     const page = await use("browser_open", { url: base });
     expect(await browsers.readPage("bot", `${base}/next`, signal)).toBe("Next page");
     expect(await browsers.readPage("bot", `${base}/moved`, signal)).toBe("Next page");
+    await expect(browsers.readPage("bot", `${base}/odd`, AbortSignal.timeout(10_000))).rejects.toThrow("The site answered with error 520.");
     expect(await browsers.readPage("bot", `${base}/pops`, signal)).toBe("Prices");
     await expect.poll(async () => (await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);
     expect((await browsers.state("bot")).tabs).toEqual([{ title: "Shop", active: true }]);
