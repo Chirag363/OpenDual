@@ -473,8 +473,9 @@ describe("counterparts", () => {
 
   it("reads and saves the owner's notes, and picks a chat's model without seeing where it runs", async () => {
     const { app, host, atlas, device } = await withAtlas();
+    expect(value("ownerNotes", await device.request({ op: "ownerNotes" }))).toEqual({ text: "", shared: false });
     expect((await device.request({ op: "saveOwnerNotes", text: "SECRET NOTES" })).reply).toMatchObject({ ok: true, value: {} });
-    expect(value("ownerNotes", await device.request({ op: "ownerNotes" }))).toEqual({ text: "SECRET NOTES" });
+    expect(value("ownerNotes", await device.request({ op: "ownerNotes" }))).toEqual({ text: "SECRET NOTES", shared: true });
 
     const models = createServer((_request, response) => response.setHeader("Content-Type", "application/json").end(JSON.stringify({ data: [{ id: "small" }, { id: "large" }] })));
     await new Promise<void>((resolve) => { models.listen(0, "127.0.0.1", resolve); });

@@ -141,7 +141,8 @@ export const companionResults = {
   memory: z.array(savedFactsSchema.element.pick({ id: true, owner: true, text: true, recipients: true, source: true, pinned: true })),
   changeMemory: z.object({}),
   actions: auditSchema,
-  ownerNotes: ownerProfileSchema,
+  /** `shared`: every bot reads them, not only the Dual. Saving them shares them. */
+  ownerNotes: ownerProfileSchema.extend({ shared: z.boolean() }),
   saveOwnerNotes: z.object({}),
   /** `own` is the model chosen for this chat, and `usual` what it uses without one. */
   chatModel: z.object({ own: z.string().nullable(), usual: z.string(), models: z.array(modelOptionSchema) }),

@@ -228,7 +228,10 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
         return {};
       case "actions":
         return client.request(`/v1/counterparts/${request.counterpartId}/audit${request.before === undefined ? "" : `?before=${request.before}`}`, auditSchema);
-      case "ownerNotes": return client.request("/v1/owner-profile", ownerProfileSchema);
+      case "ownerNotes": {
+        const [{ text }, { ownerNotesShared }] = await Promise.all([client.request("/v1/owner-profile", ownerProfileSchema), client.request("/v1/settings", settingsSchema)]);
+        return { text, shared: !!ownerNotesShared };
+      }
       case "saveOwnerNotes":
         await client.request("/v1/owner-profile", ownerProfileSchema, { text: request.text }, "PUT");
         return {};

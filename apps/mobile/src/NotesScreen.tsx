@@ -24,6 +24,9 @@ export function NotesScreen({ client, computer, onBack }: { client: CompanionCli
           <Text style={{ color: tokens.text2, fontSize: 14, lineHeight: 21, fontFamily: fonts.sans }}>
             How you like to work, people they should know, and rules to follow. Every bot reads this, so keep private details out.
           </Text>
+          {!value.shared && value.text.trim() ? <Text style={{ color: tokens.warn, fontSize: 14, lineHeight: 21, fontFamily: fonts.sans }}>
+            Right now only your Dual reads these notes. Saving changes here shares them with every bot.
+          </Text> : null}
           <Field label="Your notes" multiline value={text} maxLength={32 * 1024} onChangeText={setTyped} style={{ minHeight: 220 }}
             placeholder={"I prefer short updates in the morning.\nNever email a customer without asking me first."} />
           <Button label="Save notes" loading={busy} disabled={!changed} onPress={() => {

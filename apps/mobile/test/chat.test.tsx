@@ -30,5 +30,5 @@ it("saves notes for every bot, and asks before leaving unsaved ones", async () =
   await phone.press("Keep writing");
   await phone.press("Save notes");
   await expect.poll(() => back.mock.calls.length).toBe(1);
-  expect(await client.call({ op: "ownerNotes" })).toEqual({ text: "Short updates." });
+  expect(await client.call({ op: "ownerNotes" })).toEqual({ text: "Short updates.", shared: true });
 });
