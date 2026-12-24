@@ -8,7 +8,7 @@ import { activitySchema, counterpartProfileSchema } from "./counterparts.ts";
 import {
   approvalDecisionSchema, approvalsSchema, conversationSchema, conversationsSchema, cursorSchema, idSchema,
   messagesSchema, runSchema, runsSchema, approvalSchema, streamEventSchema,
-  appRoutineSchema, createRoutineSchema, routineOverviewSchema, updateRoutineSchema,
+  appRoutineSchema, createRoutineSchema, inboxSchema, routineOverviewSchema, updateRoutineSchema,
 } from "./index.ts";
 
 const sealed = {
@@ -33,6 +33,7 @@ export const companionRequestSchema = z.discriminatedUnion("op", [
   withChatMessage({ ...sealed, op: z.literal("send"), conversationId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("stop"), runId: idSchema }),
   z.strictObject({ ...sealed, op: z.literal("decide"), approvalId: idSchema, decision: approvalDecisionSchema.shape.decision }),
+  z.strictObject({ ...sealed, op: z.literal("inbox") }),
   z.strictObject({ ...sealed, op: z.literal("automations") }),
   // One made on a phone only drafts in its chat: letting it use files or act by itself is chosen at the computer.
   z.strictObject({
@@ -95,6 +96,7 @@ export const companionResults = {
   send: runSchema,
   stop: runSchema,
   decide: approvalSchema,
+  inbox: inboxSchema,
   automations: phoneAutomationsSchema,
   createAutomation: z.object({}),
   changeAutomation: z.object({}),

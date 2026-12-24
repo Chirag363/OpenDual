@@ -432,7 +432,9 @@ describe("counterparts", () => {
 
     expect((await device.request({ op: "runAutomation", automationId })).reply).toMatchObject({ ok: true });
     await expect.poll(async () => (await list())[0]!.last, { timeout: 10_000 }).toBe("done");
-    expect((await host.request("/v1/inbox", inboxSchema)).recent).toHaveLength(1);
+    const inbox = value("inbox", await device.request({ op: "inbox" }));
+    expect(inbox).toEqual(await host.request("/v1/inbox", inboxSchema));
+    expect(inbox).toMatchObject({ active: [], recent: [{ conversationId: chat.id, title: "Plans", outcome: "done" }] });
     expect((await device.request({ op: "deleteAutomation", automationId })).reply).toMatchObject({ ok: true });
     expect(await list()).toEqual([]);
 

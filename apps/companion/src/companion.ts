@@ -10,7 +10,7 @@ import { prepareDataDirectory } from "@opendual/host/private-data";
 import { HostError, type HostClient } from "@opendual/host-client";
 import {
   activitySchema, conversationSchema, conversationsSchema, counterpartProfilesSchema, counterpartTemplatesSchema, dualStateSchema, professionsSchema, messagesSchema, runsSchema, approvalsSchema,
-  streamEventSchema, appRoutinesSchema, routineOverviewSchema, routineSchema,
+  streamEventSchema, appRoutinesSchema, inboxSchema, routineOverviewSchema, routineSchema,
 } from "@opendual/protocol";
 import { type Presence } from "@opendual/protocol/presence";
 import { companionCounterpartsSchema, companionRequestSchema, phoneAutomationsSchema, setupChoicesSchema, streamOpenSchema, type CompanionRequest } from "@opendual/protocol/companion";
@@ -61,6 +61,9 @@ const UNAUTHORIZED = { error: "Unauthorized." };
 /** The largest request worth reading: a 16,000-character message plus phone attachments, sealed, with room to spare. */
 const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 8;
+
+/** Read every few seconds while the app is open. Logging each would bury what the phone actually did. */
+const POLLED: ReadonlySet<CompanionRequest["op"]> = new Set(["counterparts", "inbox", "automations"]);
 
 /**
  * Per address: a token bucket and a cap on requests in flight. There is deliberately no lockout after failures: a
@@ -188,6 +191,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
       });
       case "stop": return client.send(presence, { type: "run.stop", runId: request.runId });
       case "decide": return client.send(presence, { type: "approval.answer", approvalId: request.approvalId, decision: request.decision });
+      case "inbox": return client.request("/v1/inbox", inboxSchema);
       case "automations": {
         const [items, apps] = await Promise.all([client.request("/v1/routines", routineOverviewSchema), client.request("/v1/app-routines", appRoutinesSchema)]);
         return phoneAutomationsSchema.parse({ items, apps });
@@ -268,8 +272,7 @@ export async function startCompanion(options: CompanionOptions): Promise<Compani
     registry.touch(device.id);
     try {
       const value = await perform(message, phonePresence(device));
-      // An open phone asks who is doing what every few seconds; logging each would bury what it actually did.
-      if (message.op !== "counterparts") audit({
+      if (!POLLED.has(message.op)) audit({
         device: device.id, op: message.op, ok: true,
         ...("counterpartId" in message ? { counterpartId: message.counterpartId } : {}),
         ...("conversationId" in message ? { conversationId: message.conversationId } : {}),
