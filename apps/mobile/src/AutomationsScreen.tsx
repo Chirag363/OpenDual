@@ -1,6 +1,6 @@
 // Everything the bots do by themselves: when it runs next, how it went, and turning it off.
 import type { CompanionClient } from "@opendual/companion-client";
-import { nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, skipped, type CronRoutine } from "@opendual/conversation";
+import { endingText, nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, skipped, type CronRoutine } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import type { PhoneAutomations } from "@opendual/protocol/companion";
 import { Plus } from "lucide-react-native";
@@ -114,7 +114,7 @@ export function AutomationsScreen({ client, data, onOpen, onForm }: {
 function appFacts(item: AppItem): ReturnType<typeof factsOf> {
   return {
     when: `${item.app === "gmail" ? "New Gmail messages" : "Upcoming Google Calendar meetings"}. ${item.enabled ? "Checked every five minutes" : "Paused"}`,
-    more: `${item.last ? `Last: ${item.last.replaceAll("_", " ")}` : "No runs yet"} · Drafts only`, text: item.prompt,
+    more: `${item.last ? `Last: ${endingText(item.last)}` : "No runs yet"} · Drafts only`, text: item.prompt,
     note: item.skipped && skipped[item.skipped],
   };
 }

@@ -1,5 +1,6 @@
 // How automations read in words, the same on the desktop and the phone.
 import type { OwnerRoutine } from "@opendual/protocol";
+import { endingText } from "./index.ts";
 
 export type CronRoutine = Extract<OwnerRoutine, { kind: "cron" }>;
 export type OneOff = Exclude<OwnerRoutine, CronRoutine>;
@@ -51,15 +52,16 @@ export function promptTitle(prompt: string): string {
   return `${cut || clean.slice(0, 56)}…`;
 }
 
-/** Plain-language schedule: "Every day at 7:00 AM". */
+/** Plain-language schedule: "Every day at 7:00 AM". One it has no words for is only called custom. */
 export function plainSchedule(cron: string): string {
+  const inWords = () => { const text = describeCron(cron); return text.includes(cron) ? "Custom schedule" : text; };
   const [minute = "", hour = "", dayOfMonth = "", month = "", dayOfWeek = ""] = cron.split(/\s+/);
-  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return describeCron(cron);
+  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour) || dayOfMonth !== "*" || month !== "*") return inWords();
   const sample = new Date(2026, 0, 1, Number(hour), Number(minute));
   const clock = time.format(sample);
   const repeat = dayOfWeek === "*" ? "Every day" : dayOfWeek === "1-5" ? "Weekdays"
     : /^[0-6]$/.test(dayOfWeek) ? `Every ${weekDays[Number(dayOfWeek)]}` : undefined;
-  return repeat ? `${repeat} at ${clock}` : describeCron(cron);
+  return repeat ? `${repeat} at ${clock}` : inWords();
 }
 
 /** Relative day label for the next run: "today", "tomorrow", or a short date. */
@@ -79,7 +81,7 @@ export function routineFacts(routine: CronRoutine, last: string | null, own: boo
   const { watch } = routine;
   return {
     result: watch ? `Checked ${watch.checkedAt ? `${nextDayLabel(watch.checkedAt)} at ${time.format(watch.checkedAt)}` : "not yet"}`
-      : last ? `Last: ${last.replaceAll("_", " ")}` : "No runs yet",
+      : last ? `Last: ${endingText(last)}` : "No runs yet",
     access: watch ? `Watches ${URL.canParse(watch.url) ? new URL(watch.url).hostname : "a page"}` : routine.saves ? "Can save project files"
       : !routine.actions && (routine.draftOnly || !own) ? "Drafts only" : "Tools allowed",
   };

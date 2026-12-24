@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { quietNow } from "../src/renderer/quiet.ts";
-import { cronForPicker, describeCron, oneOffText, scheduleFor, suggestion } from "@opendual/conversation";
+import { cronForPicker, describeCron, oneOffText, plainSchedule, routineFacts, scheduleFor, suggestion } from "@opendual/conversation";
 import { OneOffRow, RoutineRow, type CronEntry, type OneOffEntry, weekOf } from "../src/renderer/routines.tsx";
 
 const today = new Date(2026, 10, 1, 8);
@@ -37,6 +37,9 @@ it("phrases schedules people can read, and keeps raw expressions it cannot phras
   expect(describeCron("7 */3 * * *")).toBe("Every 3 hours");
   expect(describeCron("0,30 8-18 * * *")).toBe("0,30 8-18 * * *");
   expect(describeCron("0 8 2 * *")).toBe("Custom · 0 8 2 * *");
+  expect(plainSchedule("0 8 2 * *")).toBe("Custom schedule");
+  expect(plainSchedule("*/30 * * * *")).toBe("Every 30 minutes");
+  expect(routineFacts({ kind: "cron", draftOnly: true } as Parameters<typeof routineFacts>[0], "tool_error_streak", true).result).toBe("Last: Stopped: too many steps failed");
   expect(describeCron("0 8 * * 7")).not.toContain("undefined"); // 7 is also Sunday
 });
 
@@ -63,7 +66,7 @@ it("unwraps the stored instructions of one-off scheduled work", () => {
 it("shows the name, schedule, status, last result and row actions of an automation", () => {
   const html = renderToStaticMarkup(<RoutineRow item={{ ...entry, routine: { ...entry.routine, name: "Morning briefing", enabled: false } }}
     name="Sam" archived={false} busy={false} toggle={() => {}} run={() => {}} remove={() => {}} edit={() => {}} open={() => {}} />);
-  for (const text of ["Morning briefing", "Sam", "Every day at", "Paused", "done", "Drafts only", 'aria-label="More actions for Morning briefing"', 'role="switch"'])
+  for (const text of ["Morning briefing", "Sam", "Every day at", "Paused", "Last: Done", "Drafts only", 'aria-label="More actions for Morning briefing"', 'role="switch"'])
     expect(html).toContain(text);
   expect(html).not.toContain("checked");
 });

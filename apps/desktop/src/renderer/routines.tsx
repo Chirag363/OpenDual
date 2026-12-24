@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Info, MoreHorizontal } from "lucide-react";
-import { cronForPicker, nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, scheduleFor, skipped, suggestion, weekDays, type CronRoutine, type OneOff } from "@opendual/conversation";
+import { cronForPicker, endingText, nextDayLabel, oneOffText, plainSchedule, promptTitle, routineFacts, scheduleFor, skipped, suggestion, weekDays, type CronRoutine, type OneOff } from "@opendual/conversation";
 import { DEFAULT_COUNTERPART_ID, type AppRoutine, type Conversation, type CounterpartProfile, type RoutineOverview, type UpdateRoutine } from "@opendual/protocol";
 import type { AppConnection, DesktopApi } from "../shared/bridge.ts";
 import { accountName } from "./app-name.ts";
@@ -406,7 +406,7 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
               <span aria-hidden="true">·</span>
               <span>{archived ? "Archived" : !item.enabled ? "Paused" : "Every five minutes"}</span>
               <span aria-hidden="true">·</span>
-              <span>{item.last ? `Last: ${item.last.replaceAll("_", " ")}` : "No runs yet"}</span>
+              <span>{item.last ? `Last: ${endingText(item.last)}` : "No runs yet"}</span>
               <span aria-hidden="true">·</span>
               <span>Drafts only</span>
             </div>
