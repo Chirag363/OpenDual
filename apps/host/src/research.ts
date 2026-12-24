@@ -101,7 +101,7 @@ export function researchTool({ store, settings, provider, tools, redact, now }: 
             // Counted as it is spent, so the bot's daily limit stops the helpers too.
             onEvent: (event) => {
               if (event.type !== "model.response") return;
-              store.recordBackgroundUsage({ counterpartId: scope.id, provider: chosen.provider, model: chosen.model, kind: "research", inputTokens: event.inputTokens, outputTokens: event.outputTokens, createdAt: now() });
+              store.recordBackgroundUsage({ counterpartId: scope.id, settings: chosen, kind: "research", inputTokens: event.inputTokens, outputTokens: event.outputTokens, createdAt: now() });
             },
           });
           const answer = result.outcome === "done" ? readAnswer(result.text, result.added) : undefined;

@@ -1382,7 +1382,7 @@ it("runs scheduled and requested file writes automatically within the workspace"
   expect(await app.json(`/v1/counterparts/${DEFAULT_COUNTERPART_ID}/audit`, auditSchema)).toEqual([]);
   const spending = await app.json("/v1/spending", spendingSchema);
   expect(spending.days).toHaveLength(30);
-  expect(spending.rows).toEqual([{ day: spending.days.at(-1), counterpartId: id, provider: "anthropic", model: "m", inputTokens: 0, outputTokens: 60 }]);
+  expect(spending.rows).toEqual([{ day: spending.days.at(-1), counterpartId: id, provider: "anthropic", service: "anthropic", model: "m", inputTokens: 0, outputTokens: 60 }]);
 }, 20_000);
 
 it("pausing stops work in progress and queued work, holds routines, and resuming starts fresh", async () => {

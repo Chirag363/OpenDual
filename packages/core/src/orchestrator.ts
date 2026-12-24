@@ -2,6 +2,7 @@
 // time per lane. It owns the run lifecycle: queueing, starting, approvals, finishing, and recovery after a
 // crash. Storage, time, ids and memory are adapters the host passes in, so this stays portable.
 import type { Approval, ApprovalDecision, Attachment, Lane, Meeting, OwnerRoutine, Run, RunOrigin, Settings, StreamEvent } from "@opendual/protocol";
+import { presetOf } from "@opendual/protocol";
 import { firstPlainText, messageContent } from "./attachments.ts";
 import { INTERRUPTED_CALL, type HistoryRequest, type RunResult } from "./loop.ts";
 import { handOffPolicy, type Answer, type ApprovalRequest, type Policy } from "./policy.ts";
@@ -336,7 +337,7 @@ export class Orchestrator {
         const runner = chooseRunner(run);
         run.counterpart = {
           id: scope.id, name: scope.name, revision: scope.revision,
-          provider: chosen.provider, model: runner === "realtime" ? chosen.fastModel ?? chosen.model : chosen.model, runner,
+          provider: chosen.provider, service: presetOf(chosen).id, model: runner === "realtime" ? chosen.fastModel ?? chosen.model : chosen.model, runner,
         };
       }
     } catch {

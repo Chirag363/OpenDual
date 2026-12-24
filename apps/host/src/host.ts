@@ -49,7 +49,8 @@ import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
 import { modelServices } from "./model-services.ts";
-import { chatGptSaved, chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
+import { serviceUsage } from "./service-usage.ts";
+import { chatGptLimits, chatGptSaved, chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
 import { MAX_ROUTINES, schedulingTools, startScheduler, systemClock, withCommitmentDetails, type SchedulerClock } from "./scheduling.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 import { MAX_GRANTS } from "./grants.ts";
@@ -953,6 +954,16 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       }
     }
     if (collection === "services" && id === undefined && method === "GET") return respond(response, 200, services());
+    if (collection === "services" && id === "usage" && action === undefined && method === "GET") {
+      return respond(response, 200, await serviceUsage(services(), store.spending(USAGE_DAYS, Date.now()), {
+        keyFor: openaiKeyFor,
+        chatGpt: async () => {
+          const command = await codexCommand();
+          if (!command) throw new Error("Codex was not found.");
+          return chatGptLimits(command, codexEnv);
+        },
+      }));
+    }
     if (collection === "engines" && id === "codex" && action === undefined && method === "GET") {
       return respond(response, 200, await signIn.status());
     }

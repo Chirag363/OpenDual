@@ -173,7 +173,7 @@ export const fromOthers = (origin: RunOrigin): boolean => origin.type === "conne
 export const runSchema = z.object({
   counterpart: z.object({
     id: idSchema, revision: z.int().positive(), name: z.string(),
-    provider: z.string(), model: z.string(), runner: z.enum(["agent", "engine", "realtime", "scheduled"]),
+    provider: z.string(), /** The service's preset id. */ service: z.string().optional(), model: z.string(), runner: z.enum(["agent", "engine", "realtime", "scheduled"]),
   }).optional(),
   id: idSchema, conversationId: idSchema, status: z.enum(["queued", "running", "finished"]),
   lane: z.enum(lanes).default("normal"),

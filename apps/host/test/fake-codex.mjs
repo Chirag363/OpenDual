@@ -27,6 +27,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (existsSync(`${log}.account`) && readFileSync(`${log}.account`, "utf8") === "offline") { emit({ id, error: { message: "no network" } }); continue; }
     const account = existsSync(`${log}.account`) ? JSON.parse(readFileSync(`${log}.account`, "utf8")) : { type: "chatgpt", email: "ana@example.com", planType: "plus" };
     reply({ account, requiresOpenaiAuth: true });
+  } else if (method === "account/rateLimits/read") {
+    reply({ rateLimits: { limitId: "codex", primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 1_800_000_000 }, secondary: { usedPercent: 7, windowDurationMins: 10_080, resetsAt: null },
+      credits: { hasCredits: true, unlimited: false, balance: "12.5" }, planType: "plus" } });
   } else if (method === "account/logout") {
     writeFileSync(`${log}.account`, "null");
     reply({});

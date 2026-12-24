@@ -6,7 +6,7 @@ import type { Approval, AuditEntry, Conversation, Spending, Lane, Run, Settings,
 import { ChatSearch } from "./chat-search.ts";
 import { GrantStore } from "./grants.ts";
 import { migrations } from "./migrations.ts";
-import { CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, type CounterpartProfile, type Dual } from "@opendual/protocol";
+import { CONTINUE_TEXT, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, dualSchema, presetOf, type CounterpartProfile, type Dual } from "@opendual/protocol";
 import { MemoryStore } from "./memory.ts";
 import { ScheduleStore } from "./scheduling.ts";
 import { WatchStore } from "./watching.ts";
@@ -186,13 +186,13 @@ export class SqliteStore implements Store {
 
   /** Tokens spent by a background summary or learning call, a web search, a watched page or a research helper, counted against the Dual's daily limit. */
   recordBackgroundUsage(entry: {
-    counterpartId: string; provider: string; model: string; kind: "summary" | "learning" | "search" | "watch" | "research";
+    counterpartId: string; settings: Pick<Settings, "provider" | "baseUrl" | "model">; kind: "summary" | "learning" | "search" | "watch" | "research";
     inputTokens: number; outputTokens: number; createdAt: number;
   }): void {
     this.db.prepare(`
-      INSERT INTO background_usage (counterpart_id, provider, model, kind, input_tokens, output_tokens, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(entry.counterpartId, entry.provider, entry.model, entry.kind, entry.inputTokens, entry.outputTokens, entry.createdAt);
+      INSERT INTO background_usage (counterpart_id, provider, service, model, kind, input_tokens, output_tokens, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(entry.counterpartId, entry.settings.provider, presetOf(entry.settings).id, entry.settings.model, entry.kind, entry.inputTokens, entry.outputTokens, entry.createdAt);
   }
 
   /** The owner's messages to a counterpart since a time, and the tokens all of its runs and background jobs took. */
@@ -265,19 +265,19 @@ export class SqliteStore implements Store {
       return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
     });
     const rows = this.db.prepare(`
-      SELECT day, counterpart, provider, model, SUM(input) AS input, SUM(output) AS output FROM (
+      SELECT day, counterpart, provider, service, model, SUM(input) AS input, SUM(output) AS output FROM (
         SELECT date(json_extract(events.body, '$.at') / 1000, 'unixepoch', 'localtime') AS day, conversations.counterpart_id AS counterpart,
-          COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
+          COALESCE(json_extract(runs.body, '$.counterpart.provider'), '') AS provider, json_extract(runs.body, '$.counterpart.service') AS service, COALESCE(json_extract(runs.body, '$.counterpart.model'), '') AS model,
           json_extract(events.body, '$.data.event.inputTokens') AS input, json_extract(events.body, '$.data.event.outputTokens') AS output
         FROM runs CROSS JOIN events ON events.run_id = runs.id JOIN conversations ON conversations.id = events.conversation_id
         WHERE json_extract(events.body, '$.data.event.type') = 'model.response' AND COALESCE(json_extract(runs.body, '$.finishedAt'), ?1) >= ?1
         UNION ALL
-        SELECT date(created_at / 1000, 'unixepoch', 'localtime'), counterpart_id, provider, model, input_tokens, output_tokens
+        SELECT date(created_at / 1000, 'unixepoch', 'localtime'), counterpart_id, provider, service, model, input_tokens, output_tokens
         FROM background_usage WHERE created_at >= ?1
-      ) GROUP BY 1, 2, 3, 4 HAVING day >= ?2 ORDER BY 1, 2, 3, 4
+      ) GROUP BY 1, 2, 3, 4, 5 HAVING day >= ?2 ORDER BY 1, 2, 3, 4, 5
     `).all(now - (days + 1) * 86_400_000, list[0]!);
     return { days: list, rows: rows.map((row) => ({
-      day: String(row.day), counterpartId: String(row.counterpart), provider: String(row.provider), model: String(row.model),
+      day: String(row.day), counterpartId: String(row.counterpart), provider: String(row.provider), ...(row.service != null && { service: String(row.service) }), model: String(row.model),
       inputTokens: Number(row.input), outputTokens: Number(row.output),
     })) };
   }

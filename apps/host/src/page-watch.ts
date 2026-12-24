@@ -110,7 +110,7 @@ export function pageWatches(options: PageWatchOptions) {
       messages: [{ role: "user", content: JSON.stringify({ wantsToKnow: wanted, wentAway: changed.gone, isNew: changed.fresh }) }],
     }), signal);
     store.recordBackgroundUsage({
-      counterpartId: bot, provider: chosen.provider, model: chosen.model, kind: "watch",
+      counterpartId: bot, settings: chosen, kind: "watch",
       inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens, createdAt: clock.now(),
     });
     const word = response.content.map((item) => item.type === "text" ? item.text : "").join("").trim();
