@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Plug } from "lucide-react";
-import { DEFAULT_COUNTERPART_ID, type CounterpartProfile, type StreamEvent, type UpdateCounterpart } from "@opendual/protocol";
+import { DEFAULT_COUNTERPART_ID, type Abilities, type CounterpartProfile, type StreamEvent, type UpdateCounterpart } from "@opendual/protocol";
 import type { CatalogApp } from "@opendual/protocol/app-catalog";
 import { CONNECT_APP, connectChoices, type Connectable } from "@opendual/protocol/connect";
 import { presetLogo, type McpPreset } from "@opendual/protocol/mcp-catalog";
@@ -32,11 +32,13 @@ interface CardProps {
   api: DesktopApi;
   /** The Dual that offered it, which may then be allowed to use it. */
   bot?: CounterpartProfile;
-  /** Work is going on, which adding a server would stop. */
+  /** A reply is going on, which adding a server or changing what the Dual may use would cut off. */
   busy: boolean;
   /** Settings is open over this; what is connected is read again when it closes. */
   paused: boolean;
   saved: (profile: CounterpartProfile) => void;
+  /** Reads the Duals again: one changed elsewhere, or uses a new sign-in now. */
+  reload: () => void;
   openSettings: (tab: "apps" | "mcp") => void;
 }
 
@@ -59,20 +61,22 @@ function Card({ logo, name, detail, problem, children, more }: { logo: string; n
   </li>;
 }
 
+const later = "Ready when this reply is done";
 const Connected = () => <span className="connect-done"><Check aria-hidden="true" />Connected</span>;
 
 /** Gives the Dual in this chat what was just connected. The default Dual can always use everything. */
-function useAllow({ api, bot, saved }: Pick<CardProps, "api" | "bot" | "saved">) {
+function useAllow({ api, bot, busy, saved, reload }: CardProps) {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
   async function allow(change: () => Promise<Partial<UpdateCounterpart>>) {
-    if (!bot || saving) return;
+    if (!bot || saving || busy) return;
     setSaving(true);
     setProblem("");
     try {
       saved(await api.updateCounterpart(bot.id, { revision: bot.revision, ...await change() }));
     } catch (error) {
       setProblem(errorText(error, `Could not change ${bot.name}.`));
+      reload(); // an old copy of it is refused
     } finally {
       setSaving(false);
     }
@@ -80,18 +84,24 @@ function useAllow({ api, bot, saved }: Pick<CardProps, "api" | "bot" | "saved">)
   return { allow, saving, problem, asks: bot !== undefined && bot.id !== DEFAULT_COUNTERPART_ID };
 }
 
-export function ConnectAppCard({ api, app, bot, paused, saved, openSettings }: CardProps & { app: CatalogApp }) {
+export function ConnectAppCard({ app, ...props }: CardProps & { app: CatalogApp }) {
+  const { api, bot, busy, paused, reload, openSettings } = props;
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<AppsState>();
   const [problem, setProblem] = useState("");
   const signIn = useAppSignIn(api, setState);
-  const { allow, saving, problem: refused, asks } = useAllow({ api, bot, saved });
+  const { allow, saving, problem: refused, asks } = useAllow(props);
   useEffect(() => {
     if (paused) return;
     let current = true;
     void api.apps().then((value) => { if (current) { setState(value); setProblem(""); } })
       .catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not read your apps.")); });
     return () => { current = false; };
-  }, [api, paused]);
+  }, [api, paused, attempt]);
+  const again = signIn.done?.again;
+  useEffect(() => { if (again) reload(); // the parent passes a new function on every render
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [again]);
 
   const hasKey = state && state.key.source !== "missing";
   const mine = state?.connections.filter((item) => item.app === app.slug) ?? [];
@@ -103,26 +113,30 @@ export function ConnectAppCard({ api, app, bot, paused, saved, openSettings }: C
   const working = Boolean(signIn.starting || signIn.waiting) || signIn.changing(app.slug);
 
   const detail = waiting ? "Finish signing in in your browser" : signIn.starting ? "Opening your browser" : !state ? (problem ? app.about : "Checking")
-    : !hasKey ? "Apps need a free Composio key first. You add it once." : open.length ? `Connected. If you let it, ${bot!.name} can read, send and delete here without asking.`
-      : active.length ? (asks ? `${bot!.name} can use it` : app.about) : expired ? "Your sign-in expired" : app.about;
-  return <Card logo={app.slug} name={app.name} detail={detail} problem={problem || state?.error || signIn.problem || refused}>
-    {!state || state.error ? null : !hasKey ? <button type="button" className="button button-primary" onClick={() => openSettings("apps")}>Set up apps</button>
-      : open.length ? open.map((account) => <button type="button" className="button button-primary" key={account.id} aria-label={`Let ${bot!.name} use ${app.name}${open.length > 1 ? `, ${accountName(account)}` : ""}`} disabled={saving || working}
+    : !hasKey ? "Apps need a free Composio key first. You add it once." : open.length ? (busy ? later : `Connected. If you let it, ${bot!.name} can read, send and delete here without asking. This stops anything else it is doing now.`)
+      : active.length ? expired ? "One account needs you to sign in again" : (asks ? `${bot!.name} can use it` : app.about) : expired ? "Your sign-in expired" : app.about;
+  const failed = problem || state?.error;
+  return <Card logo={app.slug} name={app.name} detail={detail} problem={failed || signIn.problem || refused}
+    more={signIn.done?.again && <p className="settings-note">{signIn.done.text}</p>}>
+    {failed ? <button type="button" className="button button-line" onClick={() => setAttempt((count) => count + 1)}>Try again</button> : !state ? null : !hasKey ? <button type="button" className="button button-primary" onClick={() => openSettings("apps")}>Set up apps</button>
+      : open.length ? open.map((account) => <button type="button" className="button button-primary" key={account.id} aria-label={`Let ${bot!.name} use ${app.name}${open.length > 1 ? `, ${accountName(account)}` : ""}`} disabled={saving || working || busy}
         onClick={() => void allow(async () => ({ apps: withApp(bot!.apps ?? [], appRows([account], [])[0]!, "write") }))}>
         Let {bot!.name} use {open.length > 1 ? accountName(account) : "it"}</button>)
-        : active.length ? <Connected />
+        : active.length ? <><Connected /><button type="button" className="quiet-button" aria-label={`Manage ${app.name}`} onClick={() => openSettings("apps")}>Manage</button></>
           : <button type="button" className="button button-primary" aria-label={`${expired ? "Sign in again to" : "Connect"} ${app.name}`} disabled={working}
             onClick={() => void signIn.start(app.slug, expired?.id)}>{waiting ? "Waiting" : expired ? "Sign in again" : "Connect"}</button>}
   </Card>;
 }
 
-export function ConnectServerCard({ api, server, bot, busy, paused, saved }: CardProps & { server: McpPreset }) {
+export function ConnectServerCard({ server, ...props }: CardProps & { server: McpPreset }) {
+  const { api, bot, busy, paused } = props;
+  const [running, setRunning] = useState<Abilities["servers"]>([]);
   const [servers, setServers] = useState<McpServerInfo[]>();
   const [asking, setAsking] = useState(false);
   const [token, setToken] = useState("");
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState("");
-  const { allow, saving, problem: refused, asks } = useAllow({ api, bot, saved });
+  const { allow, saving, problem: refused, asks } = useAllow(props);
   useEffect(() => {
     if (paused) return;
     let current = true;
@@ -130,6 +144,12 @@ export function ConnectServerCard({ api, server, bot, busy, paused, saved }: Car
       .catch((error: unknown) => { if (current) setProblem(errorText(error, "Could not read your MCP servers.")); });
     return () => { current = false; };
   }, [api, paused]);
+  useEffect(() => {
+    if (paused || !servers) return;
+    let current = true;
+    void api.abilities().then((value) => { if (current) setRunning(value.servers); }, () => {});
+    return () => { current = false; };
+  }, [api, paused, servers]);
 
   async function add() {
     if (adding || busy) return;
@@ -149,9 +169,11 @@ export function ConnectServerCard({ api, server, bot, busy, paused, saved }: Car
   const added = servers?.find((item) => item.target === server.url);
   // Its name may be taken by a server of the owner's own, which must not be replaced.
   const taken = !added && servers?.some((item) => item.name === server.name);
-  const allowed = Boolean(added && bot?.servers?.some((grant) => grant.name === added.name));
-  const detail = adding ? "Checking" : added ? (!asks ? server.about : allowed ? `${bot!.name} can use it` : `Added. If you let it, ${bot!.name} can use its tools without asking.`)
-    : taken ? `You already have another server called ${server.name}` : busy ? "Ready when this reply is done" : `${server.about}. Connecting it restarts OpenDual, which stops work in progress.`;
+  // A server that was removed and added again is a new one, which the Dual is not allowed to use yet.
+  const live = running.find((item) => item.name === added?.name);
+  const allowed = Boolean(live && bot?.servers?.some((grant) => grant.name === live.name && grant.id === live.id));
+  const detail = adding ? "Checking" : added ? (!asks ? server.about : allowed ? `${bot!.name} can use it` : busy ? later : `Added. If you let it, ${bot!.name} can use its tools without asking. This stops anything else it is doing now.`)
+    : taken ? `You already have another server called ${server.name}` : busy ? later : `${server.about}. Connecting it restarts OpenDual, which stops work in progress.`;
   return <Card logo={presetLogo(server)} name={server.title} detail={detail} problem={problem || refused}
     more={asking && !added && <form className="connect-token" onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <input type="password" autoFocus required autoComplete="off" maxLength={4096} aria-label={`${server.title} token`} placeholder={`Paste your ${server.title} token`} value={token} disabled={adding}
@@ -159,10 +181,10 @@ export function ConnectServerCard({ api, server, bot, busy, paused, saved }: Car
       <button type="submit" className="button button-primary" disabled={adding || busy || !token.trim()}>Add</button>
       {server.tokenUrl && <button type="button" className="quiet-button" onClick={() => void api.openLink(server.tokenUrl!)}>Get a token</button>}
     </form>}>
-    {!servers || taken ? null : added ? (asks && !allowed ? <button type="button" className="button button-primary" aria-label={`Let ${bot!.name} use ${server.title}`} disabled={saving} onClick={() => void allow(async () => {
-      const live = (await api.abilities()).servers.find((item) => item.name === added.name);
-      if (!live) throw new Error(`${server.title} is not running yet. Try again in a moment.`);
-      return { servers: [...(bot!.servers ?? []).filter((item) => item.name !== live.name), { name: live.name, id: live.id }] };
+    {!servers || taken ? null : added ? (asks && !allowed ? <button type="button" className="button button-primary" aria-label={`Let ${bot!.name} use ${server.title}`} disabled={saving || busy} onClick={() => void allow(async () => {
+      const now = (await api.abilities()).servers.find((item) => item.name === added.name);
+      if (!now) throw new Error(`${server.title} is not running yet. Try again in a moment.`);
+      return { servers: [...(bot!.servers ?? []).filter((item) => item.name !== now.name), { name: now.name, id: now.id }] };
     })}>Let {bot!.name} use it</button> : <Connected />)
       : !asking && <button type="button" className="button button-primary" aria-label={`Connect ${server.title}`} disabled={adding || busy}
         onClick={() => server.token === "required" ? setAsking(true) : void add()}>Connect</button>}
