@@ -12,11 +12,18 @@ export interface UsageSources {
   chatGpt: () => ReturnType<typeof chatGptLimits>;
 }
 
+/** Less than the desktop and the phone wait, so one slow service costs its own numbers and not the whole page. */
+const WAIT_MS = 6_000;
+function inTime<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout;
+  return Promise.race([work, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Too slow.")), WAIT_MS); })]).finally(() => clearTimeout(timer));
+}
+
 const money = (amount: number, currency = "USD") => new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);
 
 /** A page of the service's own API, read with the key saved for it. The key follows no redirect. */
 async function ask(baseUrl: string, path: string, apiKey: string): Promise<unknown> {
-  const response = await fetch(new URL(path, baseUrl), { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(10_000) });
+  const response = await fetch(new URL(path, baseUrl), { headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(WAIT_MS) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -47,15 +54,18 @@ async function told({ id, provider, baseUrl }: ModelService, { keyFor, chatGpt }
 
 /** Every service with what is left of it, and the tokens OpenDual used there today and over the days of `spending`. */
 export function serviceUsage(services: readonly ModelService[], { days, rows }: Spending, sources: UsageSources): Promise<ServiceUsage[]> {
+  // Older versions did not record which of these services a chat used.
+  const unnamed = rows.some((row) => !row.service && row.provider === "openai-compatible");
   return Promise.all(services.map(async (service) => {
     const mine = rows.filter((row) => (row.service ?? row.provider) === service.id);
     const tokens = (list: typeof rows) => list.reduce((sum, row) => sum + row.inputTokens + row.outputTokens, 0);
     const { id, name } = service;
     let note: string | null = null;
     // The service's own words stay out: they can carry its address or a piece of the key.
-    const answer = await told(service, sources).catch(() => { note = `Could not ask ${name}. Check the connection and the sign-in or API key, then try again.`; return undefined; });
+    const answer = await inTime(told(service, sources)).catch(() => { note = `Could not ask ${name}. Check the connection and the sign-in or API key, then try again.`; return undefined; });
     note ??= answer ? null : isLocal(service.baseUrl) ? "Runs on your computer, so there is no limit to watch."
       : `OpenDual cannot read your credits from ${name}. Its website shows them. These are the tokens OpenDual used.`;
+    if (unnamed && service.provider === "openai-compatible") note = [note, "Tokens used before you updated OpenDual are not counted here."].filter(Boolean).join(" ");
     return { id, name, limits: answer?.limits ?? [], amounts: answer?.amounts ?? [], tokens: { today: tokens(mine.filter(({ day }) => day === days.at(-1))), month: tokens(mine) }, note };
   }));
 }

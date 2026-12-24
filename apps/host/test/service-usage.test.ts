@@ -11,6 +11,8 @@ const spending: Spending = { days: ["2026-12-23", "2026-12-24"], rows: [
   { ...row, day: "2026-12-24", provider: "openai-compatible" },
 ] };
 const services = [service("codex"), service("deepseek", "https://api.deepseek.com/v1"), service("openrouter", "https://openrouter.ai/api/v1"), service("opencode", "https://opencode.ai/inference/openai/v1"), service("ollama", "http://localhost:11434/v1")];
+/** One row above was saved without the service it came from. */
+const OLDER = "Tokens used before you updated OpenDual are not counted here.";
 const plan = { limits: [{ minutes: 300, usedPercent: 42, resetsAt: 5 }], amounts: [] };
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -30,7 +32,7 @@ it("reads limits and credits where a service tells them, and says so where it do
     { id: "opencode", limits: 0, amounts: [], tokens: { today: 0, month: 0 } },
     { id: "ollama", limits: 0, amounts: [], tokens: { today: 0, month: 0 } },
   ]);
-  expect(usage.map(({ note }) => note)).toEqual([null, null, null, expect.stringContaining("cannot read your credits from opencode"), expect.stringContaining("Runs on your computer")]);
+  expect(usage.map(({ note }) => note)).toEqual([null, OLDER, OLDER, expect.stringContaining("cannot read your credits from opencode"), expect.stringContaining("Runs on your computer")]);
   expect(asked.sort()).toEqual(["https://api.deepseek.com/user/balance Bearer key-of-api.deepseek.com error", "https://openrouter.ai/api/v1/key Bearer key-of-openrouter.ai error"]);
 });
 
@@ -40,4 +42,15 @@ it("keeps the other services when one cannot be asked, without its own words", a
   expect(usage[0]).toMatchObject({ limits: plan.limits, note: null });
   expect(usage[1]).toMatchObject({ amounts: [], tokens: { month: 30 }, note: expect.stringMatching(/^Could not ask deepseek\./) });
   expect(JSON.stringify(usage)).not.toContain("sk-secret");
+});
+
+it("does not let one slow service hold up the rest", async () => {
+  vi.useFakeTimers();
+  try {
+    const usage = serviceUsage(services.slice(0, 1), spending, { keyFor: () => undefined, chatGpt: () => new Promise(() => {}) });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect((await usage)[0]).toMatchObject({ tokens: { today: 15 }, note: expect.stringMatching(/^Could not ask codex\./) });
+  } finally {
+    vi.useRealTimers();
+  }
 });

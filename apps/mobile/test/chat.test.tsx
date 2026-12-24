@@ -67,7 +67,7 @@ it("shows what is left of each service, without where it runs", async () => {
   await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: "https://private.example/v1", model: "m" }, "PUT");
   const back = vi.fn();
   const phone = await mount(<UsageScreen client={client} onBack={back} />);
-  await phone.sees(/Other OpenAI-compatible server[\s\S]*cannot read your credits[\s\S]*Not used in the last 30 days/);
+  await phone.sees(/Other OpenAI-compatible server[\s\S]*cannot read your credits[\s\S]*No tokens recorded in the last 30 days/);
   expect(phone.text()).not.toContain("private.example");
   await phone.back();
   expect(back).toHaveBeenCalled();

@@ -18,4 +18,4 @@ export function resetText(resetsAt: number | null, now: number): string {
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 export const tokensText = ({ today, month }: { today: number; month: number }) =>
-  month ? `${compact.format(today)} tokens today · ${compact.format(month)} in 30 days` : "Not used in the last 30 days";
+  month ? `${compact.format(today)} tokens today · ${compact.format(month)} in 30 days` : "No tokens recorded in the last 30 days";
