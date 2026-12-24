@@ -1,8 +1,7 @@
 import type { AppConnection } from "../shared/bridge.ts";
-import { catalogApps } from "@opendual/protocol/app-catalog";
+import { appName } from "@opendual/conversation";
 
-/** An app's name from its slug. One that is not in the catalog reads by rule: "some_app" is "Some App". */
-export const appName = (slug: string) => catalogApps.get(slug)?.name ?? slug.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+export { appName };
 
 /** What tells one account of an app from another: the owner's name for it, else who the app says it is. */
 export const accountName = ({ id, alias, identity }: Pick<AppConnection, "id" | "alias" | "identity">) => alias || identity || `Account ${id.slice(-4)}`;
