@@ -391,7 +391,7 @@ export class Orchestrator {
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
         approve: async (request) => {
-          const grant = unasked || request.alwaysAsk === "owner" || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
+          const grant = unasked || run.origin.type === "team" || request.alwaysAsk === "owner" || request.actionClass === "commitment" || request.signal.aborted ? undefined : this.options.standingGrant?.(run, request);
           return grant ? { grant } : this.ask(run, request, settings.policy.approvalTimeoutMs, controller, scope?.workspace);
         },
         handOff: (task) => {

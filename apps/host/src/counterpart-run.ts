@@ -101,7 +101,7 @@ export function counterpartIdentity({ name, role, style, responsibilities, trait
   return [
     ...(dual ? [
       dualText(dual),
-      `\n# Your job\nYou are ${name}, the bot in the Dual's team that works as ${role}${area ? ` in ${area}` : ""}. Stay on this job. If something belongs to another bot, say so.`,
+      `\n# Your job\nYou are ${name}, the bot in the Dual's team that works as ${role}${area ? ` in ${area}` : ""}. Stay on this job. If something belongs to another bot, ask that bot when you can, or say which one it is.`,
     ] : [`You are ${name}, the owner's ${role}.`]),
     // The voice is the Dual's. A bot's own dials count only on an install that has not set its Dual up.
     ...(style ? [style] : []), ...(dual ? [] : traitLines(traits)), ...responsibilities,

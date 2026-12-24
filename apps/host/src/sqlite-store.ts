@@ -165,6 +165,11 @@ export class SqliteStore implements Store {
     return this.db.prepare("SELECT body FROM runs WHERE conversation_id = ? ORDER BY rowid").all(conversationId).map(decode<Run>);
   }
 
+  /** The parts of one request that other bots were asked for. */
+  teamRuns(leadId: string): Run[] {
+    return this.db.prepare("SELECT body FROM runs WHERE json_extract(body, '$.origin.type') = 'team' AND json_extract(body, '$.origin.runId') = ? ORDER BY rowid").all(leadId).map(decode<Run>);
+  }
+
   getRun(id: string): Run | undefined {
     return optional(this.db.prepare("SELECT body FROM runs WHERE id = ?").get(id));
   }
@@ -175,12 +180,12 @@ export class SqliteStore implements Store {
     ).get(conversationId, lane));
   }
 
-  /** The latest finished runs across every conversation, each with its conversation. */
+  /** The latest finished runs across every conversation, each with its conversation. A part another bot asked for is news only to that bot. */
   // ponytail: sorts every finished run's JSON on each Inbox poll; add an indexed finished_at column if runs pile up.
   recentRuns(limit: number): Array<{ run: Run; conversation: Conversation }> {
     return this.db.prepare(`
       SELECT runs.body AS run, conversations.body AS conversation FROM runs JOIN conversations ON conversations.id = runs.conversation_id
-      WHERE runs.status = 'finished' ORDER BY json_extract(runs.body, '$.finishedAt') DESC, runs.rowid DESC LIMIT ?
+      WHERE runs.status = 'finished' AND COALESCE(json_extract(runs.body, '$.origin.type'), '') != 'team' ORDER BY json_extract(runs.body, '$.finishedAt') DESC, runs.rowid DESC LIMIT ?
     `).all(limit).map((row) => ({ run: JSON.parse(String(row.run)) as Run, conversation: JSON.parse(String(row.conversation)) as Conversation }));
   }
 

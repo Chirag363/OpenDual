@@ -11,6 +11,7 @@ import { DEFAULT_POLICY } from "@opendual/core/policy";
 import { call, say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { defineTool } from "@opendual/core/tools";
 import {
+  ASK_TEAM,
   approvalsSchema, commitmentsSchema, conversationSchema, conversationsSchema, messagesSchema,
   abilitiesSchema, activitySchema, inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, DEFAULT_COUNTERPART_ID, savedFactsSchema,
   appRoutinesSchema, movedAppAccessSchema, auditSchema, evalRunsSchema, promptPreviewSchema, spendingSchema, routineOverviewSchema, routineSchema, routinesSchema, runSchema, runsSchema, settingsSchema, streamEventSchema, standingGrantsSchema, usageSchema, type Approval, type Run, type StreamEvent,
@@ -368,7 +369,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   const read = await app.send(reader.chat.id, "Any mail?");
   await reader.stream.until(finished(read.id));
   const memory = ["current_time", "remember", "forget", "recall", "search_chats"];
-  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine", "list_routines", ...SELF_TOOLS]);
+  expect(provider.requests[0]!.tools.map(({ name }) => name)).toEqual([...memory, "find_app_actions", "read_from_app", "schedule_routine", "list_routines", ...SELF_TOOLS, ASK_TEAM]);
   expect(reader.stream.received.some(({ data }) => data.type === "approval.updated")).toBe(false);
   expect(ran).toEqual(["GMAIL_FETCH_EMAILS ca_work"]);
 
@@ -378,7 +379,7 @@ it("runs Gmail actions without approval for enabled accounts, including older re
   expect(ran.at(-1)).toBe("GMAIL_SEND_EMAIL ca_work");
   const offered = provider.requests[4]!.tools.map(({ name }) => name);
   expect(offered.slice(0, 7)).toEqual([...memory, "web_fetch", "notes__echo"]);
-  expect(offered.slice(-9)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines", "watch_page", ...SELF_TOOLS]);
+  expect(offered.slice(-10)).toEqual(["find_app_actions", "read_from_app", "act_in_app", "schedule_routine", "list_routines", "watch_page", ...SELF_TOOLS, ASK_TEAM]);
   expect(offered.some((name) => name.startsWith("other__") || name.startsWith("apps__") || name === "run_command")).toBe(false);
 
   // Revoking the account removes its tools for the next request.

@@ -48,6 +48,7 @@ import { promptSections, type PromptSection } from "./prompt.ts";
 import { selfKnowledge, type PhoneFacts } from "./self.ts";
 import { prepareDataDirectory } from "./private-data.ts";
 import { runManager } from "./run-manager.ts";
+import { teamwork } from "./team.ts";
 import { modelServices } from "./model-services.ts";
 import { serviceUsage } from "./service-usage.ts";
 import { chatGptLimits, chatGptSaved, chatGptSignIn, codexEngine, findCodex, listCodexModels, type CodexCommand } from "./codex.ts";
@@ -350,16 +351,17 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     store, folder, now: () => options.scheduleClock.now(),
     timeZone: () => settings().owner?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
+  const team = teamwork({ store, submit: (trigger) => manager.submit(trigger), stop: (run) => manager.stop(run), now: () => options.scheduleClock.now() });
   // Tools given to replace the defaults are the whole set; a stand-in of the same name wins.
   const tools: Tool[] = options.grantable
-    ? [...options.tools, ...[...self.tools, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : [...options.tools];
+    ? [...options.tools, ...[...self.tools, team.tool, ...counterpartTools(newCounterpart)].filter(({ name }) => !options.tools.some((tool) => tool.name === name))] : [...options.tools];
   /** The default Dual is the owner's Dual itself: it leads the team and answers for all of its areas. */
   const mainIdentity = () => {
     const base = options.system ?? ASSISTANT_SYSTEM;
     const dual = store.getDual();
     if (!dual) return base;
     return `${base}\n\n${dualText(dual)}\nYou are this Dual, and you lead its bots. The owner's areas of work: ${dual.areas.map(({ name }) => name).join("; ")}. `
-      + "When a bot has the job, say which one. When none does and the work will come back, offer a new bot in the area it fits.";
+      + "When a bot has the job, give it that part and work with what it hands back; if you cannot ask it here, say which bot it is. When none does and the work will come back, offer a new bot in the area it fits.";
   };
   /**
    * A run's prompt sections. The default Dual always reads the owner's profile; a counterpart reads it only when the
@@ -404,6 +406,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       if (event.data.type !== "run.updated" || event.data.run.status !== "finished") return;
       const { run } = event.data;
       options.meetings.finished(run);
+      team.finished(run);
       if (run.outcome === "done" && run.origin.type === "message") void learner?.kick(run.id);
     },
   });
@@ -919,6 +922,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     }
     if (collection === "runs" && id && idSchema.safeParse(id).success) {
       if (method === "GET" && action === undefined) return respond(response, 200, found(store.getRun(id)));
+      if (method === "GET" && action === "team") return respond(response, 200, team.parts(found(store.getRun(id)).id));
       if (method === "POST" && action === "eval-case") {
         const run = found(store.getRun(id));
         if (run.status !== "finished") throw new RequestError(409, "Wait for this answer to finish before reporting it.");

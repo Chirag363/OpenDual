@@ -164,12 +164,15 @@ export const runOriginSchema = z.discriminatedUnion("type", [
     page: z.string().optional() }),
   /** Background work a live turn handed off. */
   z.object({ type: z.literal("hand_off"), runId: idSchema.optional() }),
+  /** A part of a bigger task, asked for by another bot. `outside`: a stranger's words were in the chat it came from. */
+  z.object({ type: z.literal("team"), runId: idSchema, by: z.string(), task: z.string(), outside: z.literal(true).optional() }),
   /** Something happened in a connected app, such as a new email, or a meeting the Dual was in ended. */
   z.object({ type: z.literal("connector"), app: z.string().regex(/^[a-z0-9_-]{1,64}$/), event: z.enum(["new_email", "upcoming_meeting", "meeting_ended"]), routineId: idSchema.optional() }),
 ]);
 export type RunOrigin = z.infer<typeof runOriginSchema>;
 /** Whether what someone else wrote or said stays in the chat this run is in: an email, or a question from a meeting. An app routine's event is left out of later runs. */
-export const fromOthers = (origin: RunOrigin): boolean => origin.type === "connector" ? !origin.routineId : origin.type === "speech" && origin.presence === "meeting";
+export const fromOthers = (origin: RunOrigin): boolean => origin.type === "connector" ? !origin.routineId
+  : origin.type === "team" ? origin.outside === true : origin.type === "speech" && origin.presence === "meeting";
 export const runSchema = z.object({
   counterpart: z.object({
     id: idSchema, revision: z.int().positive(), name: z.string(),

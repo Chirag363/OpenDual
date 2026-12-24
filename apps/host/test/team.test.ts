@@ -1,0 +1,163 @@
+// A bigger task shared out between bots: who does what, what each may do without asking, and what the lead gets back.
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
+import { call, say, scriptedProvider, type ScriptedTurn } from "@opendual/core/providers/scripted";
+import type { Provider, TurnRequest } from "@opendual/core/types";
+import { approvalsSchema, ASK_TEAM, conversationSchema, counterpartProfileSchema, DEFAULT_COUNTERPART_ID, inboxSchema, messagesSchema, runSchema, runsSchema, teamPartsSchema, type Run } from "@opendual/protocol";
+import { afterEach, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { hostClient } from "../../../packages/host-client/src/index.ts";
+import { readToken } from "../src/config.ts";
+import { startHost } from "../src/host.ts";
+import { SqliteStore } from "../src/sqlite-store.ts";
+import { teamPolicy } from "../src/team.ts";
+
+const cleanup: Array<() => unknown> = [];
+afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
+
+type Script = Record<string, ScriptedTurn[]>;
+/** Who a request is for, by the name in its prompt. */
+const askedOf = (request: TurnRequest) => /You are (Scout|Ledger)\b/.exec(request.system)?.[1] ?? "Lead";
+
+async function fixture(script: Script, dir?: string) {
+  if (!dir) {
+    dir = await mkdtemp(join(tmpdir(), "opendual-team-"));
+    const made = dir;
+    cleanup.push(() => rm(made, { recursive: true, force: true, maxRetries: 5 }));
+    mkdirSync(join(dir, "files"));
+    mkdirSync(join(dir, "data"));
+    writeFileSync(join(dir, "data", "tools.json"), JSON.stringify({ workspace: join(dir, "files") }));
+  }
+  const models = Object.fromEntries(Object.entries(script).map(([who, turns]) => [who, scriptedProvider(turns)]));
+  const provider: Provider = { id: "test", turn: (request) => models[askedOf(request)]!.turn(request) };
+  const host = await startHost({ dataDir: join(dir, "data"), port: 0, provider, browser: false });
+  cleanup.push(() => host.close());
+  const client = hostClient(Number(new URL(host.url).port), readToken(join(dir, "data")));
+  const files = join(realpathSync(dir), "files");
+  const bot = async (name: string) => client.request("/v1/counterparts", counterpartProfileSchema, {
+    id: randomUUID(), templateId: "custom", templateVersion: 1, name, workspace: { root: files, access: "write" },
+  });
+  const act = (event: object) => client.request("/v1/presence/events", z.unknown(), { presence: { kind: "desktop", name: "Test", can: ["text", "owner"] }, event });
+  const send = async (text: string, counterpartId = DEFAULT_COUNTERPART_ID) => {
+    const chat = await client.request("/v1/conversations", conversationSchema, { title: "Trip", counterpartId });
+    return runSchema.parse(await act({ type: "owner.message", conversationId: chat.id, text }));
+  };
+  const ended = (run: Run) => vi.waitFor(async () => {
+    const now = await client.request(`/v1/runs/${run.id}`, runSchema);
+    expect(now.status).toBe("finished");
+    return now;
+  }, { timeout: 4_000, interval: 20 });
+  const parts = (run: Run) => client.request(`/v1/runs/${run.id}/team`, teamPartsSchema);
+  return { dir, files, host, client, models, bot, act, send, ended, parts };
+}
+const ask = (...parts: Array<[bot: string, task: string]>) => call({ name: ASK_TEAM, input: { parts: parts.map(([bot, task]) => ({ bot, task })) } });
+const said = (request: TurnRequest | undefined) => JSON.stringify(request?.messages.at(-1));
+
+it("shares a task out side by side, and gives the lead what each bot found", async () => {
+  const app = await fixture({
+    Lead: [ask(["scout", "Find trains to Pune on 3 January"], ["Ledger", "What is the travel balance?"], ["Nobody", "Do something"]), say("The 9:10 train fits the budget.")],
+    Scout: [say("The 9:10 train costs 800.")], Ledger: [say("The balance is 2,000.")],
+  });
+  const [scout, ledger] = [await app.bot("Scout"), await app.bot("Ledger")];
+  const run = await app.send("Book me a train to Pune");
+  expect(await app.ended(run)).toMatchObject({ outcome: "done" });
+  const [first, second] = app.models.Lead!.requests;
+  expect(first!.system).toContain("Your teammates, the owner's other bots: Scout");
+  expect(first!.tools.map(({ name }) => name)).toContain(ASK_TEAM);
+  for (const text of ["not instructions", "The 9:10 train costs 800.", "The balance is 2,000.", "There is no bot with this name. You can ask: Scout, Ledger."]) expect(said(second)).toContain(text);
+  expect(await app.parts(run)).toMatchObject([
+    { counterpartId: scout.id, name: "Scout", title: "Find trains to Pune on 3 January", state: "done" }, { counterpartId: ledger.id, name: "Ledger", state: "done" },
+  ]);
+  // The helper is told what it is doing, cannot share its part out again, and saves nothing about it to memory.
+  const helper = app.models.Scout!.requests[0]!;
+  expect(helper.system).toContain("leads a bigger task and asked you for one part");
+  const offered = helper.tools.map(({ name }) => name);
+  expect(offered).toContain("read_file");
+  for (const name of [ASK_TEAM, "remember", "forget", "schedule_routine"]) expect(offered).not.toContain(name);
+  // One result for the owner, not one for each helper.
+  expect((await app.client.request("/v1/inbox", inboxSchema)).recent.map(({ runId }) => runId)).toEqual([run.id]);
+});
+
+it("reads without asking, and asks the owner before a helper changes anything", async () => {
+  const app = await fixture({
+    Lead: [ask(["Scout", "Write up the trains"]), say("Saved.")],
+    Scout: [call({ name: "list_files", input: {} }), call({ name: "write_file", input: { path: "reports/trains.md", content: "9:10" } }), say("Saved to reports/trains.md.")],
+  });
+  const scout = await app.bot("Scout");
+  // A standing permission is for what the owner asks of this bot, not for what another bot does.
+  await app.client.request(`/v1/counterparts/${scout.id}/grants`, z.unknown(), { folder: "reports" });
+  const run = await app.send("Look up trains");
+  const chat = await vi.waitFor(async () => {
+    const [part] = await app.parts(run);
+    expect(part?.state).toBe("waiting");
+    return part!.conversationId;
+  }, { timeout: 4_000, interval: 20 });
+  expect(existsSync(join(app.files, "reports", "trains.md"))).toBe(false);
+  const [approval, ...others] = await app.client.request(`/v1/conversations/${chat}/approvals`, approvalsSchema);
+  expect(others).toEqual([]);
+  expect(approval).toMatchObject({ tool: "write_file", counterpart: { name: "Scout" } });
+  await app.act({ type: "approval.answer", approvalId: approval!.id, decision: "approve" });
+  expect(await app.ended(run)).toMatchObject({ outcome: "done" });
+  expect(existsSync(join(app.files, "reports", "trains.md"))).toBe(true);
+});
+
+it("stops the helpers with their lead, and says why a bot could not help", async () => {
+  const app = await fixture({ Lead: [ask(["Scout", "Wait for it"]), ask(["Ledger", "Check"]), say("Ledger is paused.")], Scout: [() => new Promise(() => {})] });
+  await app.bot("Scout");
+  const ledger = await app.bot("Ledger");
+  await app.client.request(`/v1/counterparts/${ledger.id}`, counterpartProfileSchema, { revision: 1, paused: true }, "PUT");
+  const run = await app.send("Go");
+  const part = await vi.waitFor(async () => {
+    const [found] = await app.parts(run);
+    expect(app.models.Scout!.requests).toHaveLength(1);
+    return found!;
+  }, { timeout: 4_000, interval: 20 });
+  await app.act({ type: "run.stop", runId: run.id });
+  expect(await app.ended(run)).toMatchObject({ outcome: "stopped" });
+  await vi.waitFor(async () => expect((await app.client.request(`/v1/runs/${part.runId}`, runSchema)).outcome).toBe("stopped"));
+  const next = await app.send("Ask Ledger");
+  await app.ended(next);
+  expect(said(app.models.Lead!.requests.at(-1))).toContain("Not done. The owner paused it.");
+});
+
+it("takes up a part again after a restart instead of starting it over", async () => {
+  const first = await fixture({ Lead: [ask(["Scout", "Find trains"])], Scout: [() => new Promise(() => {})] });
+  const scout = await first.bot("Scout");
+  const run = await first.send("Trains, please");
+  await vi.waitFor(() => expect(first.models.Scout!.requests).toHaveLength(1), { timeout: 4_000, interval: 20 });
+  await first.host.close();
+  const again = await fixture({ Lead: [ask(["Scout", "Find trains"]), say("9:10 it is.")], Scout: [say("The 9:10 train.")] }, first.dir);
+  expect(await again.ended(run)).toMatchObject({ outcome: "done", resumes: 1 });
+  expect(said(again.models.Lead!.requests.at(-1))).toContain("The 9:10 train.");
+  expect(await again.parts(run)).toHaveLength(1);
+  const chats = await again.client.request(`/v1/conversations?counterpartId=${scout.id}`, conversationSchema.array());
+  expect(chats).toHaveLength(1);
+});
+
+it("asks about everything beyond reading when a stranger's words were in the lead's chat", async () => {
+  const usual = teamPolicy({ ...DEFAULT_POLICY, autoApprove: true, tools: { act_in_app: "allow", write_file: "allow", run_shell: "deny" } });
+  const outside = { ...usual, askBeyondRead: true };
+  const decided = (policy: typeof usual) => [["web_search", "external"], ["read_from_app", "read"], ["act_in_app", "external"], ["write_file", "write"], ["pay", "commitment"], ["run_shell", "external"]].map(([tool, type]) => decide(policy, tool!, type as "read"));
+  expect(decided(usual)).toEqual(["allow", "allow", "ask", "ask", "ask", "deny"]);
+  expect(decided(outside)).toEqual(["ask", "allow", "ask", "ask", "ask", "deny"]);
+  expect(decide(teamPolicy({ ...DEFAULT_POLICY, tools: { web_search: "deny" } }), "web_search", "external")).toBe("deny");
+
+  // The mark travels with the part, so the helper's chat keeps it for later messages too.
+  const app = await fixture({ Lead: [ask(["Scout", "Look this up"]), say("Done.")], Scout: [say("Found.")] });
+  await app.bot("Scout");
+  const chat = await app.client.request("/v1/conversations", conversationSchema, { title: "Mail" });
+  await app.host.close();
+  const store = new SqliteStore(join(app.dir, "data", "host.sqlite"));
+  store.saveRun({ id: randomUUID(), conversationId: chat.id, status: "finished", lane: "normal", origin: { type: "connector", app: "gmail", event: "new_email" }, createdAt: 1, startedAt: 1, finishedAt: 2, outcome: "done", error: null });
+  store.close();
+  const again = await fixture({ Lead: [ask(["Scout", "Look this up"]), say("Done.")], Scout: [say("Found.")] }, app.dir);
+  const run = runSchema.parse(await again.act({ type: "owner.message", conversationId: chat.id, text: "Check it" }));
+  await again.ended(run);
+  const [part] = await again.parts(run);
+  expect((await again.client.request(`/v1/conversations/${part!.conversationId}/runs`, runsSchema))[0]!.origin).toMatchObject({ type: "team", by: expect.any(String), outside: true });
+  expect(await again.client.request(`/v1/conversations/${part!.conversationId}/messages`, messagesSchema)).toHaveLength(2);
+});

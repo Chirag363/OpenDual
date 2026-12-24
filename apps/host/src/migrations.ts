@@ -119,4 +119,6 @@ export const migrations = [
   `,
   // Two services can speak the same protocol, so tokens name the service they went to.
   "ALTER TABLE background_usage ADD COLUMN service TEXT;",
+  // A shared task's card asks for its parts every few seconds.
+  "CREATE INDEX team_runs ON runs(json_extract(body, '$.origin.runId')) WHERE json_extract(body, '$.origin.type') = 'team';",
 ] as const;

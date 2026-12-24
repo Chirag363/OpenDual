@@ -213,6 +213,14 @@ export const usageSchema = z.object({ days: z.int(), messages: z.int(), inputTok
 export type Usage = z.infer<typeof usageSchema>;
 
 /** What each counterpart is doing now, for the sidebar and the Needs you list. */
+/** The tool a bot gives parts of a task to other bots with. */
+export const ASK_TEAM = "ask_team";
+/** Who does what in one request that was shared out, and how far each is. */
+export const teamPartsSchema = z.array(z.object({
+  runId: z.uuid(), counterpartId: z.uuid(), name: z.string(), conversationId: z.uuid(), title: z.string(), state: z.enum(["working", "waiting", "done", "failed"]),
+}));
+export type TeamPart = z.infer<typeof teamPartsSchema>[number];
+
 export const activitySchema = z.array(z.object({
   counterpartId: z.uuid(), conversationId: z.uuid(), title: z.string(), state: z.enum(["waiting", "working"]),
 }));

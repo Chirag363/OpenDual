@@ -46,8 +46,8 @@ export interface RememberOptions {
   now?: number;
 }
 
-/** A run `r` that a new email started, not one of the owner's own app routines. */
-const EMAIL_STARTED = "(json_extract(r.body, '$.origin.event') = 'new_email' AND json_extract(r.body, '$.origin.routineId') IS NULL)";
+/** A run `r` that a new email started, not one of the owner's own app routines, or a part another bot gave out from a chat with a stranger's words. */
+const EMAIL_STARTED = "((json_extract(r.body, '$.origin.event') = 'new_email' AND json_extract(r.body, '$.origin.routineId') IS NULL) OR json_extract(r.body, '$.origin.outside') = 1)";
 
 export class MemoryStore {
   private readonly db: DatabaseSync;
@@ -382,7 +382,7 @@ export class MemoryStore {
       const task = this.runSummary(throughRunId, prevRunId);
       const messageRows = this.db.prepare(`
         SELECT CASE
-          WHEN m.role = 'user' AND (json_extract(r.body, '$.origin.type') = 'connector' OR json_extract(r.body, '$.origin.page') IS NOT NULL) THEN ?
+          WHEN m.role = 'user' AND (json_extract(r.body, '$.origin.type') IN ('connector', 'team') OR json_extract(r.body, '$.origin.page') IS NOT NULL) THEN ?
           ELSE m.body END AS body
         FROM messages m JOIN runs r ON r.id = m.run_id
         WHERE r.conversation_id = ? AND r.status = 'finished'
