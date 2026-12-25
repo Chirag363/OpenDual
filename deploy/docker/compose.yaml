@@ -1,10 +1,10 @@
 # OpenDual on your own server. Start it with: sudo docker compose up -d
-# Then add the server in the desktop app, under Settings > Server. Guide: docs/docker-install.md
+# Then add the server in the desktop app, under Settings > Server, or open it in a browser. Guide: docs/docker-install.md
 name: opendual
 
 x-service: &service
   image: ${OPENDUAL_IMAGE:-ghcr.io/gatt101/opendual:latest}
-  # The host listens on this server's 127.0.0.1 only, and the phone service there or on Tailscale. Nothing is public.
+  # The host and the browser service listen on this server's 127.0.0.1 only, and the phone service there or on Tailscale. Nothing is public.
   network_mode: host
   init: true
   restart: unless-stopped
@@ -28,6 +28,7 @@ services:
     volumes:
       - /var/lib/opendual/host:/var/lib/opendual/host
       - /var/lib/opendual/phone:/var/lib/opendual/phone
+      - /var/lib/opendual/web:/var/lib/opendual/web
       - /srv/opendual:/srv/opendual
 
   host:
@@ -60,6 +61,25 @@ services:
       test: [CMD, node, apps/companion/src/main.ts, devices]
       interval: 30s
       timeout: 10s
+      start_period: 45s
+      start_interval: 2s
+
+  # For the owner's browser, at http://opendual.localhost:45434 on this server. Its commands use a socket in the container's own /tmp.
+  web:
+    <<: *service
+    depends_on:
+      host: { condition: service_healthy }
+    command: [opendual-web]
+    environment:
+      # The https:// address you open, for links that can be opened as they are. Set it in .env beside this file.
+      OPENDUAL_WEB_URL: ${OPENDUAL_WEB_URL:-}
+    volumes:
+      - /var/lib/opendual/host:/var/lib/opendual/host:ro
+      - /var/lib/opendual/web:/var/lib/opendual/web
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:45434/',{redirect:'manual'}).then(r=>process.exit(r.status===302?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
       start_period: 45s
       start_interval: 2s
 

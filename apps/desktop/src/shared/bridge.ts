@@ -3,7 +3,7 @@ import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserStat
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
-import type { AppInfo, AppToolClass } from "@opendual/tools/apps";
+import type { AppConnection, AppInfo, AppToolClass } from "@opendual/tools/apps";
 
 export type { ConversationState } from "@opendual/protocol/companion";
 export type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -18,8 +18,8 @@ export interface RemoteState { active: string | null; servers: ComputerEntry[] }
 export type ConnectResult = RemoteState & { unknownKey?: string };
 export interface ServerInput { name: string; target: string; token?: string; port?: number; keyFile?: string; trust?: string }
 
-/** The local host as the desktop sees it, for the Status screen. */
-export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
+/** The host as the app sees it, for the Status screen. In a browser there is no app with a version of its own. */
+export interface HostStatus { version?: string; running: boolean; error?: string; dataFolder: string }
 
 /** The project folder, and whether it is still the empty one OpenDual made for itself. */
 export interface FolderStatus extends WorkspaceStatus { own: boolean }
@@ -110,7 +110,8 @@ export interface DesktopApi {
   apps(): Promise<AppsState>;
   saveAppsKey(value: string | null): Promise<AppsState>;
   searchApps(query: string): Promise<AppInfo[]>;
-  connectApp(slug: string): Promise<void>;
+  /** Opens the app's sign-in page. Answers the accounts there were before it. */
+  connectApp(slug: string): Promise<AppConnection[]>;
   disconnectApp(id: string): Promise<AppsState>;
   /** After signing in again, gives what used the old account the new one. */
   moveAppAccess(input: MoveAppAccess): Promise<MovedAppAccess>;
@@ -150,10 +151,12 @@ export interface DesktopApi {
   /** Gives the window buttons and system windows the look chosen for the page. */
   setTheme(theme: "system" | "light" | "dark"): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
-  copyDiagnostics(): Promise<string>;
+  copyDiagnostics(): Promise<{ text: string; copied: boolean }>;
   onEvent(listener: (event: StreamEvent) => void): () => void;
   onStatus(listener: (status: FeedStatus) => void): () => void;
   ready(): void;
+  /** Only when the screens run in a browser tab: signs this browser out, or every one. */
+  signOut?(everywhere: boolean): Promise<void>;
 }
 
 export const channels = {

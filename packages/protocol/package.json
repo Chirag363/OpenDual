@@ -10,7 +10,8 @@
     "./app-catalog": "./src/app-catalog.ts",
     "./mcp-catalog": "./src/mcp-catalog.ts",
     "./connect": "./src/connect.ts",
-    "./presence": "./src/presence.ts"
+    "./presence": "./src/presence.ts",
+    "./web-link": "./src/web-link.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

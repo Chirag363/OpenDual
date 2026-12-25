@@ -16,6 +16,7 @@ eval-report.md
 *.jsonl
 .opendual/
 .opendual-companion/
+.opendual-web/
 devices.json
 host-token
 host.sqlite*

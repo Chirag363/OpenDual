@@ -19,9 +19,9 @@ export const presets: Preset[] = [
   { id: "together", name: "Together AI", provider: "openai-compatible", baseUrl: "https://api.together.xyz/v1" },
   { id: "fireworks", name: "Fireworks", provider: "openai-compatible", baseUrl: "https://api.fireworks.ai/inference/v1" },
   { id: "cerebras", name: "Cerebras", provider: "openai-compatible", baseUrl: "https://api.cerebras.ai/v1" },
-  { id: "ollama", name: "Ollama (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", hint: "Runs locally. No key needed." },
-  { id: "lmstudio", name: "LM Studio (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:1234/v1", hint: "Runs locally. No key needed." },
-  { id: "custom", name: "Other OpenAI-compatible server", provider: "openai-compatible" },
+  { id: "ollama", name: "Ollama", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", hint: "Runs locally. No key needed." },
+  { id: "lmstudio", name: "LM Studio", provider: "openai-compatible", baseUrl: "http://localhost:1234/v1", hint: "Runs locally. No key needed." },
+  { id: "custom", name: "Custom server", provider: "openai-compatible" },
 ];
 const trim = (url: string | undefined) => url?.replace(/\/+$/, "");
 /** The preset that matches saved settings; an unknown address is a custom server. */

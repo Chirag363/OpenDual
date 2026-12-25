@@ -286,6 +286,28 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  apps/web:
+    dependencies:
+      '@opendual/host':
+        specifier: workspace:*
+        version: link:../host
+      '@opendual/host-client':
+        specifier: workspace:*
+        version: link:../../packages/host-client
+      '@opendual/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@opendual/tools':
+        specifier: workspace:*
+        version: link:../../packages/tools
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@opendual/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   packages/companion-client:
     dependencies:
       '@opendual/protocol':

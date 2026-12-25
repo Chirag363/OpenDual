@@ -21,16 +21,20 @@ export const zones = (current: string) => {
   return known.includes(current) ? known : [current, ...known];
 };
 
+/** A service's name within a sentence: "Custom server" only reads well as a label. */
+export const nameInText = (preset: Preset) => preset.id === "custom" ? "the server" : preset.name;
+
 export interface Check { ok: boolean; text: string; next?: string }
 
 /** The result of listing the provider's models with the saved key: whether the model can be used, and what to do if not. */
 export function checkConnection(settings: Pick<Settings, "provider" | "baseUrl" | "model">, outcome: { models: ModelOption[] } | { error: string }): Check {
   const preset = presetOf(settings);
+  const name = nameInText(preset);
   if ("models" in outcome) {
     const listed = !outcome.models.length || outcome.models.some((model) => model.id === settings.model)
       || (settings.provider === "codex" && settings.model === "default");
-    return listed ? { ok: true, text: preset.id.startsWith("opencode") ? "Model list loaded. Your first message checks the API key." : `Connected to ${preset.name}.` }
-      : { ok: false, text: `Connected, but ${preset.name} does not offer ${settings.model}.`, next: "Choose a model from the list." };
+    return listed ? { ok: true, text: preset.id.startsWith("opencode") ? "Model list loaded. Your first message checks the API key." : `Connected to ${name}.` }
+      : { ok: false, text: `Connected, but ${name} does not offer ${settings.model}.`, next: "Choose a model from the list." };
   }
   const error = outcome.error.replace(/^Could not list models: /, "");
   const text = `Could not connect: ${error}`;

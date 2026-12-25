@@ -81,7 +81,7 @@ To check what a bot did there, choose **Replay** next to its steps in the chat. 
 
 When a site needs a sign-in, a code or a card number, the bot shows a card. Choose **Open browser**, do it yourself, then choose **Done**. The bot never sees passwords, and stays signed in for next time.
 
-It asks before it presses a button that buys, sends, posts, deletes or agrees to something. It recognizes those buttons by their words, so check on it when the stakes are high. It works only in tasks you start or schedule, not in ones started by an email or a meeting. It can't reach other devices on your network. Some sites refuse browsers like this one, it can't upload files yet, and the live view is only in the desktop app.` },
+It asks before it presses a button that buys, sends, posts, deletes or agrees to something. It recognizes those buttons by their words, so check on it when the stakes are high. It works only in tasks you start or schedule, not in ones started by an email or a meeting. It can't reach other devices on your network. Some sites refuse browsers like this one, it can't upload files yet, and the live view is not in the phone app.` },
   { id: "memory", title: "Memory and notes about you", text: `Tell your Dual to remember something, or to forget it. **Settings → Memory** lists saved facts; there you can share one with your other bots or forget it. Each bot otherwise has its own memory.
 
 **Settings → About you** holds your name, time zone and the notes every Dual follows.` },
@@ -109,7 +109,9 @@ Some things stay on your computer: turning on files, apps, the web or the browse
 - **A key file** uses a private key you choose. A key with a passphrase must be loaded into ssh-agent.
 - **A new key** makes a key on this computer and shows the command to run once on the server.
 
-The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.` },
+The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.
+
+A server can also be used in a browser such as Chrome, with the same screens and without the desktop app. [Use it in your browser](docker-install.md#use-it-in-your-browser) shows how to open it. You sign in with a code made on the server, which works once, for 10 minutes. Whoever has the code can act as you, so never share it. **Settings → Sign out** signs out that browser, or every one. In a browser you can't open the files your bots save, and phones are better off with the phone app.` },
   { id: "tools", title: "Tools, MCP servers and what runs on its own", text: `Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.
 
 Work that a new email starts is different, because anyone can send you one. Your Dual reads the email on its own, and asks you before it looks something up on the web, saves, changes or sends anything. That goes for the whole chat, also after you reply in it, since the email is still there. The chat of a meeting works the same way. To have a bot work without these questions, start a new chat. While it waits for your answer, up to a day for each question, newer email waits too. To have new email start work, look in **Settings → Apps**, under **Watch apps**.

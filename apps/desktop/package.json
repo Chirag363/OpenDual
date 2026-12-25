@@ -10,6 +10,7 @@
   "main": "dist/shell/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:web": "node scripts/build-web.mjs",
     "start": "node scripts/dev.mjs",
     "smoke": "pnpm build && electron . --smoke-test",
     "package:win": "pnpm build && electron-builder --win nsis"

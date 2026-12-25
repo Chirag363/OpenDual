@@ -1,6 +1,4 @@
-import { chmodSync } from "node:fs";
-import { createServer } from "node:http";
-import { once } from "node:events";
+import { listenAdmin as listenSocket } from "@opendual/host/admin-socket";
 import type { ServerAccess } from "./access.ts";
 import type { startCompanion } from "./companion.ts";
 import { terminalQr } from "./network.ts";
@@ -38,21 +36,4 @@ async function answer(access: ServerAccess, verb?: string, id?: string): Promise
   return command(companion, verb, id);
 }
 
-export async function listenAdmin(path: string, access: ServerAccess) {
-  const server = createServer({ requestTimeout: 5_000, headersTimeout: 5_000 }, (req, res) => {
-    void (async () => {
-      if (req.method !== "POST") throw new Error("Expected POST.");
-      const [, verb, id, extra] = (req.url ?? "").split("/");
-      if (extra !== undefined) throw new Error("Invalid command.");
-      res.end(await answer(access, verb, id && decodeURIComponent(id)));
-    })().catch(() => { res.writeHead(400).end("Command failed. Check the command and companion address.\n"); });
-  });
-  server.listen(path);
-  await once(server, "listening");
-  chmodSync(path, 0o600);
-  return async () => {
-    const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
-    server.closeAllConnections();
-    await stopped;
-  };
-}
+export const listenAdmin = (path: string, access: ServerAccess) => listenSocket(path, (verb, id) => answer(access, verb, id));

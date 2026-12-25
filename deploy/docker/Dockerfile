@@ -1,9 +1,16 @@
-# OpenDual for a server: the host and the phone service, run by compose.yaml. Build from the repository root:
+# OpenDual for a server: the host, the phone service and the browser service, run by compose.yaml. Build from the repository root:
 #   DOCKER_BUILDKIT=1 docker build -f deploy/docker/Dockerfile -t opendual .
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /app
 COPY . .
-RUN corepack pnpm --filter @opendual/cli... --filter @opendual/companion... install --prod --frozen-lockfile --ignore-scripts
+# The browser page is built below. Its source and what builds it are not needed on a server.
+RUN rm -r apps/desktop && corepack pnpm --filter @opendual/cli... --filter @opendual/companion... --filter @opendual/web... install --prod --frozen-lockfile --ignore-scripts
+
+# The page is the same for every processor, so it is built once, on the one that builds the image.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS page
+WORKDIR /app
+COPY . .
+RUN corepack pnpm --filter @opendual/desktop... install --frozen-lockfile --ignore-scripts && corepack pnpm --filter @opendual/desktop build:web
 
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
@@ -13,12 +20,17 @@ RUN npm install --prefix /opt/codex --no-audit --no-fund --ignore-scripts --no-s
 RUN groupadd --gid 10001 opendual && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin opendual \
     && install -d -m 0700 -o opendual -g opendual /run/opendual-phone
 COPY --from=build /app /app
+COPY --from=page /app/apps/desktop/dist/web /app/apps/desktop/dist/web
+# Signing in from a browser: docker compose exec web opendual-web link
+RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/apps/web/src/main.ts "$@"\n' > /usr/local/bin/opendual-web && chmod 0755 /usr/local/bin/opendual-web
 WORKDIR /app
 ENV NODE_ENV=production HOME=/tmp OPENDUAL_VPS=1 \
     OPENDUAL_CODEX_PATH=/opt/codex/node_modules/.bin/codex \
     OPENDUAL_DATA_DIR=/var/lib/opendual/host \
     OPENDUAL_COMPANION_DIR=/var/lib/opendual/phone \
     OPENDUAL_COMPANION_SOCKET=/run/opendual-phone/admin.sock \
-    OPENDUAL_COMPANION_BIND=127.0.0.1
+    OPENDUAL_COMPANION_BIND=127.0.0.1 \
+    OPENDUAL_WEB_DIR=/var/lib/opendual/web \
+    OPENDUAL_WEB_SOCKET=/tmp/opendual-web.sock
 USER opendual
 CMD ["node", "apps/host/src/main.ts"]

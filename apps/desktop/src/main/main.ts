@@ -6,9 +6,9 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, scre
 import { idSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
-import { webLink } from "../shared/web-link.ts";
+import { webLink } from "@opendual/protocol/web-link";
 import { Credentials } from "./credentials.ts";
-import { diagnosticsReport } from "./diagnostics.ts";
+import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
@@ -97,12 +97,12 @@ async function start() {
       service.apps().catch(() => undefined),
       service.phone().catch(() => undefined),
     ]);
-    const report = diagnosticsReport({
-      version: current.version, versions: process.versions, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
+    const text = diagnosticsReport({
+      version: app.getVersion(), runtime: `Electron ${process.versions.electron} · Chrome ${process.versions.chrome} · Node ${process.versions.node}`, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
       host: current, settings, credential, apps, phone: phoneState,
     });
-    clipboard.writeText(report);
-    return report;
+    clipboard.writeText(text);
+    return { text, copied: true };
   };
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
     !window.isDestroyed() && event.sender === window.webContents

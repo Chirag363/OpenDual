@@ -40,6 +40,9 @@ it("opens on the kind of model already saved, with a custom server's address", (
   expect(picked({})).toBe("An API key");
   expect(picked({ provider: "codex", model: "default" })).toBe("ChatGPT subscription");
   expect(picked({ provider: "openai-compatible", baseUrl: "http://localhost:11434/v1" })).toBe("A model on this computer");
+  const onServer = renderToStaticMarkup(<Setup api={api} initial={{ ...settings, owner }} dual={null} computer="server" finish={() => {}} />);
+  expect(onServer).toContain("A model on your server");
+  expect(onServer).not.toContain("this computer");
   const custom = { provider: "openai-compatible", baseUrl: "https://llm.example/v1", model: "qwen3" } as const;
   expect(picked(custom)).toBe("An API key");
   expect(render({ ...settings, owner, ...custom })).toContain("https://llm.example/v1");

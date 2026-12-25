@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./owner-service": "./src/owner-service.ts"
+  },
   "dependencies": {
     "@opendual/host": "workspace:*",
     "@opendual/protocol": "workspace:*",

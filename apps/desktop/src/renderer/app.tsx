@@ -135,7 +135,9 @@ export function App({ api }: { api: DesktopApi }) {
       if (!current) return;
       setProfiles(items);
       // A remembered counterpart that was removed falls back to the default Dual. An archived one opens read-only.
-      if (!items.some((item) => item.id === who)) setWho(DEFAULT_COUNTERPART_ID);
+      if (items.some((item) => item.id === who)) return;
+      setWho(DEFAULT_COUNTERPART_ID);
+      setProblem(""); // its chats could not be found either
     }).catch(() => {});
     return () => { current = false; };
   }, [api, attempt, who]);
@@ -468,7 +470,7 @@ export function App({ api }: { api: DesktopApi }) {
     <div ref={workspaceBox} className={`workspace ${panel ? "workspace-with-panel" : ""} ${panel === "profile" && panelFull ? "workspace-panel-full" : ""}`}
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
-      <Rail computers={computers} switchComputer={switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
+      <Rail computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
         connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} usage={() => setSettingsOpen("spending")} />
 
@@ -499,7 +501,7 @@ export function App({ api }: { api: DesktopApi }) {
           {empty ? <div className="empty-view">
             <Avatar profile={me} size={48} />
             <h2>What should {name} work on?</h2>
-            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer and remembers what matters."}</p>
+            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It takes on your work and remembers what matters."}</p>
             {!archived && <div className="starters">
               {startersFor(me, workspace?.own === false, templates).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}

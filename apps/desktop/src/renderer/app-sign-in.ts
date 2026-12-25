@@ -67,10 +67,8 @@ export function useAppSignIn(api: DesktopApi, changed: (state: AppsState) => voi
     setProblem("");
     setDone(undefined);
     try {
-      const { connections, error } = await api.apps();
-      if (error) throw new Error(error);
-      await api.connectApp(app);
-      setWaiting({ app, before: connections, ...(replaces && { replaces }), ...(name && { name }) });
+      const before = await api.connectApp(app);
+      setWaiting({ app, before, ...(replaces && { replaces }), ...(name && { name }) });
     } catch (error) {
       setProblem(errorText(error, `Could not connect ${appName(app)}.`));
     } finally {
