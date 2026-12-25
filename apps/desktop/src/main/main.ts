@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,6 +8,7 @@ import { idSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
 import { webLink } from "@opendual/protocol/web-link";
+import { chatFileName, chatMarkdown } from "../shared/export-chat.ts";
 import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
@@ -169,6 +171,15 @@ async function start() {
     [channels.inbox]: service.inbox, [channels.createCounterpart]: service.createCounterpart, [channels.updateCounterpart]: service.updateCounterpart,
     [channels.abilities]: service.abilities, [channels.usage]: service.usage, [channels.audit]: service.audit, [channels.prompt]: service.prompt, [channels.spending]: service.spending, [channels.serviceUsage]: service.serviceUsage, [channels.team]: service.team, [channels.evals]: service.evals,
     [channels.standingGrants]: service.standingGrants, [channels.allowFolder]: service.allowFolder, [channels.revokeGrant]: service.revokeGrant, [channels.setChatModel]: service.setChatModel,
+    [channels.renameChat]: service.renameChat, [channels.deleteChat]: service.deleteChat,
+    // The owner picks the place in a system window. The page never learns it.
+    [channels.exportChat]: async (id) => {
+      const { chat, bot, state } = await service.exportChat(id);
+      const name = chatFileName(chat.title);
+      const { canceled, filePath } = await dialog.showSaveDialog(window, { title: "Save this chat", defaultPath: name, filters: [{ name: "Markdown", extensions: ["md"] }] });
+      if (canceled || !filePath) return;
+      await writeFile(filePath, chatMarkdown(chat, bot, state)).catch(() => { throw new Error("The chat could not be saved there. Choose another folder."); });
+    },
     [channels.ownerProfile]: service.ownerProfile, [channels.saveOwnerProfile]: service.saveOwnerProfile, [channels.facts]: service.facts, [channels.changeFact]: service.changeFact,
     [channels.folders]: service.folders,
     // On this computer the path comes from the system window, never from the page. A server takes only its own project folders.

@@ -126,7 +126,9 @@ Add more tools by asking in a chat, for example "add the Context7 MCP server", o
 On the computer the same page, **Settings → Usage**, shows the last 30 days of tokens and estimated cost, and exports them as CSV. A provider's own charge for each web search is not in the estimate; the tokens are. To cap one bot, set a **Daily token limit** in its panel. Reminders still arrive after the limit is reached.` },
   { id: "privacy", title: "Where your data is", text: `Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 
-**Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.` },
+**Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.
+
+You can rename a chat, save it as a file or delete it in the desktop app: point at the chat in the sidebar and choose an icon. Saving makes a Markdown file. Deleting removes everything said in the chat and the automations and reminders in it, and can't be undone. Stop work in the chat first. Facts a bot remembered from it stay in **Settings → Memory**, files it saved stay, chats other bots made for it stay, and the tokens it used still count.` },
   { id: "problems", title: "When something is wrong", text: `Open **Settings → Status**. It shows whether OpenDual, the model, connected apps and phone access are working, with **Restart**, **Test connection** and **Reconnect**. Restarting stops work in progress.
 
 **Show instructions** there shows what your Dual is told before every chat. **Copy diagnostics** makes a report for a bug, without keys, messages or account names.` },

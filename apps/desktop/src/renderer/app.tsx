@@ -13,7 +13,7 @@ import { MessageActions } from "./message-actions.tsx";
 import { newsSince } from "./news.ts";
 import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
-import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
+import { ArchiveCounterpart, DeleteChat, EditCounterpart, RenameChat } from "./manage.tsx";
 import { ModelPicker, serviceIn } from "./model-picker.tsx";
 import { PanelEdge, ROOMY_WIDTH, savedPanelWidth, savePanelWidth } from "./panel-edge.tsx";
 import { ProfilePanel, type Tab } from "./profile-panel.tsx";
@@ -81,6 +81,8 @@ export function App({ api }: { api: DesktopApi }) {
   const workspaceBox = useRef<HTMLDivElement>(null);
   /** The counterpart being edited or archived. */
   const [managing, setManaging] = useState<{ kind: "edit" | "archive"; id: string }>();
+  /** The chat being renamed or deleted. */
+  const [managingChat, setManagingChat] = useState<{ kind: "rename" | "delete"; chat: Conversation }>();
   const [settingsOpen, setSettingsOpen] = useState<SettingsTab | false>(false);
   /** Adding a bot, with the area it starts in. */
   const [creating, setCreating] = useState<{ areaId?: string } | false>(false);
@@ -289,6 +291,15 @@ export function App({ api }: { api: DesktopApi }) {
     setAttachProblem("");
   }
 
+  function chatDeleted(id: string) {
+    setManagingChat(undefined);
+    setConversations((items) => items.filter((item) => item.id !== id));
+    setDrafts(({ [id]: _gone, ...items }) => items);
+    setDraftModels(({ [id]: _gone, ...items }) => items);
+    if (selected === id) openChat(who, conversations.find((item) => item.id !== id)?.id ?? null);
+    void api.inbox().then(setInbox).catch(() => {});
+  }
+
   /** Reads the file the owner picked and adds it to the message, or says why it cannot be attached. */
   async function attach(kind: AttachKind, file: File | undefined) {
     if (!file || attaching) return;
@@ -493,7 +504,9 @@ export function App({ api }: { api: DesktopApi }) {
       style={{ "--cp": colorOf(me), "--panel-width": `${width}px` } as CSSProperties}>
       {switching && <div className="switching" role="status" aria-live="polite"><LoaderCircle className="spin" aria-hidden="true" />Switching to {switching}…</div>}
       <Rail computers={computers} switchComputer={api.signOut ? undefined : switchComputer} addComputer={() => setSettingsOpen("remote")} routines={() => setRoutines("list")} profiles={profiles} who={who} activity={activity} recent={quietNow(readQuietHours(), new Date()) ? [] : inbox.recent} seen={(id) => seen[id] ?? openedAt} conversations={conversations} selected={selected}
-        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
+        connection={connection} inboxOpen={panel === "inbox"} inbox={() => setPanel((open) => open === "inbox" ? null : "inbox")} switchTo={switchTo} openChat={openChat} newChat={(id) => openChat(id, null)}
+        renameChat={(item) => setManagingChat({ kind: "rename", chat: item })} deleteChat={(item) => setManagingChat({ kind: "delete", chat: item })}
+        exportChat={(item) => void api.exportChat(item.id).catch((error: unknown) => setProblem(errorMessage(error)))} create={(areaId) => setCreating({ areaId })} dual={dual} openDual={() => dual?.dual ? setDualOpen(true) : settings && setSetup(settings)}
         edit={(id) => setManaging({ kind: "edit", id })} archive={(id) => setManaging({ kind: "archive", id })} settings={() => setSettingsOpen("model")} usage={() => setSettingsOpen("spending")} />
 
       <main className="chat">
@@ -648,6 +661,10 @@ export function App({ api }: { api: DesktopApi }) {
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
       {managing?.kind === "archive" && managed && <ArchiveCounterpart api={api} profile={managed} activity={activity}
         dismiss={() => setManaging(undefined)} saved={changed} reload={reload} />}
+      {managingChat?.kind === "rename" && <RenameChat api={api} chat={managingChat.chat} dismiss={() => setManagingChat(undefined)}
+        saved={(saved) => { setManagingChat(undefined); setConversations((items) => items.map((item) => item.id === saved.id ? saved : item)); }} />}
+      {managingChat?.kind === "delete" && <DeleteChat api={api} chat={managingChat.chat} name={name} dismiss={() => setManagingChat(undefined)}
+        deleted={() => chatDeleted(managingChat.chat.id)} />}
       {settingsOpen && <SettingsDialog api={api} initial={settingsOpen} dismiss={() => {
         setSettingsOpen(false);
         void api.counterparts().then(setProfiles).catch(() => {}); // their access may have changed there
