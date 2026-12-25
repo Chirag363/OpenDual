@@ -10,6 +10,7 @@ import { webLink } from "@opendual/protocol/web-link";
 import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
+import { loginPath } from "./login-path.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
 import { documentKind, documentText } from "@opendual/tools/documents";
@@ -41,8 +42,11 @@ const mainUrl = pathToFileURL(mainFile).href;
 const windowButtons = () => ({ color: "#00000000", symbolColor: nativeTheme.shouldUseDarkColors ? "#f2e5cc" : "#242328", height: 39 });
 
 async function start() {
+  // Started from a terminal, the app already has the owner's PATH.
+  const path = process.platform === "darwin" && !process.env.TERM ? loginPath() : undefined;
   await app.whenReady();
-  Menu.setApplicationMenu(null);
+  // On macOS the menu is what makes Cmd+C, Cmd+V, Cmd+Z and Cmd+Q work.
+  Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]) : null);
   const workArea = screen.getPrimaryDisplay().workAreaSize;
   const width = Math.min(1366, workArea.width);
   const height = Math.min(820, workArea.height);
@@ -64,6 +68,9 @@ async function start() {
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.session.setPermissionCheckHandler(() => false);
 
+  // Set before the host starts, which passes it on to Codex and MCP servers.
+  const ownerPath = await path;
+  if (ownerPath) process.env.PATH = ownerPath;
   const data = app.getPath("userData");
   const credentialPath = join(data, "anthropic-key.bin");
   const credentials = new Credentials({
