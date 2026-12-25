@@ -181,6 +181,36 @@ it("does nothing for a browser that is not signed in, or for another site's page
   expect(log.join("\n")).not.toContain(code);
 });
 
+it("does nothing more for a browser that is signed out while its request arrives, or whose time ends while it watches", async () => {
+  const events = vi.fn(async (_: unknown, signal: AbortSignal) => (async function* () { await new Promise((done) => { signal.addEventListener("abort", done); }); yield* []; })());
+  const asked = vi.fn(async () => ({ started: "x" }));
+  const service = await web({ beatMs: 20, host: async () => ({ events, request: asked }) as never });
+  const { port } = service;
+  const signIn = async () => cookieOf(await ask(port, "/api/sign-in", { method: "POST", body: { code: service.link().code } })).split(";")[0]!;
+  const start = (path: string, method: string, Cookie: string) => request({ port, host: "127.0.0.1", path, method,
+    headers: { Host: `opendual.localhost:${port}`, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", Cookie } });
+
+  for (const [path, body] of [["/api/call", { method: "status", args: [] }], ["/api/sign-out", { everywhere: true }]] as const) {
+    const slow = start(path, "POST", await signIn());
+    const answered = new Promise<number>((resolve, reject) => { slow.on("response", (response) => { response.resume(); resolve(response.statusCode!); }); slow.on("error", reject); });
+    slow.write("{");
+    await ask(port, "/"); // the service has the first part by now
+    service.signOut();
+    const other = await signIn();
+    slow.end(JSON.stringify(body).slice(1));
+    expect(await answered, path).toBe(401);
+    expect((await ask(port, "/api/session", { headers: { Cookie: other } })).status).toBe(200);
+  }
+  expect(asked).not.toHaveBeenCalled();
+
+  const watching = start("/api/events?conversation=c2486a01-9465-4430-a372-265a564698de", "GET", await signIn());
+  const ended = new Promise((resolve, reject) => { watching.on("response", (response) => { response.resume(); response.on("end", resolve); }); watching.on("error", reject); });
+  watching.end();
+  await vi.waitFor(() => expect(events).toHaveBeenCalled());
+  time = 31 * 24 * 60 * 60_000;
+  await ended;
+});
+
 it("asks for the page's own address from a browser that does not say where a request comes from", async () => {
   const service = await web();
   const { port } = service;

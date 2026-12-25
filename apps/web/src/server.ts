@@ -57,6 +57,7 @@ export interface WebOptions {
   /** The https:// address the owner opens, when something in front of this service carries it. Only that one is answered then, and this computer's own. */
   url?: string;
   now?: () => number;
+  beatMs?: number;
   log?: (line: string) => void;
 }
 
@@ -178,7 +179,10 @@ export async function startWeb(options: WebOptions) {
       const events = await (await options.host()).events({ conversationId, after, presence }, controller.signal);
       response.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
       response.write("retry: 1000\n\n");
-      beat = setInterval(() => response.write(":\n\n"), BEAT_MS);
+      beat = setInterval(() => {
+        if (signIn.list().some(({ id }) => id === browser)) response.write(":\n\n");
+        else controller.abort(); // its 30 days ended while it was open
+      }, options.beatMs ?? BEAT_MS);
       for await (const event of events) {
         if (!response.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`)) await once(response, "drain", { signal: controller.signal });
       }
@@ -217,22 +221,27 @@ export async function startWeb(options: WebOptions) {
     const used = token ? signIn.use(token) : undefined;
     if (!used) throw new Refused(401, "Sign in first.");
     if (used.noted) cookie(token!, SESSION_MS);
+    /** For after a body has arrived, which can take minutes: the browser may have been signed out meanwhile. */
+    const still = <T>(body: T): T => {
+      if (!signIn.use(token!)) throw new Refused(401, "Sign in first.");
+      return body;
+    };
 
     if (route === "GET /api/session") return {};
     if (route === "POST /api/sign-out") {
-      const { everywhere } = await readJson(request, z.object({ everywhere: z.boolean() }));
+      const { everywhere } = still(await readJson(request, z.object({ everywhere: z.boolean() })));
       signOut(everywhere ? undefined : used.browser.id);
       cookie("", 0);
       return {};
     }
     if (route === "POST /api/call") {
-      const { method, args } = await readJson(request, z.object({ method: z.string().max(50), args: z.array(z.unknown()).max(5) }), MAX_CALL_BYTES);
+      const { method, args } = still(await readJson(request, z.object({ method: z.string().max(50), args: z.array(z.unknown()).max(5) }), MAX_CALL_BYTES));
       return call(method, args);
     }
     if (route === "POST /api/document") {
       const kind = documentKind(url.searchParams.get("kind") ?? "");
       if (!kind) throw new Refused(400, "That kind of file cannot be read.");
-      return { value: await documentText(await readBody(request, MAX_DOCUMENT_BYTES), kind) };
+      return { value: await documentText(still(await readBody(request, MAX_DOCUMENT_BYTES)), kind) };
     }
     if (route === "GET /api/events") return watch(request, response, url, used.browser.id);
     throw new Refused(404, "Not found.");
