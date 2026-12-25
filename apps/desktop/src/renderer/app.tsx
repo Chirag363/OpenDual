@@ -135,7 +135,9 @@ export function App({ api }: { api: DesktopApi }) {
       if (!current) return;
       setProfiles(items);
       // A remembered counterpart that was removed falls back to the default Dual. An archived one opens read-only.
-      if (!items.some((item) => item.id === who)) setWho(DEFAULT_COUNTERPART_ID);
+      if (items.some((item) => item.id === who)) return;
+      setWho(DEFAULT_COUNTERPART_ID);
+      setProblem(""); // its chats could not be found either
     }).catch(() => {});
     return () => { current = false; };
   }, [api, attempt, who]);
