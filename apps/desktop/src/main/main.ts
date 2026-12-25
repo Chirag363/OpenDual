@@ -8,7 +8,7 @@ import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
 import { webLink } from "@opendual/protocol/web-link";
 import { Credentials } from "./credentials.ts";
-import { diagnosticsReport } from "./diagnostics.ts";
+import { diagnosticsReport } from "../shared/diagnostics.ts";
 import { Feed } from "./feed.ts";
 import { checkKeyFile, RemoteHost } from "./remote.ts";
 import { PhoneAccess } from "./phone.ts";
@@ -98,7 +98,7 @@ async function start() {
       service.phone().catch(() => undefined),
     ]);
     const report = diagnosticsReport({
-      version: current.version, versions: process.versions, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
+      version: app.getVersion(), runtime: `Electron ${process.versions.electron} · Chrome ${process.versions.chrome} · Node ${process.versions.node}`, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
       host: current, settings, credential, apps, phone: phoneState,
     });
     clipboard.writeText(report);

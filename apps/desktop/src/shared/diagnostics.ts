@@ -1,10 +1,11 @@
 import type { Settings } from "@opendual/protocol";
-import type { AppsState, CredentialState, PhoneState } from "../shared/bridge.ts";
-import { isLocal, presetOf } from "../shared/model-setup.ts";
+import type { AppsState, CredentialState, PhoneState } from "./bridge.ts";
+import { isLocal, presetOf } from "./model-setup.ts";
 
 export interface DiagnosticsInput {
   version: string;
-  versions: { electron?: string; chrome?: string; node?: string };
+  /** What the app itself runs on, as one line. */
+  runtime: string;
   os: string;
   home: string;
   host: { running: boolean; error?: string };
@@ -26,6 +27,8 @@ export function redact(text: string, home: string): string {
     result = result.replace(new RegExp(pattern + String.raw`(?![\w-])`, "gi"), "~");
   }
   return result
+    // Another computer's home folders, such as a server's.
+    .replace(/(?:[a-z]:)?[\\/]+(?:home|users)[\\/]+[^\\/\s"':,;]+/gi, "~")
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
     .replace(/\b[a-z][\w+.-]*:\/\/[^\s/?#]+[^\s?#]*([?#]\S*)?/gi, "<server>")
     .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, "<ip>")
@@ -58,7 +61,7 @@ export function diagnosticsReport(input: DiagnosticsInput): string {
   const clean = (error: string) => redact(error, input.home);
   const lines = [
     "OpenDual diagnostics",
-    `App: ${input.version} · Electron ${input.versions.electron ?? "?"} · Chrome ${input.versions.chrome ?? "?"} · Node ${input.versions.node ?? "?"}`,
+    `App: ${input.version} · ${input.runtime}`,
     `System: ${input.os}`,
     `Host: ${input.host.running ? "running" : `not running${input.host.error ? ` (${clean(input.host.error)})` : ""}`}`,
   ];
