@@ -110,5 +110,5 @@ export const skipped = {
   "daily-limit": "Skipped because its bot used up its daily tokens",
   "previous-active": "Skipped because the previous request was still in progress",
   "counterpart-limit": "This bot reached its daily limit",
-  "host-limit": "This computer reached its daily limit",
+  "host-limit": "OpenDual reached its daily limit",
 };

@@ -486,7 +486,7 @@ function Model({ name, server, api, settings, saving, back, later, save }: {
         <button type="button" className="link-button" onClick={() => void api.openLink(preset.keys!).catch(() => {})}>{new URL(preset.keys).hostname}</button>.
         It is {server ? "kept on the server, where only OpenDual can read it," : "encrypted on this computer"} and sent only to {preset.name}.</p>}
       {kind === "key" && preset.hint && <p className="settings-note">{preset.hint}</p>}
-      {kind === "local" && <p className="settings-note">Open {preset.name.replace(" (on this computer)", "")} and download a model in it first.</p>}
+      {kind === "local" && <p className="settings-note">Open {preset.name} and download a model in it first.</p>}
       {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}
     </fieldset>
     <p role="status" className={check && !check.ok ? "inline-error" : "key-state"}>{connecting ? "Connecting…" : check && <>{check.text}{check.next && <><br />{check.next}</>}</>}</p>

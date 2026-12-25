@@ -467,7 +467,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                         <optgroup key={group.id} label={group.label}>
                           {presets.filter((preset) => groupOf(preset) === group.id).map((preset) => (
                             <option key={preset.id} value={preset.id}>
-                              {preset.name.replace(" (on this computer)", "")}
+                              {preset.name}
                             </option>
                           ))}
                           {group.id === "subscription" && <option disabled>Claude subscription (not allowed by Anthropic)</option>}

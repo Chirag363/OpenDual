@@ -18,7 +18,7 @@ export function ProviderPicker({ value, pick, press, only }: { value: string; pi
         {presets.filter((preset) => groupOf(preset) === id).map((preset) => <label key={preset.id} onClick={(event) => { if (event.detail > 0) press?.(preset.id); }}>
           <input type="radio" name={name} value={preset.id} checked={preset.id === value} onChange={() => pick(preset.id)} />
           <Logo id={preset.id} name={preset.name} {...(preset.id === "custom" && { icon: Server })} />
-          <span>{preset.name.replace(" (on this computer)", "")}</span>
+          <span>{preset.name}</span>
         </label>)}
         {id === "subscription" && <label>
           <input type="radio" name={name} disabled />
