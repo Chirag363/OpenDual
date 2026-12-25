@@ -35,5 +35,12 @@ jobs:
       - run: docker compose -f deploy/docker/compose.yaml up -d --wait --wait-timeout 120
       # Loaded only when the owner reports a bad answer, so a file missing from the image would not stop the start.
       - run: docker compose -f deploy/docker/compose.yaml exec -T host node -e 'import("/app/apps/host/evals/capture.ts")'
+      # The page is there, and a code from the terminal signs a browser in once.
+      - run: |
+          curl -fsS http://localhost:45434/ | grep -F '<div id="root">'
+          code=$(docker compose -f deploy/docker/compose.yaml exec -T web opendual-web link | sed -n 's/.*#code=//p')
+          sign_in() { curl -sS -o /dev/null -w '%{http_code}' -H 'Sec-Fetch-Site: same-origin' --json "{\"code\":\"$code\"}" http://localhost:45434/api/sign-in; }
+          test "$(sign_in)" = 200
+          test "$(sign_in)" = 403
       - if: failure()
         run: docker compose -f deploy/docker/compose.yaml logs

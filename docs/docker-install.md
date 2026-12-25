@@ -1,6 +1,6 @@
 # Run OpenDual on a server with Docker
 
-This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with two commands, then set it up from the desktop app.
+This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with two commands, then set it up from the desktop app or [in your browser](#use-it-in-your-browser).
 
 **The image is not published yet.** Until it is, [build it yourself](#build-the-image-yourself) in place of step 1.
 
@@ -8,7 +8,7 @@ You need:
 
 - A Linux server, x86-64 or ARM, with 1 GB of memory or more and 3 GB of free disk space.
 - Docker 25 or newer, with Compose. To install it, follow [Docker's own steps](https://docs.docker.com/engine/install/) for your server.
-- SSH access to the server, and the OpenDual desktop app on your computer.
+- SSH access to the server, and the OpenDual desktop app or a browser on your computer.
 
 ## 1. Start it on the server
 
@@ -17,7 +17,7 @@ curl -fsSLO https://raw.githubusercontent.com/Gatt101/OpenDual/main/deploy/docke
 sudo docker compose up -d
 ```
 
-Keep `compose.yaml`: the commands below run in the folder it is in. To check that OpenDual is running, use `sudo docker compose ps`. `host` and `phone` should both say `healthy`.
+Keep `compose.yaml`: the commands below run in the folder it is in. To check that OpenDual is running, use `sudo docker compose ps`. `host`, `phone` and `web` should all say `healthy`.
 
 ## 2. Set it up from the desktop app
 
@@ -28,13 +28,49 @@ The app reads the server's access token over SSH with `sudo`. If `sudo` asks for
 
 From then on, Settings changes the server while the app is using it: its model, keys, apps, MCP servers, project folder and phones.
 
+## Use it in your browser
+
+You can use OpenDual from Chrome on any computer of yours, without the desktop app. It shows the same screens.
+
+**1. Choose how your browser reaches the server.** With Tailscale, only your own devices can open the address:
+
+1. Install Tailscale on the server itself (not in Docker) and on your computer, and sign in to the same account on both.
+2. On the server, run `sudo tailscale serve --bg 45434`. The first time, it may ask you to turn on HTTPS for your account. It then prints your address, such as `https://my-server.tail1234.ts.net`.
+
+Without Tailscale, run this on your computer instead. The address is then `http://localhost:45434`, for as long as the command runs:
+
+```sh
+ssh -N -L 45434:localhost:45434 you@your-server
+```
+
+**2. Make a sign-in code on the server:**
+
+```sh
+sudo docker compose exec web opendual-web link
+```
+
+**3. Open your address and enter the code.** It works once, for 10 minutes. That browser then stays signed in until you sign out under **Settings → Sign out**, or don't use it for 30 days.
+
+Whoever is signed in is you: they can read your chats, answer approvals and change settings. Don't make a code for someone else, and don't put this address on the open internet with Tailscale Funnel or a public proxy.
+
+To see the browsers that are signed in, or sign them out from the server:
+
+```sh
+sudo docker compose exec web opendual-web browsers
+sudo docker compose exec web opendual-web sign-out all
+```
+
+To get links that open your address and sign in by themselves, put the address in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_WEB_URL=https://my-server.tail1234.ts.net`, and run `sudo docker compose up -d`.
+
+Some things still need the desktop app or the server itself: switching between several servers, and opening the files your bots save.
+
 ## Your phone
 
 Install Tailscale on the server itself (not in Docker) and on your phone, and sign in to the same account on both. Then turn on phone access in the desktop app while it is using the server, and scan the code.
 
 ## What is open to the internet
 
-Nothing. OpenDual listens only on the server's own `127.0.0.1` and, once you turn on phone access, on its Tailscale address. The desktop app connects through SSH. You don't need to open ports 45432 or 45433 in a firewall, and you should not put a public proxy in front of them.
+Nothing. OpenDual listens only on the server's own `127.0.0.1` and, once you turn on phone access, on its Tailscale address. The desktop app connects through SSH, and a browser through Tailscale or SSH. You don't need to open ports 45432, 45433 or 45434 in a firewall, and you should not put a public proxy in front of them.
 
 OpenDual's services run without root rights and can write only to the folders below. A short start-up step runs as root to hand them those folders. The shell tool is off on a server.
 
@@ -42,7 +78,7 @@ OpenDual's services run without root rights and can write only to the folders be
 
 | Folder on the server | What it holds |
 |---|---|
-| `/var/lib/opendual` | Chats, memory, settings, keys, the ChatGPT sign-in and paired phones |
+| `/var/lib/opendual` | Chats, memory, settings, keys, the ChatGPT sign-in, paired phones and signed-in browsers |
 | `/srv/opendual` | The project folders your bots work in |
 
 Keys are kept there unencrypted, in files only root and OpenDual can read. OpenDual runs as account number 10001. If you copy a project into `/srv/opendual` yourself, hand it over so your bots can save in it:
@@ -59,6 +95,8 @@ Back up first, then:
 sudo docker compose pull
 sudo docker compose up -d
 ```
+
+If your `compose.yaml` has no `web` in it, download it again as in step 1 before you update, to use OpenDual in your browser.
 
 To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0`. Betas are only installed this way: an update never moves a server to one.
 

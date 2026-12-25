@@ -8,10 +8,18 @@
 !apps/cli/src
 !apps/companion/package.json
 !apps/companion/src
+# Only to build the page for browsers.
+!apps/desktop/package.json
+!apps/desktop/src
+!apps/desktop/web.html
+!apps/desktop/scripts/build-web.mjs
+!apps/desktop/build/icon.ico
 !apps/host/package.json
 !apps/host/src
 # Saves an answer the owner reports as bad.
 !apps/host/evals/*.ts
+!apps/web/package.json
+!apps/web/src
 !packages/*/package.json
 !packages/*/src
 !deploy/docker/prepare

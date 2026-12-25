@@ -141,6 +141,8 @@ Some things stay on your computer: turning on files, apps, the web or the browse
 
 The first time, OpenDual shows the server's own key for you to accept. If nobody has set the server up yet, setup opens here and asks who you are, what your bots should do and which model to use. Switch between this computer and your servers at the bottom of the sidebar.
 
+A server can also be used in a browser such as Chrome, with the same screens and without the desktop app. [Use it in your browser](docker-install.md#use-it-in-your-browser) shows how to open it. You sign in with a code made on the server, which works once, for 10 minutes. Whoever has the code can act as you, so never share it. **Settings → Sign out** signs out that browser, or every one. In a browser you can't open the files your bots save, and phones are better off with the phone app.
+
 ## Tools, MCP servers and what runs on its own
 
 Tools a Dual has been given run without asking, including ones that send or change things. To limit a bot, turn abilities off in its panel. Its **Activity** tab shows what it did.

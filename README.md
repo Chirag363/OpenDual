@@ -50,7 +50,7 @@ Download the installer from [GitHub Releases](https://github.com/Gatt101/OpenDua
 
 ### Install on a server
 
-Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from one file (the image is not published yet, so for now you build it from this repository), then add the server in the desktop app and set it up there. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
+Run OpenDual on your own server, so automations keep running when your computer is off. With Docker, start it from one file (the image is not published yet, so for now you build it from this repository), then add the server in the desktop app and set it up there, or use it in your browser with the same screens. See [Run OpenDual on a server with Docker](docs/docker-install.md). To install without Docker on Ubuntu 24.04, see [Install OpenDual on a VPS](docs/vps-install.md).
 
 ### From source
 
@@ -90,6 +90,15 @@ For a single terminal, run `pnpm chat --direct`. It has no bots: it is a standal
 #### Phone
 
 In the desktop app, open **Settings → Phone**, turn phone access on and choose **Pair a phone**. Run `pnpm mobile` to start the Android app with Expo, then scan the code. The phone and the computer must be on the same network.
+
+#### Browser
+
+```sh
+pnpm host     # terminal 1: the local host
+pnpm web      # terminal 2: builds the page and prints a link that signs you in once
+```
+
+Open the link on the same computer. The page is served to that computer only.
 
 ## Choose your model
 
