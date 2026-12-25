@@ -32,8 +32,13 @@ it("reads limits and credits where a service tells them, and says so where it do
     { id: "opencode", limits: 0, amounts: [], tokens: { today: 0, month: 0 } },
     { id: "ollama", limits: 0, amounts: [], tokens: { today: 0, month: 0 } },
   ]);
-  expect(usage.map(({ note }) => note)).toEqual([null, OLDER, OLDER, expect.stringContaining("cannot read your credits from opencode"), expect.stringContaining("Runs on your computer")]);
+  expect(usage.map(({ note }) => note)).toEqual([null, OLDER, OLDER, expect.stringContaining("cannot read your credits from opencode"), expect.stringContaining("Runs on the same computer as OpenDual")]);
   expect(asked.sort()).toEqual(["https://api.deepseek.com/user/balance Bearer key-of-api.deepseek.com error", "https://openrouter.ai/api/v1/key Bearer key-of-openrouter.ai error"]);
+});
+
+it("speaks plainly of a server it has no name for", async () => {
+  const [usage] = await serviceUsage([{ ...service("custom", "https://models.example/v1"), name: "Custom server" }], { ...spending, rows: [] }, { keyFor: () => undefined, chatGpt: async () => plan });
+  expect(usage?.note).toBe("OpenDual cannot read your credits from this server. These are the tokens OpenDual used.");
 });
 
 it("shows an OpenCode Go plan's limits, and says when the key has no plan", async () => {

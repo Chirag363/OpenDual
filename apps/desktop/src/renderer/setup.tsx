@@ -4,7 +4,7 @@ import { MAX_AREAS, type CounterpartTemplate, type DualState, type ModelOption, 
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
-import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { checkConnection, errorText, groupOf, isLocal, nameInText, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { areaChoices, areaProblem, chosenBots, nameArea, planBot, planFor, setupInput, toggleArea, usesFiles, webBots, type Plan, type PlanBot } from "@opendual/conversation";
 import { RuleFields, VoiceFields } from "./dual.tsx";
 import { FolderPicker } from "./folder.tsx";
@@ -380,7 +380,7 @@ function Model({ name, server, api, settings, saving, back, later, save }: {
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
-  // "Other server" with no address yet would read as OpenAI, so it is remembered apart from the address.
+  // A custom server with no address yet would read as OpenAI, so it is remembered apart from the address.
   const [custom, setCustom] = useState(() => presetOf(settings).id === "custom");
   const preset = custom ? presets.at(-1)! : presetOf(choice);
   const kind = groupOf(preset);
@@ -442,7 +442,7 @@ function Model({ name, server, api, settings, saving, back, later, save }: {
       if (!model) {
         const standard = list.find((item) => item.isDefault);
         if (standard) setChoice((current) => ({ ...current, model: standard.id }));
-        setCheck({ ok: true, text: `Connected to ${preset.name}.`, next: standard ? "Continue with this model, or choose another." : "Now choose a model." });
+        setCheck({ ok: true, text: `Connected to ${nameInText(preset)}.`, next: standard ? "Continue with this model, or choose another." : "Now choose a model." });
         return;
       }
       const result = checkConnection({ provider, baseUrl, model }, { models: list });

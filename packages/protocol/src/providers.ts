@@ -21,7 +21,7 @@ export const presets: Preset[] = [
   { id: "cerebras", name: "Cerebras", provider: "openai-compatible", baseUrl: "https://api.cerebras.ai/v1" },
   { id: "ollama", name: "Ollama (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", hint: "Runs locally. No key needed." },
   { id: "lmstudio", name: "LM Studio (on this computer)", provider: "openai-compatible", baseUrl: "http://localhost:1234/v1", hint: "Runs locally. No key needed." },
-  { id: "custom", name: "Other OpenAI-compatible server", provider: "openai-compatible" },
+  { id: "custom", name: "Custom server", provider: "openai-compatible" },
 ];
 const trim = (url: string | undefined) => url?.replace(/\/+$/, "");
 /** The preset that matches saved settings; an unknown address is a custom server. */

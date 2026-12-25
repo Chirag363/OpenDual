@@ -8,7 +8,7 @@ import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
-import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { checkConnection, errorText, groupOf, nameInText, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { RemoteSection } from "./remote.tsx";
@@ -361,7 +361,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   const local = settings && groupOf(presetOf(settings)) === "local";
   /** The chosen provider's key, next to the provider. A local server seldom needs one. */
   const keyBox = credential && provider !== "codex" && <div className="key-box">
-    <label htmlFor={keyField}>API key for {settings ? presetOf(settings).name : "Anthropic (Claude)"}{local && ", only if it asks for one"}</label>
+    <label htmlFor={keyField}>API key for {settings ? nameInText(presetOf(settings)) : "Anthropic (Claude)"}{local && ", only if it asks for one"}</label>
     <div className="key-row">
       <input id={keyField} type="password" autoComplete="off" value={key}
         placeholder={credential.source === "stored" ? "Saved. Paste a new one to replace it" : credential.source === "environment" ? "Using a key from the environment" : "Paste your key"}
@@ -467,7 +467,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                         <optgroup key={group.id} label={group.label}>
                           {presets.filter((preset) => groupOf(preset) === group.id).map((preset) => (
                             <option key={preset.id} value={preset.id}>
-                              {preset.name.replace(" (on this computer)", "").replace("Other OpenAI-compatible server", "Another server")}
+                              {preset.name.replace(" (on this computer)", "")}
                             </option>
                           ))}
                           {group.id === "subscription" && <option disabled>Claude subscription (not allowed by Anthropic)</option>}

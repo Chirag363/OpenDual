@@ -9,6 +9,9 @@ it("passes when the provider lists the model, or lists none", () => {
   expect(checkConnection(ollama, { models: [] })).toMatchObject({ ok: true });
   expect(checkConnection({ provider: "codex", model: "default" }, { models: [{ id: "gpt-5" }] })).toMatchObject({ ok: true });
   expect(checkConnection(ollama, { models: [{ id: "qwen3" }] })).toMatchObject({ ok: false, next: "Choose a model from the list." });
+  const own = { ...ollama, baseUrl: "https://models.example/v1" };
+  expect(checkConnection(own, { models: [] }).text).toBe("Connected to the server.");
+  expect(checkConnection(own, { models: [{ id: "qwen3" }] }).text).toBe("Connected, but the server does not offer llama3.2.");
 });
 
 it("says what to do next for each kind of failure", () => {
