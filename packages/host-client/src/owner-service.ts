@@ -270,8 +270,10 @@ export function ownerService(host: ShownHost) {
     },
     apps,
     searchApps: (query: unknown) => control("searchApps", query),
-    /** Opens the app's sign-in page in the owner's browser. */
-    /** Answers the accounts there were before, so a new one can be told apart. In one call, because a browser only opens a tab at the click itself. */
+    /**
+     * Opens the app's sign-in page in the owner's browser. Answers the accounts there were before, so a new one can be told
+     * apart. In one call, because a browser only opens a tab at the click itself.
+     */
     async connectApp(slug: unknown) {
       const { connections, error } = await apps();
       if (error) throw new Error(error);
