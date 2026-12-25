@@ -998,7 +998,6 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .settings .settings-search input:hover, .settings .settings-search input:focus-visible { border: 0; box-shadow: none; }
 .settings-search:focus-within { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
 .settings-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
-.settings-group h3::first-letter { text-transform: uppercase; }
 .settings-group h3 { padding: 4px 8px; font-size: 12px; font-weight: 500; color: var(--text-3); }
 .owner-notes { min-height: 200px; margin-top: 12px; }
 

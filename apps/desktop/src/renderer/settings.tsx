@@ -389,8 +389,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         <label className="settings-search"><Search aria-hidden="true" />
           <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
-        {found.map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.label}>
-          <h3>{server && group.label === "This computer" ? server : group.label}</h3>
+        {found.map((group) => ({ ...group, name: group.label !== "This computer" || !server ? group.label : api.signOut ? "Your server" : server })).map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.name}>
+          <h3>{group.name}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
             <Icon aria-hidden="true" />{label}
           </button>)}
@@ -554,7 +554,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               </div>
               <p className="settings-note">Every saved fact and conversation summary, tool results included, is sent to this server to be indexed,
                 and so are your searches, including meeting titles and participants.
-                A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
+                A local server such as Ollama, on the same computer as OpenDual, keeps them there and needs no key. Another server uses the API key saved for it.</p>
               </details>
             </fieldset>}
           </form>

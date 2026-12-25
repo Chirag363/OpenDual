@@ -499,7 +499,7 @@ export function App({ api }: { api: DesktopApi }) {
           {empty ? <div className="empty-view">
             <Avatar profile={me} size={48} />
             <h2>What should {name} work on?</h2>
-            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It works on this computer and remembers what matters."}</p>
+            <p>{me?.responsibilities.length ? `${name} handles: ${me.responsibilities.join(", ").toLowerCase()}.` : "It takes on your work and remembers what matters."}</p>
             {!archived && <div className="starters">
               {startersFor(me, workspace?.own === false, templates).map((text) => <button type="button" key={text} onClick={() => { updateDraft(text); composer.current?.focus(); }}>{text}<ArrowUpRight aria-hidden="true" /></button>)}
             </div>}

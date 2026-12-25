@@ -274,7 +274,7 @@ function ScheduleForm({ api, profiles, who, selected, zone, editing, saved, canc
           <label className="switch-row">Let it read and save project files<input type="checkbox" role="switch" className="switch" checked={saves && canSave} disabled={!canSave} onChange={(event) => setSaves(event.target.checked)} /></label>
           {!canSave && <p className="settings-note">Turn on the project folder for {person?.name} under Abilities first.</p>}
           <p className="routine-note">{saves && canSave ? "Name the folder to save in above. The automation can read and save project files automatically."
-            : "Drafts use this chat without opening apps or files."} If this computer is off, missed times become one {saves && canSave ? "request" : "draft"} when it comes back online.</p>
+            : "Drafts use this chat without opening apps or files."} If OpenDual is off, missed times become one {saves && canSave ? "request" : "draft"} when it comes back online.</p>
         </>}
       {error && <p role="alert" className="inline-error">{error}</p>}
       <div className="routine-bar"><button type="button" className="quiet-button" onClick={cancel}>Cancel</button>
@@ -363,8 +363,8 @@ export function Routines({ api, profiles, who, selected, zone, dismiss, open, su
           <button type="button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
         </div>
         <span className="icon-badge routine-limit-info" role="img"
-          title="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per bot and 100 across this computer."
-          aria-label="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per bot and 100 across this computer.">
+          title="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per bot and 100 across all bots."
+          aria-label="Scheduled drafts and app events share a rolling 24-hour limit of 24 requests per bot and 100 across all bots.">
           <Info aria-hidden="true" />
         </span>
         <button className="button button-primary" onClick={() => setCreating(true)}>New automation</button>

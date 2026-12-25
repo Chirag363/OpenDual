@@ -71,8 +71,8 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
           <button type="button" className="button button-line" disabled={Boolean(busy)}
             onClick={() => void act("restart", async () => { setHost(await api.restartHost()); again((count) => count + 1); })}>
             {busy === "restart" ? "Restarting" : "Restart"}</button>)}
-        {row("model", "Model", !settings ? host?.running === false ? "Restart OpenDual to check it" : "Checking"
-          : `${presetOf(settings).name}, ${settings.model === "default" && settings.provider === "codex" ? "automatic model" : settings.model}`,
+        {row("model", "Model", !settings ? host?.running === false ? "Can be checked once OpenDual runs" : "Checking"
+          : `${presetOf(settings).name.replace("this computer", server ?? "this computer")}, ${settings.model === "default" && settings.provider === "codex" ? "automatic model" : settings.model}`,
           settings?.provider === "codex" ? chatGpt.status && Boolean(chatGpt.status.signedIn) : check && !check.testing ? check.ok : undefined,
           settings && settings.provider !== "codex" && <button type="button" className="button button-line" disabled={check?.testing} onClick={() => void test(settings)}>Test connection</button>)}
         {row("phone", "Phone", !phone ? "Checking" : !phone.enabled ? "Off"

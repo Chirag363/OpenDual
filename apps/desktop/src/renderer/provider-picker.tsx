@@ -5,7 +5,7 @@ import { groupOf, presets, type PresetGroup } from "../shared/model-setup.ts";
 import { Logo } from "./logo.tsx";
 
 const groups: { id: PresetGroup; label: string }[] = [
-  { id: "subscription", label: "Subscriptions" }, { id: "key", label: "API keys" }, { id: "local", label: "On this computer" },
+  { id: "subscription", label: "Subscriptions" }, { id: "key", label: "API keys" }, { id: "local", label: "Local models" },
 ];
 
 /** `only` shows one group, for a screen that already asked how. `press` is a click or tap, not a move with the arrow keys. */

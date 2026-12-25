@@ -373,6 +373,7 @@ const kinds: { id: PresetGroup; name: string; detail: string }[] = [
   { id: "key", name: "An API key", detail: "From Anthropic, OpenAI, Google and others. You pay them for what you use. Everything in OpenDual works." },
   { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
 ];
+const serverModel: typeof kinds[number] = { id: "local", name: "A model on your server", detail: "With Ollama or LM Studio, installed there. Free, and your chats stay on it. Needs a capable server." };
 
 function Model({ name, server, api, settings, saving, back, later, save }: {
   name?: string; /** OpenDual runs on a server, not here. */ server: boolean; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
@@ -460,13 +461,13 @@ function Model({ name, server, api, settings, saving, back, later, save }: {
     <fieldset disabled={busy}>
       <legend className="sr-only">Where the model comes from</legend>
       <div className="setup-kinds">
-        {kinds.map(({ id, name, detail }) => <label key={id} onClick={(event) => { if (id === "subscription" && event.detail > 0 && !busy) chatGpt.choose(); }}>
+        {kinds.map((item) => server && item.id === "local" ? serverModel : item).map(({ id, name, detail }) => <label key={id} onClick={(event) => { if (id === "subscription" && event.detail > 0 && !busy) chatGpt.choose(); }}>
           <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "subscription" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
           <span><strong>{name}</strong><span>{detail}</span>
             {id === "subscription" && chatGpt.status?.signedIn && <em>Connected</em>}</span>
         </label>)}
       </div>
-      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} />}
+      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} server={server ? "your server" : undefined} />}
       {kind !== "subscription" && <ProviderPicker value={preset.id} pick={pick} only={kind} />}
       {kind !== "subscription" && <div className="settings-grid">
         {custom && <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
