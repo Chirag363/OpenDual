@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,6 +11,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { readToken } from "../src/config.ts";
 import { startHost } from "../src/host.ts";
 import { SqliteStore } from "../src/sqlite-store.ts";
+
+// Reports go out every few seconds in real life.
+vi.mock("node:timers/promises", async (load) => {
+  const real = await load<typeof import("node:timers/promises")>();
+  return { ...real, setTimeout: (ms: number, ...rest: [undefined, object?]) => real.setTimeout(ms === 10_000 || ms === 15_000 ? 50 : ms, ...rest) };
+});
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -25,6 +32,10 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
     meeting: undefined as string | undefined,
     question: undefined as { question_id: string; question: string; answering_for?: { person: string; limits: string } } | undefined,
     messages: [] as string[],
+    /** The list of tasks, with what people said about each that the agent has not heard yet. */
+    tasks: [] as Array<{ task_id: string; title: string; worker?: string; private: boolean; status: string; log: string[]; messages: string[]; result?: Args }>,
+    /** OpenMeet cannot be reached for the end of a task. */
+    down: false,
     captions: [{ at: 65, speaker: "Sam", text: "We ship on Friday." }],
     /** What the agent said or wrote, in order. */
     said: [] as Array<{ tool: string } & Args>,
@@ -32,6 +43,8 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
     left: false,
   };
   const here = () => state.meeting ? { in_meeting: true, meeting_id: state.meeting } : { in_meeting: false };
+  const task = ({ task_id: id }: Args) => state.tasks.find((item) => item.task_id === id)!;
+  const news = (item: (typeof state.tasks)[number]) => ({ task_id: item.task_id, status: item.status, messages: item.messages.splice(0) });
   const tools: Record<string, { input?: string[]; run: (args: Args) => Promise<object> | object }> = {
     join_meeting: { input: ["meeting_url"], run: () => { state.meeting = "m1"; return { ...here(), status: "joining" }; } },
     leave_meeting: { run: async () => {
@@ -43,6 +56,7 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
       if (state.left) throw new Error("You were not in that meeting");
       return { captions: state.captions, status: "failed", reason: "timeout_exceeded_waiting_room" };
     } },
+    get_decisions: { run: () => ({ decisions: [{ text: "Ship on Friday" }] }) },
     wait_for_question: { input: ["seconds"], run: async () => {
       for (let wait = 0; wait < 10 && !state.question && !state.messages.length; wait++) await new Promise((resolve) => setTimeout(resolve, 10));
       return { question: null, ...here(), recent_captions: state.captions, ...state.question, messages: state.messages.splice(0) };
@@ -54,6 +68,19 @@ async function fakeOpenMeet({ current = true, port = 0 } = {}) {
       return { status: "queued" };
     } },
     message_operator: { input: ["text"], run: (args) => { state.said.push({ tool: "message_operator", ...args }); return { sent: true }; } },
+    report_task: { input: ["title", "request", "private", "request_id", "worker"], run: ({ title, worker, private: held }) => {
+      state.tasks.push({ task_id: `t${state.tasks.length + 1}`, title, worker, private: held, status: "running", log: [], messages: [] } as (typeof state.tasks)[number]);
+      return news(state.tasks.at(-1)!);
+    } },
+    update_task: { input: ["task_id", "progress"], run: (args) => {
+      if (args.progress) task(args).log.push(String(args.progress));
+      return news(task(args));
+    } },
+    finish_task: { input: ["task_id", "result", "failed", "private"], run: (args) => {
+      if (state.down) throw new Error("Not now");
+      if (task(args).status === "running") Object.assign(task(args), { status: args.failed ? "failed" : "done", result: args });
+      return news(task(args));
+    } },
   };
   const server = createServer(async (request, response) => {
     let body = "";
@@ -110,7 +137,7 @@ async function dual(dataDir: string, brain: Brain) {
   return {
     host, provider, api,
     send: (event: object) => api<Run>("presence/events", { presence: { kind: "desktop", name: "Test", can: ["text", "owner"] }, event }),
-    chats: () => api<Conversation[]>("conversations"),
+    chats: (bot?: string) => api<Conversation[]>(`conversations${bot ? `?counterpartId=${bot}` : ""}`),
     runs: (chat: string) => api<Run[]>(`conversations/${chat}/runs`),
     replies: async (chat: string) => (await api<Array<{ role: string; text: string }>>(`conversations/${chat}/messages`)).filter(({ role }) => role === "assistant").map(({ text }) => text),
   };
@@ -192,6 +219,7 @@ it("asks the owner before work from a meeting changes anything, and has what it 
       expect(tools).not.toContain("openmeet__request_to_speak");
       if (last) return say("**Done** looking.");
       if (said.includes("time")) return call({ name: "current_time", input: {} });
+      if (said.includes("decide")) return call({ name: "openmeet__get_decisions", input: {} });
       return call(said.includes("Save") ? { name: "write_note", input: { text: "From Sam" } } : { name: "read_notes", input: {} });
     }
     return say("?");
@@ -206,12 +234,17 @@ it("asks the owner before work from a meeting changes anything, and has what it 
   await until(() => openmeet.state.said.length === 4 || undefined);
   expect(spoken()).toContainEqual(["**Done** looking.", undefined, false]);
 
-  openmeet.set({ question: { question_id: "q3", question: "Save this" } });
+  // It needs no approval to look at earlier meetings, but people here may not have been in them.
+  openmeet.set({ question: { question_id: "q3", question: "What did we decide before?" } });
+  await until(() => openmeet.state.said.length === 6 || undefined);
+  expect(spoken().filter(([text, , held]) => text === "**Done** looking." && held)).toHaveLength(2);
+
+  openmeet.set({ question: { question_id: "q4", question: "Save this" } });
   const [chat] = await app.chats();
   const approval = await until(async () => (await app.api<Approval[]>(`conversations/${chat!.id}/approvals`)).find(({ status }) => status === "pending"));
   expect(approval).toMatchObject({ tool: "write_note", input: { text: "From Sam" } });
   await app.send({ type: "approval.answer", approvalId: approval.id, decision: "reject" });
-  await until(() => openmeet.state.said.length === 6 || undefined);
+  await until(() => openmeet.state.said.length === 8 || undefined);
 });
 
 it("keeps private messages private, stays quiet after stop, and says so when it cannot answer", async () => {
@@ -316,4 +349,100 @@ it("asks before a bot doing a part for another writes in a meeting, and when the
   await app.send({ type: "owner.message", conversationId: part!.conversationId, text: "ok, go on" });
   await refuse();
   expect(meet.state.said).toEqual([]);
+});
+
+it("gives work to the owner's bots, which ask before they change anything, and keeps OpenMeet's list up to date", async () => {
+  const openmeet = await fakeOpenMeet();
+  let finish = () => {};
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  const app = await dual(await folder(openmeet.url), ({ system, said, tools, last }) => {
+    if (system.includes(live)) {
+      const asked = said.split(/<(?:question|message)>\n/)[1]!.split("\n")[0]!;
+      if (asked === "Tickets please") {
+        expect(system).toContain("- Tidy: Ticket organizer.");
+        expect(tools).toEqual(["hand_off", "give_to_bot"]);
+        return last ? say("I'll have Tidy write them down.") : call({ name: "give_to_bot", input: { bot: "Tidy", title: "Write the tickets", task: "Write three tickets" } });
+      }
+      if (asked === "Privately") return last ? say("Tidy looks.") : call({ name: "give_to_bot", input: { bot: "Tidy", title: "Budget check", task: "Look at the budget" } });
+      if (asked === "Make it four") return last ? say("Four it is.") : call({ name: "change_work", input: { title: "Write the tickets", change: "Four tickets" } });
+      if (asked === "Stop the budget") return last ? say("Stopped.") : call({ name: "stop_work", input: { title: "Budget check" } });
+      // What the operator asked for privately is not in a prompt whose reply everyone hears.
+      return say(`${system.includes("Budget check")} ${system.includes('- "Write the tickets" (Tidy): Waiting for the owner')}`);
+    }
+    expect(system).toContain(background);
+    expect(system).toContain("You are Tidy");
+    expect(tools).toContain("remember");
+    expect(tools).not.toContain("give_to_bot");
+    if (said.includes("Look at the budget")) return async () => { await held; return { text: "Fine." }; };
+    if (last) return say(said.includes("Four tickets") ? "Four are written." : "Three are written.");
+    return call({ name: "remember", input: { fact: "Tickets" } });
+  });
+  const tidy = randomUUID();
+  await app.api("counterparts", { id: tidy, name: "Tidy", templateId: "ticket-organizer", templateVersion: 1 });
+  openmeet.set({ meeting: "m1", question: { question_id: "q1", question: "Tickets please" } });
+  const [task] = await until(() => openmeet.state.tasks.length ? openmeet.state.tasks : undefined);
+  expect(task).toMatchObject({ title: "Write the tickets", worker: "Tidy", private: false });
+  const chat = await until(async () => (await app.chats(tidy)).find(({ title }) => title === "From a meeting: Write the tickets"));
+  const pending = () => until(async () => (await app.api<Approval[]>(`conversations/${chat.id}/approvals`)).find(({ status }) => status === "pending"));
+  const approval = await pending();
+  expect(approval).toMatchObject({ tool: "remember", counterpart: { name: "Tidy" } });
+  await until(() => task!.log.includes("Waiting for the owner's yes in OpenDual") || undefined);
+  await until(() => openmeet.state.said.length === 1 || undefined);
+  expect(openmeet.state.said[0]).toMatchObject({ text: "I'll have Tidy write them down.", question_id: "q1" });
+
+  openmeet.set({ question: { question_id: "q2", question: "How is it going?" }, messages: [] });
+  await until(() => openmeet.state.said.length === 2 || undefined);
+  expect(openmeet.state.said[1]!.text).toBe("false true");
+  // A change from the call: the result comes from the run that made it, and only from that one.
+  openmeet.set({ question: { question_id: "q3", question: "Make it four" } });
+  await until(async () => (await app.runs(chat.id)).length === 2 || undefined);
+  await app.send({ type: "approval.answer", approvalId: approval.id, decision: "approve" });
+  await app.send({ type: "approval.answer", approvalId: (await pending()).id, decision: "approve" });
+  await until(() => task!.result);
+  expect(task).toMatchObject({ status: "done", result: { result: "Four are written.", private: true } });
+  await until(() => openmeet.state.said.length === 4 || undefined);
+  expect(openmeet.state.said.at(-1)).toMatchObject({ tool: "request_to_speak", text: "Four are written.", private: true });
+
+  // Private work, stopped by its owner.
+  openmeet.set({ messages: ["Privately"] });
+  const quiet = await until(() => openmeet.state.tasks[1]);
+  expect(quiet.private).toBe(true);
+  openmeet.set({ question: { question_id: "q4", question: "Anything else?" } });
+  await until(() => openmeet.state.said.find(({ question_id: id }) => id === "q4"));
+  expect(openmeet.state.said.at(-1)!.text).toBe("false false");
+  openmeet.set({ messages: ["Stop the budget"] });
+  await until(() => quiet.status === "failed" || undefined);
+  expect(quiet.result).toMatchObject({ result: "It was stopped." });
+  finish();
+});
+
+it("reports slow work of its own, hears a stop from OpenMeet, and reports after a restart and an outage", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const openmeet = await fakeOpenMeet();
+  const dataDir = await folder(openmeet.url);
+  const brain: Brain = ({ system, said, last }) => {
+    if (system.includes(live)) return last ? say("On it.") : call({ name: "hand_off", input: { task: `Slow: ${said.split("<question>\n")[1]!.split("\n")[0]}` } });
+    return last ? say("Saved.") : call({ name: "write_note", input: { text: "x" } });
+  };
+  const first = await dual(dataDir, brain);
+  openmeet.set({ meeting: "m1", question: { question_id: "q1", question: "One" } });
+  const one = await until(() => openmeet.state.tasks[0]);
+  expect(one).toMatchObject({ title: "Slow: One", private: false });
+  expect(one.worker).toBeUndefined();
+  one.status = "stopped";
+  const [chat] = await first.chats();
+  const work = async (app: typeof first) => (await app.runs(chat!.id)).filter(({ origin }) => origin.type === "hand_off");
+  await until(async () => (await work(first))[0]?.outcome === "stopped" || undefined);
+
+  openmeet.set({ question: { question_id: "q2", question: "Two" } });
+  const two = await until(() => openmeet.state.tasks[1]);
+  await first.host.close();
+  openmeet.set({ down: true });
+  const second = await dual(dataDir, brain);
+  await until(async () => (await work(second))[1]?.outcome === "done" || undefined); // taken up where it was
+  await until(() => openmeet.state.said.find(({ text }) => text === "Saved."));
+  expect(two.status).toBe("running");
+  openmeet.set({ down: false, meeting: undefined }); // the call is over by now
+  await until(() => two.status === "done" || undefined);
+  expect(two.result).toMatchObject({ result: "Saved.", failed: false });
 });
