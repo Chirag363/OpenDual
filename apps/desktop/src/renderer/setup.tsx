@@ -234,7 +234,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           {actions(proceed())}
         </section>}
 
-        {step === "model" && <Model name={name} api={api} settings={settings} saving={busy} back={() => back?.()}
+        {step === "model" && <Model name={name} server={computer !== null} api={api} settings={settings} saving={busy} back={() => back?.()}
           later={() => { skipModel(true); forward(); }}
           save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); forward(); } })} />}
 
@@ -374,8 +374,8 @@ const kinds: { id: PresetGroup; name: string; detail: string }[] = [
   { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
 ];
 
-function Model({ name, api, settings, saving, back, later, save }: {
-  name?: string; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
+function Model({ name, server, api, settings, saving, back, later, save }: {
+  name?: string; /** OpenDual runs on a server, not here. */ server: boolean; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
@@ -483,7 +483,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
       </div>}
       {needsKey && preset.keys && !keyed && <p className="settings-note">Create a key at{" "}
         <button type="button" className="link-button" onClick={() => void api.openLink(preset.keys!).catch(() => {})}>{new URL(preset.keys).hostname}</button>.
-        It is encrypted on this computer and sent only to {preset.name}.</p>}
+        It is {server ? "kept on the server, where only OpenDual can read it," : "encrypted on this computer"} and sent only to {preset.name}.</p>}
       {kind === "key" && preset.hint && <p className="settings-note">{preset.hint}</p>}
       {kind === "local" && <p className="settings-note">Open {preset.name.replace(" (on this computer)", "")} and download a model in it first.</p>}
       {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}

@@ -67,7 +67,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
     <fieldset>
       <legend>Status</legend>
       <ul className="status-list">
-        {row("host", "OpenDual", !host ? "Checking" : host.running ? `Running on ${server ?? "this computer"}, version ${host.version}` : "Not running", host?.running,
+        {row("host", "OpenDual", !host ? "Checking" : host.running ? `Running on ${server ?? "this computer"}${host.version ? `, version ${host.version}` : ""}` : "Not running", host?.running,
           <button type="button" className="button button-line" disabled={Boolean(busy)}
             onClick={() => void act("restart", async () => { setHost(await api.restartHost()); again((count) => count + 1); })}>
             {busy === "restart" ? "Restarting" : "Restart"}</button>)}

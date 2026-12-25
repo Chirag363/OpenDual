@@ -101,7 +101,7 @@ export function AppsSection({ api, server }: { api: DesktopApi; server?: string 
     <div className="apps">
       <fieldset>
         <legend>Apps</legend>
-        {server && <p className="settings-note">These are {server}'s own apps, separate from this computer's.</p>}
+        {server && <p className="settings-note">These are {server}'s own apps{!api.signOut && ", separate from this computer's"}.</p>}
         <p className="settings-note">Sign in once, then choose which bots can use it.</p>
         <label className="settings-search catalog-search"><Search aria-hidden="true" />
           <input type="search" aria-label="Search apps" placeholder={`Search ${catalogApps.size} apps, for example Dropbox`} maxLength={100} value={query}

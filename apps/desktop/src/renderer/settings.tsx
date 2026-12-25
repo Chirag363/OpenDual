@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -21,7 +21,7 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { TimeZoneField } from "./time-zone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance";
+export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -43,13 +43,17 @@ const groups: { label: string; sections: Section[] }[] = [
   { label: "This app", sections: [
     { id: "remote", label: "Server", icon: Server, keywords: "remote vps ssh host another computer connect tailscale" },
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
+    { id: "sign-out", label: "Sign out", icon: LogOut, keywords: "log out browser session leave" },
   ] },
 ];
-/** The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. */
-export function matching(query: string, evals = false): typeof groups {
+/**
+ * The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. A browser
+ * signs in and out of the one server it shows; the app chooses between servers instead.
+ */
+export function matching(query: string, evals = false, browser = false): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return groups.map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
-    (evals || id !== "evals") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
+    (evals || id !== "evals") && id !== (browser ? "remote" : "sign-out") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -57,6 +61,31 @@ const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
   { id: "light", label: "Light", icon: Sun },
   { id: "dark", label: "Dark", icon: Moon },
 ];
+
+function SignOutSection({ api }: { api: DesktopApi }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function leave(everywhere: boolean) {
+    setBusy(true);
+    setProblem("");
+    try {
+      await api.signOut?.(everywhere); // the sign-in page takes over from here
+    } catch (error) {
+      setProblem(errorText(error, "Could not sign out."));
+      setBusy(false);
+    }
+  }
+  return <fieldset disabled={busy}>
+    <legend>Sign out</legend>
+    <p className="settings-note">Your bots keep working. To sign in again you need a new code from the server.</p>
+    <div className="status-actions">
+      <button type="button" className="button button-line" onClick={() => void leave(false)}>Sign out</button>
+      <button type="button" className="quiet-button" onClick={() => void leave(true)}>Sign out every browser</button>
+    </div>
+    {problem && <p className="inline-error" role="alert">{problem}</p>}
+    <p className="settings-note">A browser you don't use for 30 days is signed out by itself. Phones and the desktop app are not affected.</p>
+  </fieldset>;
+}
 
 function FolderSection({ api }: { api: DesktopApi }) {
   const [folder, setFolder] = useState<FolderStatus>();
@@ -161,7 +190,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     return () => { current = false; };
   }, [api]);
   const [evals, setEvals] = useState(false);
-  const found = matching(query, evals);
+  const found = matching(query, evals, Boolean(api.signOut));
 
   useEffect(() => {
     let current = true;
@@ -386,6 +415,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         </>}
         {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
+        {tab === "sign-out" && <SignOutSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <><UsageSection api={api} /><SpendingSection api={api} /></>}
         {tab === "status" && <StatusSection api={api} server={server} />}

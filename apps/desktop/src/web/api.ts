@@ -1,0 +1,142 @@
+// What the screens ask when they run in a browser tab. apps/web answers, on the server OpenDual runs on.
+import type { StreamEvent } from "@opendual/protocol";
+import { webLink } from "@opendual/protocol/web-link";
+import { channels, type DesktopApi, type FeedStatus } from "../shared/bridge.ts";
+import { diagnosticsReport } from "../shared/diagnostics.ts";
+
+const RETRY_MS = 1_000;
+/** What the screens call the server, wherever they name it. */
+const SERVER = "your server";
+
+/** The one chat whose events are shown, and the last one received. */
+interface Watched { id: string; after: number; source?: EventSource; retry?: ReturnType<typeof setTimeout> }
+
+async function answerTo(path: string, init?: RequestInit): Promise<{ status: number; body: { value?: unknown; open?: string } }> {
+  const response = await fetch(path, init).catch(() => { throw new Error("OpenDual can't be reached. Check your connection."); });
+  const body = await response.json().catch(() => ({})) as { value?: unknown; open?: string; error?: string };
+  if (!response.ok && response.status !== 401) throw new Error(body.error ?? "OpenDual can't be reached right now.");
+  return { status: response.status, body };
+}
+
+const post = (path: string, value: unknown) => answerTo(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+
+/** Whether this browser is signed in. */
+export const signedIn = async () => (await answerTo("/api/session")).status === 200;
+
+export async function signIn(code: string): Promise<void> {
+  await post("/api/sign-in", { code });
+}
+
+/** `signedOut` is called when this browser is no longer signed in, whoever ended it. */
+export function webApi(signedOut: () => void): DesktopApi {
+  async function asked(answer: ReturnType<typeof answerTo>) {
+    const { status, body } = await answer;
+    if (status !== 401) return body;
+    signedOut();
+    throw new Error("Sign in again to go on.");
+  }
+  async function call(method: string, args: unknown[]) {
+    // JSON has no undefined: at the end it would arrive as null, which is not the same as nothing.
+    while (args.length && args.at(-1) === undefined) args = args.slice(0, -1);
+    return asked(post("/api/call", { method, args }));
+  }
+  /** Calls something that opens a sign-in page. The tab is opened at the click, because browsers block one that comes later. */
+  async function callInTab(method: string, args: unknown[]): Promise<unknown> {
+    const tab = window.open("", "_blank");
+    if (!tab) throw new Error("Your browser blocked the sign-in page. Allow pop-ups for this address, then try again.");
+    tab.opener = null; // the page it goes to must not reach this one
+    try {
+      const { value, open } = await call(method, args);
+      const url = webLink(open);
+      if (url) tab.location.replace(url);
+      else tab.close();
+      return value;
+    } catch (error) {
+      tab.close();
+      throw error;
+    }
+  }
+
+  const events = new Set<(event: StreamEvent) => void>();
+  const states = new Set<(status: FeedStatus) => void>();
+  let watched: Watched | undefined;
+  const tell = (chat: Watched, state: FeedStatus["state"]) => {
+    if (watched === chat) for (const listener of states) listener({ conversationId: chat.id, state });
+  };
+  // ponytail: one stream per tab. Without HTTP/2 (an SSH tunnel to localhost), a browser allows six in all, so the
+  // seventh tab waits. Share one stream between tabs if anyone gets there.
+  function connect(chat: Watched): void {
+    const source = new EventSource(`/api/events?${new URLSearchParams({ conversation: chat.id, after: String(chat.after) })}`);
+    chat.source = source;
+    source.onopen = () => tell(chat, "live");
+    source.onmessage = ({ data }: MessageEvent<string>) => {
+      const event = JSON.parse(data) as StreamEvent;
+      if (watched !== chat || event.seq <= chat.after) return;
+      chat.after = event.seq;
+      for (const listener of events) listener(event);
+    };
+    source.onerror = () => {
+      tell(chat, "reconnecting");
+      // It connects again by itself, except after a refusal, such as while OpenDual restarts.
+      if (source.readyState !== EventSource.CLOSED || watched !== chat) return;
+      clearTimeout(chat.retry);
+      chat.retry = setTimeout(() => connect(chat), RETRY_MS);
+    };
+  }
+  const listen = <T>(listeners: Set<T>) => (listener: T) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+
+  const everyCall = Object.fromEntries(Object.keys(channels).map((method) =>
+    [method, async (...args: unknown[]) => (await call(method, args)).value])) as unknown as DesktopApi;
+  const api: DesktopApi = {
+    ...everyCall,
+    // The one server there is: a browser cannot switch to another.
+    remote: async () => ({ active: "server", servers: [{ id: "server", name: SERVER, target: location.host }] }),
+    chooseFolder: async (path) => (await call("setFolder", [path])).value as Awaited<ReturnType<DesktopApi["chooseFolder"]>>,
+    async readDocument(name, bytes) {
+      // Only the kind is sent, not what the file is called.
+      const kind = name.slice(name.lastIndexOf("."));
+      return (await asked(answerTo(`/api/document?${new URLSearchParams({ kind })}`, { method: "POST", body: bytes }))).value as string;
+    },
+    async openLink(value) {
+      const url = webLink(value);
+      if (!url) throw new Error("That link could not be opened.");
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    connectApp: async (slug) => { await callInTab("connectApp", [slug]); },
+    connectChatGpt: () => callInTab("connectChatGpt", []) as ReturnType<DesktopApi["connectChatGpt"]>,
+    copyMessage: (text) => navigator.clipboard.writeText(text),
+    async copyDiagnostics() {
+      const host = await api.status();
+      const settings = host.running ? await api.settings().catch(() => undefined) : undefined;
+      const [credential, apps, phone] = await Promise.all([
+        settings && settings.provider !== "codex" ? api.credential(settings.provider, settings.baseUrl).catch(() => undefined) : undefined,
+        api.apps().catch(() => undefined),
+        api.phone().catch(() => undefined),
+      ]);
+      const report = diagnosticsReport({ version: "in a browser", runtime: navigator.userAgent, os: "a server", home: "", host, settings, credential, apps, phone });
+      await navigator.clipboard.writeText(report);
+      return report;
+    },
+    async watch(id) {
+      if (watched?.id === id) return;
+      clearTimeout(watched?.retry);
+      watched?.source?.close();
+      watched = id === null ? undefined : { id, after: 0 };
+      if (!watched) return;
+      tell(watched, "connecting");
+      connect(watched);
+    },
+    onEvent: listen(events),
+    onStatus: listen(states),
+    setTheme: async () => {}, // the page changed already, and there is no window around it
+    ready: () => {},
+    async signOut(everywhere) {
+      await asked(post("/api/sign-out", { everywhere }));
+      signedOut();
+    },
+  };
+  return api;
+}

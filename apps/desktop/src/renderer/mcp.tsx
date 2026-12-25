@@ -103,7 +103,7 @@ export function McpSection({ api, server: remote }: { api: DesktopApi; server?: 
       <fieldset disabled={Boolean(busy)}>
         <legend>MCP servers</legend>
         <p className="settings-note">Extra tools for your Dual. Adding one restarts OpenDual.
-          {remote && ` These are ${remote}'s own, separate from this computer's.`}</p>
+          {remote && ` These are ${remote}'s own${api.signOut ? "" : ", separate from this computer's"}.`}</p>
         <label className="settings-search catalog-search"><Search aria-hidden="true" />
           <input type="search" aria-label="Search MCP servers" placeholder="Search servers, for example GitHub" maxLength={100} value={query}
             onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>

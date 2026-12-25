@@ -89,7 +89,7 @@ export function PhoneSection({ api, server }: { api: DesktopApi; server?: string
         }} />
       </label>
       <p className="settings-note">{server
-        ? `Encrypted, and carried by Tailscale. Install Tailscale on the server and on your phone first, with the same account. Phones paired with this computer stay with this computer.`
+        ? `Encrypted, and carried by Tailscale. Install Tailscale on the server and on your phone first, with the same account.${api.signOut ? "" : " Phones paired with this computer stay with this computer."}`
         : "Encrypted, straight from your phone to this computer. If Windows asks about your network, allow private networks only."}</p>
       {state?.error && <p className="inline-error">{state.error}</p>}
       {state?.running && <>

@@ -40,7 +40,8 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   usage: () => void;
   /** This computer and the servers saved here; absent until loaded. */
   computers?: RemoteState;
-  switchComputer: (id: string | null) => void;
+  /** Absent in a browser, which shows the one server it signed in to. */
+  switchComputer?: (id: string | null) => void;
   addComputer: () => void;
 }) {
   const using = computers?.servers.find(({ id }) => id === computers.active);
@@ -121,7 +122,7 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
       </nav>
       </div>
       <footer className="sidebar-footer">
-        {!!computers?.servers.length && <div className="computer-switch" role="group" aria-label="Computer">
+        {switchComputer && !!computers?.servers.length && <div className="computer-switch" role="group" aria-label="Computer">
           <button type="button" title="This computer" aria-label="This computer" aria-pressed={!using} onClick={() => switchComputer(null)}><Monitor aria-hidden="true" /></button>
           {computers.servers.map(({ id, name, target }) => <button type="button" key={id} title={`${name} (${target})`} aria-label={name}
             aria-pressed={using?.id === id} onClick={() => switchComputer(id)}><Server aria-hidden="true" /></button>)}

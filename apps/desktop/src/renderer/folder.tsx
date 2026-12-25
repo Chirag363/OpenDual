@@ -36,6 +36,8 @@ export function FolderPicker({ api, folder, changed, disabled }: {
     }
   }
   const own = !folder?.path || folder.own;
+  /** A browser has no window onto the server's disk either. */
+  const typed = folders.length > 0 || Boolean(api.signOut);
   return <>
     <div className="folder-picker">
       <span className="app-icon"><FolderOpen aria-hidden="true" /></span>
@@ -43,11 +45,11 @@ export function FolderPicker({ api, folder, changed, disabled }: {
         <strong>{!folder ? "Loading…" : own ? "OpenDual's own folder" : nameOf(folder.path!)}</strong>
         <small title={folder?.path ?? undefined}>{!folder ? "" : own ? "Empty until something is saved there" : folder.path}</small>
       </span>
-      {folders.length === 0 && <button type="button" className="button button-line" disabled={disabled || busy || !folder} onClick={() => void choose()}>
+      {!typed && <button type="button" className="button button-line" disabled={disabled || busy || !folder} onClick={() => void choose()}>
         {busy ? "Opening…" : own ? "Choose a folder" : "Change"}</button>}
     </div>
-    {folders.length > 0 && <div className="key-row">
-      <input aria-label="Folder on the server" list={list} maxLength={4096} placeholder="Pick a folder, or name a new one" value={path}
+    {typed && <div className="key-row">
+      <input aria-label="Folder on the server" list={list} maxLength={4096} placeholder={folders.length ? "Pick a folder, or name a new one" : "The folder's full path on the server"} value={path}
         disabled={disabled || busy} onChange={(event) => setPath(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;

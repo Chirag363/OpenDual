@@ -18,8 +18,8 @@ export interface RemoteState { active: string | null; servers: ComputerEntry[] }
 export type ConnectResult = RemoteState & { unknownKey?: string };
 export interface ServerInput { name: string; target: string; token?: string; port?: number; keyFile?: string; trust?: string }
 
-/** The local host as the desktop sees it, for the Status screen. */
-export interface HostStatus { version: string; running: boolean; error?: string; dataFolder: string }
+/** The host as the app sees it, for the Status screen. In a browser there is no app with a version of its own. */
+export interface HostStatus { version?: string; running: boolean; error?: string; dataFolder: string }
 
 /** The project folder, and whether it is still the empty one OpenDual made for itself. */
 export interface FolderStatus extends WorkspaceStatus { own: boolean }
@@ -154,6 +154,8 @@ export interface DesktopApi {
   onEvent(listener: (event: StreamEvent) => void): () => void;
   onStatus(listener: (status: FeedStatus) => void): () => void;
   ready(): void;
+  /** Only when the screens run in a browser tab: signs this browser out, or every one. */
+  signOut?(everywhere: boolean): Promise<void>;
 }
 
 export const channels = {
