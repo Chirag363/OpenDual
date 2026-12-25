@@ -4,6 +4,7 @@ import { DEFAULT_COUNTERPART_ID } from "@opendual/protocol";
 import { FolderPicker } from "../src/renderer/folder.tsx";
 import { Rail } from "../src/renderer/rail.tsx";
 import type { DesktopApi } from "../src/shared/bridge.ts";
+import { notRunning } from "../src/renderer/status.tsx";
 import { SignInPage } from "../src/web/sign-in.tsx";
 
 const nothing = () => {};
@@ -29,4 +30,11 @@ it("asks for a code by name, and says why the last one did not work", () => {
   const html = renderToStaticMarkup(<SignInPage problem="That code is wrong." done={nothing} />);
   expect(html).toContain('<label for="code">Code</label>');
   expect(html).toMatch(/role="alert">That code is wrong\.</);
+});
+
+it("says once that OpenDual is off, with the reason when there is one", () => {
+  expect(notRunning("OpenDual is not running on this server. Start it there, then try again.")).toBe("OpenDual is not running on this server. Start it there, then try again.");
+  expect(notRunning("OpenDual can't be reached. Check your connection.")).toBe("OpenDual can't be reached. Check your connection.");
+  expect(notRunning("The port is taken.")).toBe("OpenDual is not running: The port is taken.");
+  expect(notRunning()).toBe("OpenDual is not running: unknown error");
 });
