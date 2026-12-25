@@ -21,6 +21,7 @@
     "typecheck": "tsc -p tsconfig.json && pnpm --filter @opendual/mobile typecheck",
     "lint": "oxlint --deny-warnings packages apps && oxlint --react-plugin -A all -D react/rules-of-hooks apps/desktop/src apps/mobile/src",
     "companion": "node apps/companion/src/main.ts",
+    "web": "pnpm --filter @opendual/desktop build:web && node apps/web/src/main.ts",
     "mobile": "pnpm --filter @opendual/mobile start"
   },
   "devDependencies": {
