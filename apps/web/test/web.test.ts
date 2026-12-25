@@ -349,10 +349,11 @@ it("runs the desktop app's own screens' calls from a browser: chat live, restart
   expect((await api.conversation(chat.id)).messages.at(-1)).toMatchObject({ role: "assistant", text: "Hello from the server." });
   expect((await api.conversation(chat.id)).runs[0]).toMatchObject({ origin: { type: "message", presence: "desktop" } });
 
-  const count = seen.length;
   expect(await api.restartHost()).toMatchObject({ running: true });
   await vi.waitFor(() => expect(states.slice(2)).toContain("live"), { timeout: 5_000 });
-  expect(seen).toHaveLength(count); // nothing twice
+  const next = await api.send(chat.id, "Hi again");
+  await vi.waitFor(() => expect(seen.some(({ data }) => data.type === "run.updated" && data.run.id === next.id && data.run.status === "finished")).toBe(true));
+  expect(new Set(seen.map(({ seq }) => seq)).size).toBe(seen.length); // nothing twice
   expect(await api.credential("anthropic")).toMatchObject({ source: "missing" });
   expect(await api.saveKey("anthropic", "test-key")).toMatchObject({ source: "stored" });
 
