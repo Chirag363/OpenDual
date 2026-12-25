@@ -13,6 +13,8 @@ RUN npm install --prefix /opt/codex --no-audit --no-fund --ignore-scripts --no-s
 RUN groupadd --gid 10001 opendual && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin opendual \
     && install -d -m 0700 -o opendual -g opendual /run/opendual-phone
 COPY --from=build /app /app
+# `opendual` chats and `opendual setup` chooses the model, from: docker compose exec host opendual
+RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/apps/cli/src/cli.ts "$@"\n' > /usr/local/bin/opendual && chmod 0755 /usr/local/bin/opendual
 WORKDIR /app
 ENV NODE_ENV=production HOME=/tmp OPENDUAL_VPS=1 \
     OPENDUAL_CODEX_PATH=/opt/codex/node_modules/.bin/codex \

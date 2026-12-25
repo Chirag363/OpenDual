@@ -13,7 +13,7 @@ import { terminalText, type Terminal } from "./terminal.ts";
 
 const presence: Presence = { kind: "terminal", name: "Terminal", can: ["text", "owner"] };
 
-function connect() {
+export function connect() {
   const { dataDir, port } = localConfig();
   let token: string;
   try {
