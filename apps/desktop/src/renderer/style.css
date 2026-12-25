@@ -636,6 +636,7 @@ kbd { display: inline-block; min-width: 20px; padding: 0 4px; border: 1px solid 
 .setup-main > form > p[role="status"] { margin: 16px 0 0; font-size: 13px; }
 .setup-main > form > p.inline-error { color: var(--warn); }
 .setup-main fieldset { border: 0; padding: 0; margin: 0; }
+.setup-main .settings-note { margin-top: 8px; }
 .setup-list { display: grid; gap: 6px; margin: 20px 0 0; padding-left: 18px; list-style: disc; color: var(--text-2); font-size: 13px; line-height: 1.55; }
 .setup-kinds { display: grid; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .setup-kinds label { display: flex; gap: 12px; padding: 14px 16px; cursor: pointer; }
