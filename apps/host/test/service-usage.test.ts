@@ -36,6 +36,22 @@ it("reads limits and credits where a service tells them, and says so where it do
   expect(asked.sort()).toEqual(["https://api.deepseek.com/user/balance Bearer key-of-api.deepseek.com error", "https://openrouter.ai/api/v1/key Bearer key-of-openrouter.ai error"]);
 });
 
+it("shows an OpenCode Go plan's limits, and says when the key has no plan", async () => {
+  const go = [service("opencode-go", "https://opencode.ai/inference/go/openai/v1")];
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: URL) => {
+    asked.push(url.href);
+    return Response.json({ usage: { rolling: { status: "ok", percent: 30, resetsAt: "2026-12-24T15:00:00.000Z" }, weekly: { status: "rate-limited", percent: 100, resetsAt: "2026-12-28T00:00:00.000Z" }, monthly: { status: "ok", percent: 5, resetsAt: null } } });
+  });
+  const ask = () => serviceUsage(go, { days: spending.days, rows: [] }, { keyFor: () => "k", chatGpt: async () => plan });
+  expect(await ask()).toMatchObject([{ note: null, amounts: [], limits: [
+    { minutes: 300, usedPercent: 30, resetsAt: Date.parse("2026-12-24T15:00:00Z") }, { minutes: 10_080, usedPercent: 100 }, { minutes: 43_200, usedPercent: 5, resetsAt: null },
+  ] }]);
+  expect(asked).toEqual(["https://opencode.ai/inference/go/v1/usage"]);
+  vi.stubGlobal("fetch", async () => new Response("OpenCode Go subscription required.", { status: 403 }));
+  expect(await ask()).toMatchObject([{ limits: [], note: "This key has no active opencode-go plan." }]);
+});
+
 it("keeps the other services when one cannot be asked, without its own words", async () => {
   vi.stubGlobal("fetch", async () => new Response("bad key sk-secret", { status: 401 }));
   const usage = await serviceUsage(services.slice(0, 2), spending, { keyFor: () => "sk-secret", chatGpt: async () => plan });

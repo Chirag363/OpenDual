@@ -19,7 +19,7 @@ Install uses the given full commit ID and the repository's frozen pnpm lockfile.
 
 To use your ChatGPT plan instead of an API key, choose `codex`. Setup installs a pinned Codex under `/opt/opendual/codex`, prints a page and a code to approve on any device, lists the models your plan offers, and asks for one. No API key is stored; the sign-in stays in a folder only the `opendual` account can read.
 
-Setup asks for your name, IANA time zone, OpenAI, Anthropic or OpenCode Console provider, model ID, project folder and API key. It makes one small model call and saves the configuration after the call succeeds. The key is entered with echo disabled and stored in a root-owned mode-0600 file. systemd makes a private runtime copy available to the host. The project folder must live under `/srv/opendual` and be writable by the dedicated account. The built-in shell is disabled in this server mode, and MCP servers can be added by web address only, never as commands.
+Setup asks for your name, IANA time zone, OpenAI, Anthropic, OpenCode Console or OpenCode Go provider, model ID, project folder and API key. It makes one small model call and saves the configuration after the call succeeds. The key is entered with echo disabled and stored in a root-owned mode-0600 file. systemd makes a private runtime copy available to the host. The project folder must live under `/srv/opendual` and be writable by the dedicated account. The built-in shell is disabled in this server mode, and MCP servers can be added by web address only, never as commands.
 
 ## Manage it from the desktop app
 

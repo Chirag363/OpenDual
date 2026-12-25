@@ -91,6 +91,8 @@ describe("runAgent", () => {
     const second = provider.requests[1]!.messages;
     expect(second).toHaveLength(3); // user, assistant tool_use, user tool_result
     expect(lastResults(result.added)[0]!.content).toBe("echo:a");
+    // Both turns say they belong to the same conversation, even when nobody named one.
+    if (process.env.OPENDUAL_LOOP_VIA !== "openai") expect([typeof provider.requests[0]!.session, provider.requests[1]!.session]).toEqual(["string", provider.requests[0]!.session]);
   });
 
   it("returns every parallel result in one message, in call order", async () => {

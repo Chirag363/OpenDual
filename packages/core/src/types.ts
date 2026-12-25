@@ -17,6 +17,8 @@ export interface TurnRequest {
   tools: readonly ToolSpec[];
   maxTokens: number;
   signal: AbortSignal;
+  /** The same for every turn of one conversation, for a service that asks which requests belong together. */
+  session?: string;
   /** Text as it streams, for live display. Optional: a provider may only deliver the final message. */
   onText?: (delta: string) => void;
 }

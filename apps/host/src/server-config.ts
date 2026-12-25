@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { settingsSchema } from "@opendual/protocol";
-import { OPENCODE_BASE_URL } from "@opendual/core/providers/openai";
+import { OPENCODE_BASE_URL, OPENCODE_GO_BASE_URL } from "@opendual/core/providers/openai";
 import type { Provider } from "@opendual/core/types";
 import { defaultSettings } from "./host.ts";
 import type { KeyFile } from "./key-file.ts";
@@ -10,12 +10,13 @@ import { keyOrigin } from "./owner-controls.ts";
 import { setWorkspaceFolder } from "./tools-config.ts";
 
 export function serverSettings(name: string, timeZone: string, provider: string, model: string) {
-  if (provider !== "anthropic" && provider !== "openai" && provider !== "opencode" && provider !== "codex") throw new Error("Choose anthropic, openai, opencode or codex.");
+  if (provider !== "anthropic" && provider !== "openai" && provider !== "opencode" && provider !== "opencode-go" && provider !== "codex") throw new Error("Choose anthropic, openai, opencode, opencode-go or codex.");
   new Intl.DateTimeFormat("en", { timeZone });
   return settingsSchema.parse({
     ...defaultSettings({
       OPENDUAL_PROVIDER: provider === "anthropic" || provider === "codex" ? provider : "openai-compatible", OPENDUAL_MODEL: model,
       ...(provider === "opencode" && { OPENDUAL_BASE_URL: OPENCODE_BASE_URL }),
+      ...(provider === "opencode-go" && { OPENDUAL_BASE_URL: OPENCODE_GO_BASE_URL }),
     }),
     setupDone: true, owner: { name, timeZone },
   });

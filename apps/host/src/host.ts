@@ -21,7 +21,7 @@ import { WEB_SEARCH, webSearchTool } from "./web-search.ts";
 import { anthropicProvider, DEFAULT_ANTHROPIC_MODEL, listAnthropicModels } from "@opendual/core/providers/anthropic";
 import { attachmentsOf, plainText } from "@opendual/core/attachments";
 import { codexModels } from "@opendual/core/providers/codex";
-import { DEFAULT_OPENAI_BASE_URL, OPENCODE_BASE_URL, embed, listModels, openCodeModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
+import { DEFAULT_OPENAI_BASE_URL, OPENCODE_BASE_URL, OPENCODE_GO_BASE_URL, embed, listModels, openCodeModels, openaiCompatibleProvider } from "@opendual/core/providers/openai";
 import { decide, DEFAULT_POLICY } from "@opendual/core/policy";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
@@ -307,7 +307,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     if (options.provider) return options.provider;
     const key = JSON.stringify([current.provider, current.baseUrl, current.model, current.effort]);
     // Keep the most recently used configurations, so each lane keeps its provider and breaker.
-    const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current));
+    const provider = providers.get(key) ?? (current.provider === "codex" ? codex.provider(current) : providerFor(current, process.env, options.version));
     providers.delete(key);
     providers.set(key, provider);
     if (providers.size > 12) providers.delete(providers.keys().next().value!);
@@ -1151,19 +1151,26 @@ export function embedderFor(settings: Settings | undefined, env: NodeJS.ProcessE
   };
 }
 
+/** The OpenCode address in these settings, or undefined for any other server. */
+const openCodeUrl = (baseUrl: string | undefined) => [OPENCODE_BASE_URL, OPENCODE_GO_BASE_URL].find((url) => url === baseUrl?.replace(/\/+$/, ""));
+
 /** The API model provider the owner chose. Codex needs the owner's program, which the host starts (codexEngine). */
-export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env): Provider {
+export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process.env, version?: string): Provider {
   if (settings.provider === "openai-compatible") {
     const apiKey = openaiKeyFor(settings.baseUrl, env);
-    if (settings.baseUrl?.replace(/\/+$/, "") === OPENCODE_BASE_URL) {
+    const openCode = openCodeUrl(settings.baseUrl);
+    if (openCode) {
+      // OpenCode asks every agent to say which one it is, and to give each conversation an id of its own.
+      const headers = ({ session = "" }: { session?: string }) => ({ "user-agent": version ? `OpenDual/${version}` : "OpenDual", "x-opencode-session": session });
       let resolved: Provider | undefined;
       return { id: `opencode:${settings.model}`, async turn(request) {
         if (!resolved) {
-          const model = (await openCodeModels(request.signal)).find((item) => item.id === settings.model);
+          const model = (await openCodeModels(openCode, request.signal)).find((item) => item.id === settings.model);
           if (!model) throw new Error("This OpenCode model is not available in a supported API format. Choose another model.");
-          resolved = openaiCompatibleProvider({ baseUrl: OPENCODE_BASE_URL, model: settings.model, apiKey, api: model.api });
+          resolved = openaiCompatibleProvider({ baseUrl: openCode, model: settings.model, apiKey, api: model.api, returnsReasoning: model.returnsReasoning, headers });
         }
-        return resolved.turn(request);
+        // A call outside any chat is a conversation of its own, and stays the same one when it is tried again.
+        return resolved.turn({ ...request, session: request.session ?? randomUUID() });
       } };
     }
     return openaiCompatibleProvider({ baseUrl: settings.baseUrl, model: settings.model, apiKey });
@@ -1175,7 +1182,8 @@ export function providerFor(settings: Settings, env: NodeJS.ProcessEnv = process
 /** Models an API-key provider offers, for the picker in Settings. Codex's list comes from Codex (listCodexModels). */
 export async function modelsFor(provider: Settings["provider"], baseUrl: string | undefined, env: NodeJS.ProcessEnv = process.env): Promise<ModelOption[]> {
   const signal = AbortSignal.timeout(10_000);
-  if (provider === "openai-compatible" && baseUrl?.replace(/\/+$/, "") === OPENCODE_BASE_URL) return (await openCodeModels(signal)).map(({ id }) => ({ id })).sort((a, b) => a.id.localeCompare(b.id));
+  const openCode = openCodeUrl(baseUrl);
+  if (provider === "openai-compatible" && openCode) return (await openCodeModels(openCode, signal)).map(({ id }) => ({ id })).sort((a, b) => a.id.localeCompare(b.id));
   if (provider === "openai-compatible") return (await listModels({ baseUrl, apiKey: openaiKeyFor(baseUrl, env), signal })).map((id) => ({ id }));
   if (provider === "anthropic") return (await listAnthropicModels({ signal })).map((id) => ({ id }));
   return [];

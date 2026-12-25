@@ -60,7 +60,7 @@ sudo docker compose pull
 sudo docker compose up -d
 ```
 
-To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0`.
+To stay on one version, put its release tag in a file named `.env` beside `compose.yaml`, for example `OPENDUAL_IMAGE=ghcr.io/gatt101/opendual:v0.1.0`. Betas are only installed this way: an update never moves a server to one.
 
 ## Back up and restore
 

@@ -15,6 +15,8 @@ import {
 
 export interface RunOptions {
   runId?: string;
+  /** The conversation this run belongs to (see `TurnRequest.session`). Without one, the run is its own. */
+  session?: string;
   provider: Provider;
   system: string;
   /**
@@ -82,6 +84,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
   const specs = [...tools.values()].map(toolSpec);
   const guards = new RunGuards(limits, now);
   const runId = options.runId ?? newRunId();
+  const session = options.session ?? newRunId();
   const added: MessageParam[] = [];
   const record: CallRecord[] = [];
   /** The reply a check held back, the note about it, and how many messages the run had added by then. */
@@ -190,7 +193,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           const limit = AbortSignal.any([signal, AbortSignal.timeout(limits.turnTimeoutMs)]);
           const message = await untilAborted(() => options.provider.turn({
             system: options.system, messages: [...messages(), { role: "user", content: stopNote(tripped.guard) }], tools: specs,
-            maxTokens: WRAP_UP_TOKENS, signal: limit, onText: options.onText && ((delta) => { if (!signal.aborted) options.onText?.(delta); }),
+            maxTokens: WRAP_UP_TOKENS, signal: limit, session, onText: options.onText && ((delta) => { if (!signal.aborted) options.onText?.(delta); }),
           }), limit);
           used(message);
           const text = textOf(message.content);
@@ -247,7 +250,7 @@ export async function runAgent(options: RunOptions): Promise<RunResult> {
           tools: specs,
           // A run that can check in goes a little over instead: a turn cut short could lose the file it was writing.
           maxTokens: options.wrapUp ? limits.maxTokensPerTurn : Math.min(limits.maxTokensPerTurn, limits.maxOutputTokens - guards.outputTokens),
-          signal: turn,
+          signal: turn, session,
           onText: options.onText && ((delta) => {
             if (!delta || signal.aborted || guards.deadline()) return;
             streamedText = true;

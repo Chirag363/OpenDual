@@ -7,6 +7,25 @@ import { chatMessages, chatRequest, embed, listModels, openaiCompatibleProvider,
 import { ProviderError, type MessageParam, type TurnRequest } from "../src/types.ts";
 
 describe("core messages to chat completions", () => {
+  it("sends DeepSeek its reasoning back, which it requires once a request has tools", async () => {
+    const bodies: string[] = [];
+    const provider = openaiCompatibleProvider({ baseUrl: "https://api.deepseek.com/v1", model: "m", apiKey: "k", fetch: async (_url, init) => {
+      bodies.push(String(init?.body));
+      return new Response('data: {"id":"r","choices":[{"delta":{"reasoning_content":"because","content":"yes"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    } });
+    const ask = { system: "", tools: [], maxTokens: 20, signal: AbortSignal.timeout(1_000), session: "a" };
+    const { content } = await provider.turn({ ...ask, messages: [{ role: "user", content: "ok?" }] });
+    await provider.turn({ ...ask, messages: [{ role: "assistant", content }, { role: "user", content: "sure?" }] });
+    expect(JSON.parse(bodies[1]!).messages[0]).toEqual({ role: "assistant", content: "yes", reasoning_content: "because" });
+    // Another chat with the same answer in it shares the provider, not the thinking.
+    await provider.turn({ ...ask, session: "b", messages: [{ role: "assistant", content }, { role: "user", content: "sure?" }] });
+    expect(JSON.parse(bodies[2]!).messages[0]).toEqual({ role: "assistant", content: "yes", reasoning_content: " " });
+  });
+
+  it("sends no reasoning field to a server that did not ask for it", () => {
+    expect(JSON.stringify(chatMessages("", [{ role: "assistant", content: "hi" }, { role: "assistant", content: [{ type: "text", text: "hi" }] }]))).not.toContain("reasoning");
+  });
+
   it("drops thinking, maps tool_use to tool_calls and tool_result to tool messages before user text", () => {
     const history = [
       { role: "user", content: "hi" },

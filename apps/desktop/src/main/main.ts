@@ -37,6 +37,9 @@ app.setAppUserModelId("si.opendual.desktop");
 const mainFile = join(__dirname, "../renderer/index.html");
 const mainUrl = pathToFileURL(mainFile).href;
 
+/** The window buttons sit on the page's own bar, so only their symbols need a colour. */
+const windowButtons = () => ({ color: "#00000000", symbolColor: nativeTheme.shouldUseDarkColors ? "#f2e5cc" : "#242328", height: 39 });
+
 async function start() {
   await app.whenReady();
   Menu.setApplicationMenu(null);
@@ -47,11 +50,13 @@ async function start() {
     width, height, minWidth: Math.min(760, workArea.width), minHeight: Math.min(590, workArea.height), show: false,
     title: "OpenDual", icon: join(__dirname, "icon.ico"),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#121214" : "#f7f5f1",
+    titleBarStyle: "hidden", titleBarOverlay: windowButtons(),
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
     },
   });
+  if (process.platform !== "darwin") nativeTheme.on("updated", () => { if (!window.isDestroyed()) window.setTitleBarOverlay(windowButtons()); });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
@@ -167,6 +172,7 @@ async function start() {
       if (!kind || !(bytes instanceof ArrayBuffer)) throw new Error("That kind of file cannot be read.");
       return documentText(new Uint8Array(bytes), kind);
     },
+    [channels.setTheme]: (theme: unknown) => { nativeTheme.themeSource = z.enum(["system", "light", "dark"]).parse(theme); },
     [channels.copyDiagnostics]: diagnostics,
     [channels.copyMessage]: (text: unknown) => { clipboard.writeText(z.string().max(2_000_000).parse(text)); },
     [channels.reportBadAnswer]: service.reportBadAnswer,

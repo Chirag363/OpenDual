@@ -20,18 +20,26 @@ export interface OpenAICompatibleOptions {
    * reasoning on chat completions); every other server gets chat completions, the format they implement.
    */
   api?: "responses" | "chat";
+  /** Extra headers for a request, such as how a service wants its callers to identify themselves. */
+  headers?: (request: Pick<TurnRequest, "session">) => Record<string, string>;
+  /**
+   * Chat completions only: send the model's `reasoning_content` back with its earlier turns. Services that need it
+   * refuse a request with tools (400) when a turn comes back without it; others may refuse the field itself. DeepSeek's
+   * own address always gets it.
+   */
+  returnsReasoning?: boolean;
 }
 
 type ChatContent = string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }>;
 type ChatMessage =
   | { role: "system" | "user"; content: ChatContent }
-  | { role: "assistant"; content: string | null; tool_calls?: ChatToolCall[] }
+  | { role: "assistant"; content: string | null; tool_calls?: ChatToolCall[]; reasoning_content?: string }
   | { role: "tool"; tool_call_id: string; content: string };
 interface ChatToolCall { id: string; type: "function"; function: { name: string; arguments: string } }
 interface ChatChunk {
   id?: string;
   choices?: Array<{
-    delta?: { content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> };
+    delta?: { content?: string | null; reasoning_content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> };
     finish_reason?: string | null;
   }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
@@ -47,6 +55,9 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
   // Reasoning items must go back with the tool calls they led to. They are kept here, by call id, instead of in the
   // saved conversation, so another provider never receives OpenAI-only data. After a restart they are simply gone.
   const reasoning = new Map<string, ReasoningItem[]>();
+  // The same for chat completions: each turn's reasoning_content, by its conversation and thoughtKey. One provider serves
+  // every chat and bot on the same model, and a chat must never be given what another one thought.
+  const thoughts = options.returnsReasoning ?? root.hostname === "api.deepseek.com" ? new Map<string, string>() : undefined;
   return {
     id: `openai-compatible:${options.model}@${root.host}`,
     // Only OpenAI itself: other servers that speak its API have no search of their own.
@@ -56,7 +67,7 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
         await stream({
           model: options.model, instructions: system, input: query, tools: [{ type: "web_search" }], max_tool_calls: 5,
           max_output_tokens: 8_000, stream: true, store: false,
-        }, turn, signal);
+        }, turn, { signal });
         return turn.searchResult();
       },
     } satisfies Pick<Provider, "search">),
@@ -74,14 +85,15 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
   };
 
   /** Sends one request and collects its answer in `turn`. */
-  async function stream(body: object, turn: ResponsesBuilder | TurnBuilder, signal: AbortSignal, onText?: (delta: string) => void): Promise<void> {
+  async function stream(body: object, turn: ResponsesBuilder | TurnBuilder, request: Pick<TurnRequest, "signal" | "session">, onText?: (delta: string) => void): Promise<void> {
     if (options.apiKey && endpoint.protocol !== "https:" && !isLoopback(endpoint.hostname)) {
       throw new ProviderError(`Refusing to send the API key over plain http to ${endpoint.host}. Use https.`, false);
     }
     const response = await send(endpoint, {
       method: "POST",
-      signal,
+      signal: request.signal,
       headers: {
+        ...options.headers?.(request),
         "content-type": "application/json",
         accept: "text/event-stream",
         ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
@@ -95,7 +107,7 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
     }
     if (!response.ok) throw await httpError(response);
     if (!response.body) throw new Error("The provider sent an empty response.");
-    for await (const chunk of events(response.body, signal)) {
+    for await (const chunk of events(response.body, request.signal)) {
       const delta = turn.add(chunk as ChatChunk & ResponsesEvent);
       if (delta) onText?.(delta);
     }
@@ -105,8 +117,9 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
 
   async function once(request: TurnRequest, onShown: () => void): Promise<Message> {
     const turn = responses ? new ResponsesBuilder(options.model) : new TurnBuilder(options.model);
-    const body = responses ? responsesRequest(request, options.model, reasoning) : chatRequest(request, options.model, endpoint.hostname === "api.openai.com");
-    await stream(body, turn, request.signal, (delta) => {
+    const body = responses ? responsesRequest(request, options.model, reasoning) : chatRequest(request, options.model, endpoint.hostname === "api.openai.com",
+      thoughts && ((key) => thoughts.get(`${request.session}\n${key}`)));
+    await stream(body, turn, request, (delta) => {
       onShown();
       request.onText?.(delta);
     });
@@ -115,9 +128,22 @@ export function openaiCompatibleProvider(options: OpenAICompatibleOptions): Prov
       // ponytail: keeps the newest 1,000 calls' reasoning; older ones are dropped (the model then re-reasons).
       for (const key of reasoning.keys()) if (reasoning.size > 1_000) reasoning.delete(key);
     }
-    return turn.message();
+    const message = turn.message();
+    if (thoughts && request.session && turn instanceof TurnBuilder && turn.reasoning) {
+      thoughts.set(`${request.session}\n${thoughtKey(message.content)}`, turn.reasoning);
+      let size = [...thoughts.values()].reduce((sum, thought) => sum + thought.length, 0);
+      for (const [key, thought] of thoughts) if (thoughts.size > 1_000 || size > MAX_THOUGHTS) { thoughts.delete(key); size -= thought.length; }
+    }
+    return message;
   }
 }
+
+/** Characters of reasoning kept for all chats together; the oldest goes first. */
+const MAX_THOUGHTS = 8_000_000;
+
+/** Finds a turn's reasoning again in the saved conversation: by its first tool call, or by its text when it made none. */
+const thoughtKey = (blocks: readonly { type: string; id?: string; text?: string }[]): string =>
+  blocks.find((block) => block.type === "tool_use")?.id ?? blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 
 /** A reasoning item as the Responses API returns it, kept to send back (encrypted, since nothing is stored). */
 export interface ReasoningItem { type: "reasoning"; id: string; summary?: unknown[]; encrypted_content?: string | null }
@@ -287,10 +313,11 @@ export class ResponsesBuilder {
 }
 
 /** The chat completions request for one turn. Exported for the translation tests. */
-export function chatRequest(request: Pick<TurnRequest, "system" | "messages" | "tools" | "maxTokens">, model: string, openai = false) {
+export function chatRequest(request: Pick<TurnRequest, "system" | "messages" | "tools" | "maxTokens">, model: string, openai = false,
+  thoughtOf?: (key: string) => string | undefined) {
   return {
     model,
-    messages: chatMessages(request.system, request.messages),
+    messages: chatMessages(request.system, request.messages, thoughtOf),
     // OpenAI's reasoning models reject max_tokens; the other servers know only max_tokens.
     [openai ? "max_completion_tokens" : "max_tokens"]: request.maxTokens,
     stream: true,
@@ -303,13 +330,17 @@ function chatTool(tool: ToolSpec) {
   return { type: "function", function: { name: tool.name, description: tool.description ?? "", parameters: tool.input_schema } };
 }
 
-/** Core messages as chat messages. Thinking blocks are dropped; tool results become `tool` messages. */
-export function chatMessages(system: string, messages: readonly MessageParam[]): ChatMessage[] {
+/**
+ * Core messages as chat messages. Thinking blocks are dropped; tool results become `tool` messages. With `thoughtOf`, every
+ * assistant turn carries reasoning_content. A turn from before a restart, or from another model, has none left: it gets a
+ * blank, since these services check that the field is there and some refuse an empty one.
+ */
+export function chatMessages(system: string, messages: readonly MessageParam[], thoughtOf?: (key: string) => string | undefined): ChatMessage[] {
   const out: ChatMessage[] = system ? [{ role: "system", content: system }] : [];
   for (const message of messages) {
     const blocks = message.content ?? "";
     if (typeof blocks === "string") {
-      out.push({ role: message.role, content: blocks });
+      out.push(message.role === "assistant" ? { role: "assistant", content: blocks, ...(thoughtOf && { reasoning_content: thoughtOf(blocks) ?? " " }) } : { role: message.role, content: blocks });
       continue;
     }
     // ponytail: text, images, tool_use and tool_result cross over; documents are dropped until a tool sends them.
@@ -319,7 +350,8 @@ export function chatMessages(system: string, messages: readonly MessageParam[]):
         ? [{ id: block.id, type: "function", function: { name: block.name, arguments: JSON.stringify(block.input ?? {}) } }]
         : []);
       // A turn with neither (thinking only, from another provider) would be rejected as empty.
-      if (text || calls.length) out.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+      if (text || calls.length) out.push({ role: "assistant", content: text || null, ...(calls.length ? { tool_calls: calls } : {}),
+        ...(thoughtOf && { reasoning_content: thoughtOf(calls[0]?.id ?? text) ?? " " }) });
       continue;
     }
     // Tool results must directly follow the assistant turn that called them, so they go before any user text.
@@ -346,6 +378,8 @@ export function chatMessages(system: string, messages: readonly MessageParam[]):
 
 /** Collects streamed chunks into one core message. Exported for the translation tests. */
 export class TurnBuilder {
+  /** What the model thought before answering, when the server tells. It is not part of the answer. */
+  reasoning = "";
   private id = "";
   private text = "";
   private finish: string | null = null;
@@ -376,6 +410,7 @@ export class TurnBuilder {
     for (const choice of chunk.choices ?? []) {
       this.finish = choice.finish_reason ?? this.finish;
       text += choice.delta?.content ?? "";
+      this.reasoning += choice.delta?.reasoning_content ?? "";
       for (const part of choice.delta?.tool_calls ?? []) {
         // Some servers leave out index and send each whole call on its own: a new id starts a new call.
         const last = this.calls.get(this.calls.size - 1);
@@ -523,12 +558,14 @@ async function readCapped(response: Response, limit: number): Promise<string> {
   return text.slice(0, limit);
 }
 
-/** The model ids a server offers (`GET /models`), as suggestions for the owner. Same key rules as a turn. */
 export const OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1";
+/** The OpenCode Go plan: the same service and keys, its own address and models. */
+export const OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 
 /** OpenCode publishes the correct wire protocol for each model in its model catalog. */
-export async function openCodeModels(signal?: AbortSignal, fetcher: typeof fetch = globalThis.fetch): Promise<Array<{ id: string; api: "responses" | "chat" }>> {
-  const response = await fetcher(`${OPENCODE_BASE_URL}/models`, { signal, redirect: "manual" });
+// ponytail: models it serves only in Anthropic's or Google's format are left out; add them through those providers if owners ask.
+export async function openCodeModels(baseUrl: string, signal?: AbortSignal, fetcher: typeof fetch = globalThis.fetch): Promise<Array<{ id: string; api: "responses" | "chat"; returnsReasoning: boolean }>> {
+  const response = await fetcher(`${baseUrl}/models`, { signal, redirect: "manual" });
   if (!response.ok) throw new Error("Could not load OpenCode's model catalog.");
   const body: unknown = JSON.parse(await readCapped(response, 8 * 1024 * 1024));
   if (!body || typeof body !== "object" || !("data" in body) || !Array.isArray(body.data)) throw new Error("Invalid OpenCode model catalog.");
@@ -536,10 +573,12 @@ export async function openCodeModels(signal?: AbortSignal, fetcher: typeof fetch
     if (!item || typeof item !== "object" || !("id" in item) || !("recommended_api" in item)) return [];
     if (typeof item.id !== "string" || !item.id || item.id.length > 200) return [];
     const api = item.recommended_api === "responses" ? "responses" : item.recommended_api === "chat-completions" ? "chat" : undefined;
-    return api ? [{ id: item.id, api }] : [];
+    const { compatibility } = ("api" in item && (item.api as Record<string, { compatibility?: { reasoning_field?: unknown } } | undefined> | null)?.["chat-completions"]) || {};
+    return api ? [{ id: item.id, api, returnsReasoning: compatibility?.reasoning_field === "reasoning_content" }] : [];
   });
 }
 
+/** The model ids a server offers (`GET /models`), as suggestions for the owner. Same key rules as a turn. */
 export async function listModels(options: Omit<OpenAICompatibleOptions, "model" | "maxRetries"> & { signal?: AbortSignal }): Promise<string[]> {
   const root = new URL(options.baseUrl ?? DEFAULT_OPENAI_BASE_URL);
   const endpoint = new URL(`${root.href.replace(/\/+$/, "")}/models`);

@@ -96,6 +96,7 @@ const api: DesktopApi = {
   replayPicture: (runId, shot) => ipcRenderer.invoke(channels.replayPicture, runId, shot),
   readDocument: (name, bytes) => ipcRenderer.invoke(channels.readDocument, name, bytes),
   openDownloads: (id) => ipcRenderer.invoke(channels.openDownloads, id),
+  setTheme: (theme) => ipcRenderer.invoke(channels.setTheme, theme),
   copyDiagnostics: () => ipcRenderer.invoke(channels.copyDiagnostics),
   onEvent: (listener) => subscribe(channels.event, listener),
   onStatus: (listener) => subscribe(channels.feedStatus, listener),

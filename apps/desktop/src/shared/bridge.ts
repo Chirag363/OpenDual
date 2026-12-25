@@ -147,6 +147,8 @@ export interface DesktopApi {
   replayPicture(runId: string, shot: number): Promise<string | null>;
   /** Opens the folder with what a bot's browser downloaded. Only on this computer. */
   openDownloads(id: string): Promise<void>;
+  /** Gives the window buttons and system windows the look chosen for the page. */
+  setTheme(theme: "system" | "light" | "dark"): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
   copyDiagnostics(): Promise<string>;
   onEvent(listener: (event: StreamEvent) => void): () => void;
@@ -231,6 +233,7 @@ export const channels = {
   replayPicture: "opendual:replay-picture",
   openDownloads: "opendual:open-downloads",
   readDocument: "opendual:read-document",
+  setTheme: "opendual:set-theme",
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
   reportBadAnswer: "opendual:report-bad-answer",

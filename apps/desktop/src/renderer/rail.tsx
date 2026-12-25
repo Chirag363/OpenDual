@@ -2,7 +2,6 @@ import { Archive, CalendarClock, ChevronRight, Gauge, Inbox, MessageSquare, Moni
 import { byArea, DEFAULT_COUNTERPART_ID, type DualState, type Activity, type Conversation, type CounterpartProfile, type Inbox as InboxFeed } from "@opendual/protocol";
 import type { FeedState, RemoteState } from "../shared/bridge.ts";
 import { statusOf } from "@opendual/conversation";
-import { OpenDualMark } from "./brand-mark.tsx";
 import { Avatar } from "./identity.tsx";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -78,8 +77,6 @@ export function Rail({ profiles, who, activity, recent, seen, conversations, sel
   };
   return (
     <aside className="sidebar" aria-label="Your Dual, bots and chats">
-      <div className="brand"><OpenDualMark /><span>OpenDual</span></div>
-
       <button type="button" className={`inbox-link ${waiting.length ? "inbox-link-on" : ""}`} aria-pressed={inboxOpen} aria-controls={inboxOpen ? "inbox-panel" : undefined} onClick={inbox}>
         <Inbox aria-hidden="true" /><span>Inbox</span><span className="needs-count">{waiting.length > 0 && `${waiting.length} waiting`}</span>
       </button>
