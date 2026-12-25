@@ -34,7 +34,7 @@ From then on, Settings changes the server while the app is using it: its model, 
 sudo docker compose exec host opendual setup
 ```
 
-It asks one thing: what OpenDual should think with. Choose your ChatGPT plan, an API key, or to decide later. It tries the model before it saves anything. You can then [chat in the terminal](#chat-in-a-terminal). When you connect the desktop app, it asks your name and helps you choose your bots.
+It asks one thing: what OpenDual should think with. Choose your ChatGPT plan, an API key, or to decide later. It tries a key and its model before it saves them. You can then [chat in the terminal](#chat-in-a-terminal). When you connect the desktop app, it asks your name and helps you choose your bots.
 
 ### Let a script or another agent install it
 
@@ -44,10 +44,10 @@ After step 1, give the answers as options. The key is read from standard input, 
 sudo docker compose exec -T host opendual setup --service anthropic --model MODEL < key.txt
 ```
 
-- Leave out `--model` to see the models you can use.
-- For a ChatGPT plan, use `--service codex` without a key. It prints a page and a code for you to enter there, and waits.
+- With a key, leave out `--model` to see the models you can use.
+- For a ChatGPT plan, use `--service codex` without a key or a model. It prints a page and a code for you to enter there, and waits.
 - Add `--name "Ana" --time-zone Europe/London` so reminders use your time from the start. Otherwise the desktop app asks.
-- `opendual setup --help` lists every service. The command ends with an error, and changes nothing, if an answer does not work.
+- `opendual setup --help` lists every service. If a key or model does not work, the command ends with an error and saves neither.
 
 Whatever you give an agent, it can read. Delete `key.txt` afterwards.
 

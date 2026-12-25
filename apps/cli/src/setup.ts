@@ -7,7 +7,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { modelsFor, providerFor } from "@opendual/host";
 import { secretRedactor } from "@opendual/host/config";
-import { keyEnvironment, testServerModel } from "@opendual/host/server-config";
+import { keyOrigin } from "@opendual/host/owner-controls";
+import { workerEnvironment } from "@opendual/host/saved-keys";
+import { testServerModel } from "@opendual/host/server-config";
 import type { HostClient } from "@opendual/host-client";
 import { codexSignInSchema, codexStatusSchema, isLocal, modelsSchema, presets, settingsSchema, type Preset } from "@opendual/protocol";
 import { controlResponseSchema, startedSchema } from "@opendual/protocol/controls";
@@ -24,7 +26,8 @@ Without options it asks what OpenDual should think with. To answer without quest
 
   --service <id>       ${services.map(({ id }) => id).join(", ").replace(/(.{1,52})(?:, |$)/g, (_, line: string) => `${line}\n                       `).trimEnd()}
                        (codex is a ChatGPT plan: it prints a page and a code to enter there)
-  --model <id>         The model. Leave it out to see the ones on offer.
+  --model <id>         The model. With a key, leave it out to see the ones on offer.
+                       A ChatGPT plan has a model of its own.
   --name <name>        Your name, with --time-zone. The desktop app asks if you leave them out.
   --time-zone <zone>   Such as Europe/London
 
@@ -123,10 +126,19 @@ async function restarted(client: HostClient, before: string): Promise<void> {
   }
 }
 
+function options(args: string[]) {
+  try {
+    return parseArgs({ args, options: {
+      service: { type: "string" }, model: { type: "string" }, name: { type: "string" }, "time-zone": { type: "string" }, help: { type: "boolean" },
+    } }).values;
+  } catch {
+    // Node's own message repeats what was typed, which may be a key given in the wrong place.
+    throw new Error(`Check the options.\n\n${SETUP_USAGE}`);
+  }
+}
+
 export async function setup(args: string[], prompts: Prompts = terminal): Promise<void> {
-  const { values } = parseArgs({ args, options: {
-    service: { type: "string" }, model: { type: "string" }, name: { type: "string" }, "time-zone": { type: "string" }, help: { type: "boolean" },
-  } });
+  const values = options(args);
   if (values.help) return prompts.say(SETUP_USAGE);
   if (process.env.OPENDUAL_VPS !== "1") throw new Error("This sets up a server. On your own computer, the desktop app does it.");
   if ((values.name === undefined) !== (values["time-zone"] === undefined)) throw new Error("Give --name and --time-zone together.");
@@ -164,8 +176,10 @@ export async function setup(args: string[], prompts: Prompts = terminal): Promis
       if (!/^\S{1,4096}$/.test(key)) throw new Error(key ? "An API key has no spaces. Nothing was changed." : "No API key was given. Nothing was changed.");
     }
     const current = await client.request("/v1/settings", settingsSchema);
-    // Only this process sees the key until it has worked.
-    Object.assign(process.env, keyEnvironment({ ...current, provider, baseUrl }, key));
+    // Only this process has the key until it has worked, in the environment the host will have with it.
+    const environment = workerEnvironment(process.env, !key ? {} : provider === "anthropic" ? { anthropic: key } : { [provider]: { [keyOrigin(baseUrl)]: key } });
+    for (const name of Object.keys(process.env)) if (!(name in environment)) delete process.env[name];
+    Object.assign(process.env, environment);
     const safe = secretRedactor(process.env);
     let models: string[] = [];
     try {
@@ -177,6 +191,7 @@ export async function setup(args: string[], prompts: Prompts = terminal): Promis
     if (model === undefined && !prompts.interactive) throw new Error(`Add --model with one of these. Nothing was changed.\n${models.join("\n")}`);
     if (model === undefined && !models.length) throw new Error(`${service.name} lists no models for this key. Nothing was changed.`);
     model ??= await pickModel(prompts, models);
+    if (!settingsSchema.shape.model.safeParse(model).success) throw new Error("That model name cannot be used. Nothing was changed.");
     prompts.say(`Checking ${model}...`);
     try {
       await testServerModel(providerFor({ ...current, provider, baseUrl, model }));
@@ -191,10 +206,15 @@ export async function setup(args: string[], prompts: Prompts = terminal): Promis
     }
   }
 
-  const settings = await client.request("/v1/settings", settingsSchema);
-  const owner = named.data ?? settings.owner;
-  // Without a name, setup is not over: the desktop app asks for it, with this model already chosen.
-  await client.request("/v1/settings", settingsSchema, { ...settings, provider, baseUrl, model, fastModel: undefined, owner, setupDone: Boolean(owner) }, "PUT");
+  try {
+    const settings = await client.request("/v1/settings", settingsSchema);
+    const owner = named.data ?? settings.owner;
+    // The fast model belongs to its service. Without a name, setup is not over: the desktop app asks for it, with this model already chosen.
+    const fastModel = settings.provider === provider && settings.baseUrl === baseUrl ? settings.fastModel : undefined;
+    await client.request("/v1/settings", settingsSchema, { ...settings, provider, baseUrl, model, fastModel, owner, setupDone: Boolean(owner) }, "PUT");
+  } catch (cause) {
+    throw new Error("The model was not changed, but a new key or ChatGPT sign-in was kept. Run setup again.", { cause });
+  }
   prompts.say(`\nDone. OpenDual now thinks with ${model === "default" ? "your ChatGPT plan" : `${model}, from ${service.name}`}.
 
 Next, choose your bots: in the desktop app, open Settings, then Server, and connect.

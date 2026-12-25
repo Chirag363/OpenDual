@@ -86,6 +86,15 @@ it("takes a program's answers, tries the model, then saves the key and uses it",
   // Nobody gave a name, so the desktop app still opens its setup to ask.
   expect(await settings()).toMatchObject({ provider: "openai-compatible", baseUrl: "https://api.groq.com/openai/v1", model: "big-model", setupDone: false });
 
+  // A new key or model for the same service leaves the rest as the owner chose it. Another service has no such fast model.
+  const chosen = { ...await settings(), fastModel: "small-model", effort: "low" as const };
+  await connect().request("/v1/settings", settingsSchema, chosen, "PUT");
+  await run(["--service", "groq", "--model", "big-model"], { piped: "good-key" });
+  expect(await settings()).toEqual(chosen);
+  await run(["--service", "mistral", "--model", "big-model"], { piped: "good-key" });
+  expect(await settings()).toMatchObject({ effort: "low", policy: chosen.policy });
+  expect((await settings()).fastModel).toBeUndefined();
+
   await run(["--service", "groq", "--model", "small-model", "--name", "Ana", "--time-zone", "Europe/London"], { piped: "good-key" });
   expect(await settings()).toMatchObject({ model: "small-model", setupDone: true, owner: { name: "Ana", timeZone: "Europe/London" } });
 });
@@ -99,6 +108,10 @@ it("changes nothing when an answer does not work, and says which", async () => {
   await expect(run(["--service", "groq", "--name", "Ana"], { piped: "good-key" })).rejects.toThrow("Give --name and --time-zone together");
   await expect(run(["--service", "groq", "--name", "Ana", "--time-zone", "Mars/Base"], { piped: "good-key" })).rejects.toThrow("A time zone looks like");
   await expect(run([], { piped: "" })).rejects.toThrow("Nobody is here to answer, so give --service.");
+  await expect(run(["--service", "groq", "--model", "x".repeat(161)], { piped: "good-key" })).rejects.toThrow("That model name cannot be used. Nothing was changed.");
+  const misplaced = await run(["good-key"], { piped: "" }).catch((error: Error) => error.message);
+  expect(misplaced).toContain("Check the options.");
+  expect(misplaced).not.toContain("good-key");
   const wrong = await run(["--service", "groq"], { piped: "wrong-key" }).catch((error: Error) => error.message);
   expect(wrong).toContain("Check the key");
   expect(wrong).not.toContain("wrong-key");
