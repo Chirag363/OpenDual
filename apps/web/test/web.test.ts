@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { say, scriptedProvider } from "@opendual/core/providers/scripted";
 import { startHost, type OpenDualHost } from "@opendual/host";
 import { readToken } from "@opendual/host/config";
@@ -44,7 +45,7 @@ beforeEach(() => { time = 0; });
 function ask(port: number, path: string, { method = "GET", body, headers = {} }: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; text: string }>((resolve, reject) => {
     const outbound = request({ port, host: "127.0.0.1", path, method, headers: {
-      Host: `localhost:${port}`, "Sec-Fetch-Site": "same-origin", ...(body !== undefined && { "Content-Type": "application/json" }), ...headers,
+      Host: `opendual.localhost:${port}`, "Sec-Fetch-Site": "same-origin", ...(body !== undefined && { "Content-Type": "application/json" }), ...headers,
     } }, (response) => {
       let text = "";
       response.on("data", (part) => { text += part; });
@@ -117,7 +118,14 @@ it("gives out the page's own files and nothing else, with a policy that runs onl
 it("answers only over HTTPS or on the computer itself, and only at its own address", async () => {
   const { port } = await web();
   const status = async (host: string, proto?: string, at = port) => (await ask(at, "/", { headers: { Host: host, ...(proto && { "X-Forwarded-Proto": proto }) } })).status;
-  expect(await status(`127.0.0.1:${port}`)).toBe(200);
+  // Plain localhost shares its cookies with every other port, so it only leads to the page's own name.
+  for (const name of ["localhost", "127.0.0.1", "[::1]"]) {
+    const there = await ask(port, "/", { headers: { Host: `${name}:${port}` } });
+    expect([there.status, there.headers.location], name).toEqual([302, `http://opendual.localhost:${port}/`]);
+    expect((await ask(port, "/api/sign-in", { method: "POST", body: { code: "x" }, headers: { Host: `${name}:${port}` } })).status, name).toBe(403);
+  }
+  expect(await status(`opendual.localhost:${port}`)).toBe(200);
+  expect(await status(`x.opendual.localhost:${port}`)).toBe(403);
   expect(await status("my-server.tail1234.ts.net", "https")).toBe(200);
   expect(await status("my-server.tail1234.ts.net", "http")).toBe(403);
   expect(await status("evil.example")).toBe(403); // a name pointed at this computer
@@ -178,21 +186,28 @@ it("asks for the page's own address from a browser that does not say where a req
   const { port } = service;
   const from = (origin?: string) => new Promise<number>((resolve, reject) => {
     const outbound = request({ port, host: "127.0.0.1", path: "/api/sign-in", method: "POST",
-      headers: { Host: `localhost:${port}`, "Content-Type": "application/json", ...(origin && { Origin: origin }) } }, (response) => { response.resume(); resolve(response.statusCode!); });
+      headers: { Host: `opendual.localhost:${port}`, "Content-Type": "application/json", ...(origin && { Origin: origin }) } }, (response) => { response.resume(); resolve(response.statusCode!); });
     outbound.on("error", reject);
     outbound.end(JSON.stringify({ code: service.link().code }));
   });
   expect(await from()).toBe(403);
   expect(await from("https://evil.example")).toBe(403);
-  expect(await from(`http://localhost:${port}`)).toBe(200);
+  expect(await from(`http://opendual.localhost:${port}`)).toBe(200);
 });
 
 /** Just enough of a browser for the page's own code to run against the real service: cookies, tabs and event streams. */
 function browser(url: string) {
   let cookie = "";
-  const { fetch: send } = globalThis;
+  // Browsers find a name under localhost by themselves. Node asks the system, which may not know it.
+  const send = (path: string, { method, headers, body, signal }: RequestInit) => new Promise<Response>((resolve, reject) => {
+    const { host, port } = new URL(url);
+    const outbound = request({ port, host: "127.0.0.1", path, method: method ?? "GET", headers: { ...headers as Record<string, string>, Host: host }, signal: signal ?? undefined },
+      (response) => resolve(new Response(Readable.toWeb(response) as never, { status: response.statusCode!, headers: response.headers as Record<string, string> })));
+    outbound.on("error", reject);
+    outbound.end(body instanceof ArrayBuffer ? Buffer.from(body) : body);
+  });
   const go = async (path: string, init: RequestInit = {}) => {
-    const response = await send(new URL(path, url), { ...init, headers: { ...init.headers as Record<string, string>, "Sec-Fetch-Site": "same-origin", ...(cookie && { Cookie: cookie }) } });
+    const response = await send(path, { ...init, headers: { ...init.headers as Record<string, string>, "Sec-Fetch-Site": "same-origin", ...(cookie && { Cookie: cookie }) } });
     const set = response.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0]!;
     return response;
@@ -256,7 +271,7 @@ async function host() {
 
 it("runs the desktop app's own screens' calls from a browser: chat live, restart, sign out", async () => {
   const service = await web({ host: await host() });
-  const { tab, open } = browser(`http://localhost:${service.port}`);
+  const { tab, open } = browser(`http://opendual.localhost:${service.port}`);
   const signedOut = vi.fn();
   const api = webApi(signedOut);
 

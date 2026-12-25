@@ -64,7 +64,7 @@ services:
       start_period: 45s
       start_interval: 2s
 
-  # For the owner's browser, at http://localhost:45434 on this server. Its commands use a socket in the container's own /tmp.
+  # For the owner's browser, at http://opendual.localhost:45434 on this server. Its commands use a socket in the container's own /tmp.
   web:
     <<: *service
     depends_on:
@@ -77,7 +77,7 @@ services:
       - /var/lib/opendual/host:/var/lib/opendual/host:ro
       - /var/lib/opendual/web:/var/lib/opendual/web
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://localhost:45434/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: [CMD, node, -e, "fetch('http://localhost:45434/',{redirect:'manual'}).then(r=>process.exit(r.status===302?0:1),()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       start_period: 45s

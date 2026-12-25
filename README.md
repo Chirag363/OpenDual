@@ -98,7 +98,7 @@ pnpm host     # terminal 1: the local host
 pnpm web      # terminal 2: builds the page and prints a link that signs you in once
 ```
 
-Open the link on the same computer. The page is served to that computer only.
+Open the link on the same computer, in Chrome, Edge or Firefox. The page is served to that computer only. Whoever is signed in there can do what you can, and have your bots run commands on that computer.
 
 ## Choose your model
 

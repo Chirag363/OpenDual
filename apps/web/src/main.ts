@@ -39,7 +39,7 @@ async function run(): Promise<void> {
       return hostClient(host.port, token, "OpenDual is not running on this server.");
     },
   });
-  console.log(`OpenDual for browsers is listening on this computer only, at http://localhost:${web.port}.`);
+  console.log(`OpenDual for browsers is listening on this computer only, at http://opendual.localhost:${web.port}.`);
   const stop = [() => web.close()];
   const shutdown = () => { void Promise.all(stop.map((step) => step())).catch(() => { process.exitCode = 1; }); };
   if (socket) {

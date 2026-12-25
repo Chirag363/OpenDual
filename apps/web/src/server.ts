@@ -54,7 +54,7 @@ export interface WebOptions {
   /** A verified client of the local host. Called per request, so a restarted host is picked up. */
   host: () => Promise<HostClient>;
   port?: number;
-  /** The address the owner opens, when something in front of this service carries it. Only that one is answered then, and this computer's own. */
+  /** The https:// address the owner opens, when something in front of this service carries it. Only that one is answered then, and this computer's own. */
   url?: string;
   now?: () => number;
   log?: (line: string) => void;
@@ -79,6 +79,8 @@ function addressOf(request: IncomingMessage): URL | null {
 }
 
 const isLocal = ({ hostname }: URL) => hostname === "localhost" || hostname === LOOPBACK || hostname === "[::1]";
+/** This computer's own address for the page. A cookie at plain localhost would also be sent to whatever else runs there, on any port. */
+const LOCAL_NAME = "opendual.localhost";
 
 /** Whether the page itself is asking, not another site open in the same browser. */
 function fromPage(request: IncomingMessage, address: URL): boolean {
@@ -116,7 +118,7 @@ export async function startWeb(options: WebOptions) {
   const signIn = new SignIn(options.dataDir, now);
   const page = readPage(options.pageDir);
   const publicUrl = options.url === undefined ? undefined : new URL(options.url);
-  if (publicUrl && publicUrl.protocol !== "https:" && !isLocal(publicUrl)) throw new Error("The address for browsers must start with https://.");
+  if (publicUrl && publicUrl.protocol !== "https:") throw new Error("The address for browsers must start with https://.");
   /** What each signed-in browser is watching, ended when it is signed out. */
   const streams = new Map<AbortController, string>();
   let refusedAt = -Infinity;
@@ -156,7 +158,7 @@ export async function startWeb(options: WebOptions) {
       },
     };
     if (!Object.hasOwn(calls, method)) throw new Refused(404, "OpenDual cannot do that from a browser.");
-    // It would let whoever has a browser session start any program on this computer. A host that is not set up as a server allows it.
+    // The screens never send one. A bot that was given a shell on this computer can still run programs, so this is only one way less.
     if (method === "addMcpServer" && (args[0] as { command?: unknown } | null | undefined)?.command !== undefined) {
       throw new Refused(403, "From a browser, add MCP servers by web address.");
     }
@@ -245,7 +247,11 @@ export async function startWeb(options: WebOptions) {
       response.writeHead(code, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     };
     const address = addressOf(request);
-    if (!address || !(isLocal(address) || (address.protocol === "https:" && (!publicUrl || address.host === publicUrl.host)))) {
+    if (address?.protocol === "http:" && isLocal(address) && request.method === "GET" && request.url === "/") {
+      // Browsers carry the code after the # along.
+      return void response.writeHead(302, { Location: `http://${LOCAL_NAME}${address.port && `:${address.port}`}/` }).end();
+    }
+    if (!address || !(address.protocol === "https:" ? !publicUrl || address.host === publicUrl.host : address.hostname === LOCAL_NAME)) {
       return answer(403, { error: "Open OpenDual at its own https:// address." });
     }
     const url = URL.parse(request.url ?? "/", address);
@@ -265,7 +271,7 @@ export async function startWeb(options: WebOptions) {
   server.listen(options.port ?? DEFAULT_WEB_PORT, LOOPBACK);
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
-  const url = publicUrl?.origin ?? `http://localhost:${port}`;
+  const url = publicUrl?.origin ?? `http://${LOCAL_NAME}:${port}`;
 
   return {
     port, url,
