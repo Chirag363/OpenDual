@@ -31,7 +31,9 @@ Each call gets its own chat here, with every question and answer, and your Dual'
 
 You choose in OpenMeet how much it may do. With **Ask me before speaking**, each reply waits for your yes on the call's page. With **Act on its own**, it answers by itself and can send the bot into a call, but what it looked up in your apps, files or memory still waits for your yes there. When someone in the call asks for work that changes or sends something, your Dual asks you here first.
 
-Only your Dual takes part, not its bots. Keep OpenDual open during the call, or run it on a server.` },
+Only your Dual speaks in the call. When someone asks for longer work, it gives that to the bot whose job it is and goes on listening. The bot works in a chat of its own, asks you there before it changes or sends anything, and your Dual tells the call what came of it. In the call, people can ask how it is going, change it or stop it. OpenMeet lists the work too, and it goes on after the call.
+
+Keep OpenDual open during the call, or run it on a server.` },
   { id: "automations", title: "Automations and reminders", text: `Ask in a chat, for example "every weekday at 8, summarize my new email", or open **Automations** in the sidebar and choose **New automation**. There you can also edit, pause, run or delete one, and see reminders.
 
 Choosing **Run now** on a paused automation also turns it back on. Automations can also start from new Gmail messages or upcoming Google Calendar meetings; those only write a draft in the chat.
