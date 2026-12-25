@@ -303,7 +303,7 @@ it("runs one chat on its own model, over the counterpart's and over a Codex defa
   for (const counterpartId of [id, DEFAULT_COUNTERPART_ID]) {
     const chat = await app.json("/v1/conversations", conversationSchema, "POST", { counterpartId });
     const path = `/v1/conversations/${chat.id}`;
-    expect((await app.raw(path, "PUT", { model, title: "x" })).status).toBe(400);
+    expect((await app.raw(path, "PUT", { model, name: "x" })).status).toBe(400);
     expect(await app.json(path, conversationSchema, "PUT", { model })).toEqual({ ...chat, model });
     expect(await ask(chat.id)).toMatchObject({ provider: "anthropic", model: "chat-model", runner: "agent" });
     expect(await app.json(path, conversationSchema, "PUT", { model: null })).toEqual(chat);

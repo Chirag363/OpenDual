@@ -2,6 +2,7 @@
 import type { StreamEvent } from "@opendual/protocol";
 import { webLink } from "@opendual/protocol/web-link";
 import { channels, type DesktopApi, type FeedStatus } from "../shared/bridge.ts";
+import { chatFileName, chatMarkdown } from "../shared/export-chat.ts";
 import { diagnosticsReport } from "../shared/diagnostics.ts";
 
 const RETRY_MS = 1_000;
@@ -112,6 +113,15 @@ export function webApi(signedOut: () => void): DesktopApi {
     connectApp: (slug) => callInTab("connectApp", [slug]) as ReturnType<DesktopApi["connectApp"]>,
     connectChatGpt: () => callInTab("connectChatGpt", []) as ReturnType<DesktopApi["connectChatGpt"]>,
     copyMessage: async (text) => navigator.clipboard.writeText(text),
+    /** A browser has no save window, so the chat is downloaded. */
+    async exportChat(id) {
+      const { chat, bot, state } = (await call("exportChat", [id])).value as { chat: Parameters<typeof chatMarkdown>[0]; bot: string; state: Parameters<typeof chatMarkdown>[2] };
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([chatMarkdown(chat, bot, state)], { type: "text/markdown" }));
+      link.download = chatFileName(chat.title);
+      link.click();
+      URL.revokeObjectURL(link.href);
+    },
     async copyDiagnostics() {
       const host = await api.status();
       const settings = host.running ? await api.settings().catch(() => undefined) : undefined;
@@ -134,6 +144,9 @@ export function webApi(signedOut: () => void): DesktopApi {
     },
     onEvent: listen(events),
     onStatus: listen(states),
+    // ponytail: no notifications from a browser tab yet. The Inbox has what they would say.
+    notify: async () => {},
+    onOpenChat: () => () => {},
     setTheme: async () => {}, // the page changed already, and there is no window around it
     ready: () => {},
     async signOut(everywhere) {

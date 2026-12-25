@@ -51,6 +51,8 @@ To hear about a change on a web page, ask for that: "tell me when this price goe
 
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
+When a bot needs your approval or finishes its work while you are in another app, the desktop app shows a notification on your computer. Click it to open that chat. This works while OpenDual is running, and your computer has to allow notifications from OpenDual. To mute them for part of the day, turn on **Quiet hours** in **Settings → Appearance**; what you missed is in the **Inbox**.
+
 For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.
 
 ## Your Dual, areas and bots
@@ -166,6 +168,8 @@ On the computer the same page, **Settings → Usage**, shows the last 30 days of
 Chats, memory, notes and settings stay on this computer, and API keys are encrypted for your account. What a Dual reads to answer you goes to the model provider you chose, and app requests go through Composio.
 
 **Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.
+
+You can rename a chat, save it as a file or delete it in the desktop app: point at the chat in the sidebar and choose an icon. Saving makes a Markdown file. Deleting removes everything said in the chat and the automations and reminders in it, and can't be undone. Stop work in the chat first. Facts a bot remembered from it stay in **Settings → Memory**, files it saved stay, chats other bots made for it stay, and the tokens it used still count.
 
 ## When something is wrong
 
