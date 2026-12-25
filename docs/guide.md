@@ -165,6 +165,8 @@ Chats, memory, notes and settings stay on this computer, and API keys are encryp
 
 **Settings → Status** has **Open data folder**. Updating OpenDual keeps your data, and so does uninstalling it.
 
+You can rename a chat, save it as a file or delete it in the desktop app: point at the chat in the sidebar and choose an icon. Saving makes a Markdown file. Deleting removes everything said in the chat and the automations and reminders in it, and can't be undone. Stop work in the chat first. Facts a bot remembered from it stay in **Settings → Memory**, files it saved stay, chats other bots made for it stay, and the tokens it used still count.
+
 ## When something is wrong
 
 Open **Settings → Status**. It shows whether OpenDual, the model, connected apps and phone access are working, with **Restart**, **Test connection** and **Reconnect**. Restarting stops work in progress.
