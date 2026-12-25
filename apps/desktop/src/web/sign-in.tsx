@@ -30,7 +30,11 @@ export function SignInPage({ code: given = "", problem: before = "", done }: { c
         autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} aria-describedby="code-help" />
       <button type="submit" className="button button-primary" disabled={busy || !code.trim()}>{busy ? "Signing in" : "Sign in"}</button>
       {problem && <p className="inline-error" role="alert">{problem}</p>}
-      <p id="code-help" className="settings-note">Make a code in a terminal on the server with OpenDual's <code>link</code> command. It works once, for 10 minutes. This browser then stays signed in.</p>
+      <div id="code-help" className="settings-note">
+        <p>To make a code with Docker, run this on the server, in the folder with <code>compose.yaml</code>:</p>
+        <pre>sudo docker compose exec web opendual-web link</pre>
+        <p>Without Docker, type <code>link</code> in the window where you started it. A code works once, for 10 minutes. This browser then stays signed in.</p>
+      </div>
     </form>
   </main>;
 }
