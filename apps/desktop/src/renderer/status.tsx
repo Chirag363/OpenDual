@@ -20,7 +20,7 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
   const [appsProblem, setAppsProblem] = useState("");
   const [phone, setPhone] = useState<PhoneState>();
   const [phoneProblem, setPhoneProblem] = useState("");
-  const [report, setReport] = useState<string>();
+  const [report, setReport] = useState<{ text: string; copied: boolean }>();
   const [prompt, setPrompt] = useState<PromptPreview>();
   const signIn = useAppSignIn(api, setApps);
   const [busy, setBusy] = useState("");
@@ -135,7 +135,8 @@ export function StatusSection({ api, server }: { api: DesktopApi; server?: strin
           onClick={() => void act("report", async () => setReport(await api.copyDiagnostics()))}>Copy diagnostics</button>
         <button type="button" className="quiet-button" onClick={() => again((count) => count + 1)}>Check again</button>
       </div>
-      {report && <><p className="key-state" role="status">Copied. Paste it into your bug report.</p><pre className="status-report">{report}</pre></>}
+      {report && <><p className="key-state" role="status">{report.copied ? "Copied. Paste it into your bug report." : "Your browser did not allow copying. Select the text below and copy it into your bug report."}</p>
+        <pre className="status-report">{report.text}</pre></>}
     </fieldset>
   </>;
 }

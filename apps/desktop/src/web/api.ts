@@ -107,7 +107,7 @@ export function webApi(signedOut: () => void): DesktopApi {
     },
     connectApp: (slug) => callInTab("connectApp", [slug]) as ReturnType<DesktopApi["connectApp"]>,
     connectChatGpt: () => callInTab("connectChatGpt", []) as ReturnType<DesktopApi["connectChatGpt"]>,
-    copyMessage: (text) => navigator.clipboard.writeText(text),
+    copyMessage: async (text) => navigator.clipboard.writeText(text),
     async copyDiagnostics() {
       const host = await api.status();
       const settings = host.running ? await api.settings().catch(() => undefined) : undefined;
@@ -116,9 +116,8 @@ export function webApi(signedOut: () => void): DesktopApi {
         api.apps().catch(() => undefined),
         api.phone().catch(() => undefined),
       ]);
-      const report = diagnosticsReport({ version: "in a browser", runtime: navigator.userAgent, os: "a server", home: "", host, settings, credential, apps, phone });
-      await navigator.clipboard.writeText(report);
-      return report;
+      const text = diagnosticsReport({ version: "in a browser", runtime: navigator.userAgent, os: "a server", home: "", host, settings, credential, apps, phone });
+      return { text, copied: await api.copyMessage(text).then(() => true, () => false) };
     },
     async watch(id) {
       if (watched?.id === id) return;

@@ -151,7 +151,7 @@ export interface DesktopApi {
   /** Gives the window buttons and system windows the look chosen for the page. */
   setTheme(theme: "system" | "light" | "dark"): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
-  copyDiagnostics(): Promise<string>;
+  copyDiagnostics(): Promise<{ text: string; copied: boolean }>;
   onEvent(listener: (event: StreamEvent) => void): () => void;
   onStatus(listener: (status: FeedStatus) => void): () => void;
   ready(): void;

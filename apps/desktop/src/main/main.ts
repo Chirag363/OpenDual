@@ -97,12 +97,12 @@ async function start() {
       service.apps().catch(() => undefined),
       service.phone().catch(() => undefined),
     ]);
-    const report = diagnosticsReport({
+    const text = diagnosticsReport({
       version: app.getVersion(), runtime: `Electron ${process.versions.electron} · Chrome ${process.versions.chrome} · Node ${process.versions.node}`, os: `${process.platform} ${release()} ${process.arch}`, home: homedir(),
       host: current, settings, credential, apps, phone: phoneState,
     });
-    clipboard.writeText(report);
-    return report;
+    clipboard.writeText(text);
+    return { text, copied: true };
   };
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) =>
     !window.isDestroyed() && event.sender === window.webContents

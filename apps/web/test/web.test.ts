@@ -337,6 +337,12 @@ it("runs the desktop app's own screens' calls from a browser: chat live, restart
   expect(await api.credential("anthropic")).toMatchObject({ source: "missing" });
   expect(await api.saveKey("anthropic", "test-key")).toMatchObject({ source: "stored" });
 
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.stubGlobal("navigator", { userAgent: "A browser", clipboard: { writeText } });
+  expect(await api.copyDiagnostics()).toMatchObject({ copied: true });
+  writeText.mockRejectedValueOnce(new Error("Write permission denied."));
+  expect(await api.copyDiagnostics()).toMatchObject({ copied: false, text: expect.stringContaining("Host: running") }); // still there to copy by hand
+
   const bytes = new Uint8Array(writeWord("The refund rule")).buffer;
   expect(await api.readDocument("Private name.docx", bytes)).toContain("The refund rule");
   await expect(api.readDocument("run.exe", bytes)).rejects.toThrow("cannot be read");
