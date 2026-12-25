@@ -1,6 +1,6 @@
 # Run OpenDual on a server with Docker
 
-This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with two commands, then set it up from the desktop app or [in your browser](#use-it-in-your-browser).
+This puts OpenDual on your own Linux server (a VPS or a computer at home), so your bots and automations keep running when your own computer is off. You start it with two commands, then set it up from the desktop app, [in your browser](#use-it-in-your-browser) or with one command on the server.
 
 **The image is not published yet.** Until it is, [build it yourself](#build-the-image-yourself) in place of step 1.
 
@@ -27,6 +27,29 @@ Keep `compose.yaml`: the commands below run in the folder it is in. To check tha
 The app reads the server's access token over SSH with `sudo`. If `sudo` asks for a password on your server, run `sudo cat /var/lib/opendual/host/host-token` there then open **Port and token** in the app and paste the result under **Host token**.
 
 From then on, Settings changes the server while the app is using it: its model, keys, apps, MCP servers, project folder and phones.
+
+### Or choose the model on the server
+
+```sh
+sudo docker compose exec host opendual setup
+```
+
+It asks one thing: what OpenDual should think with. Choose your ChatGPT plan, an API key, or to decide later. It tries a key and its model before it saves them. You can then [chat in the terminal](#chat-in-a-terminal). When you connect the desktop app, it asks your name and helps you choose your bots.
+
+### Let a script or another agent install it
+
+After step 1, give the answers as options. The key is read from standard input, so it is not part of the command:
+
+```sh
+sudo docker compose exec -T host opendual setup --service anthropic --model MODEL < key.txt
+```
+
+- With a key, leave out `--model` to see the models you can use.
+- For a ChatGPT plan, use `--service codex` without a key or a model. It prints a page and a code for you to enter there, and waits.
+- Add `--name "Ana" --time-zone Europe/London` so reminders use your time from the start. Otherwise the desktop app asks.
+- `opendual setup --help` lists every service. If a key or model does not work, the command ends with an error and saves neither.
+
+Whatever you give an agent, it can read. Delete `key.txt` afterwards.
 
 ## Use it in your browser
 
@@ -123,7 +146,7 @@ If you are going back after an update, also set the older version as above. An o
 ## Chat in a terminal
 
 ```sh
-sudo docker compose exec host node apps/cli/src/cli.ts
+sudo docker compose exec host opendual
 ```
 
 ## If something is wrong

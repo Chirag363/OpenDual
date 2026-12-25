@@ -13,15 +13,16 @@ import { terminalText, type Terminal } from "./terminal.ts";
 
 const presence: Presence = { kind: "terminal", name: "Terminal", can: ["text", "owner"] };
 
-function connect() {
+export function connect() {
   const { dataDir, port } = localConfig();
+  const start = process.env.OPENDUAL_VPS === "1" ? "See why with: sudo docker compose logs host" : "Start it with pnpm host.";
   let token: string;
   try {
     token = readToken(dataDir);
   } catch {
-    throw new Error("Could not read the local host token. Start the host with pnpm host.");
+    throw new Error(`Could not read the local host token. ${start}`);
   }
-  return hostClient(port, token, "Could not verify the local OpenDual host. Start it with pnpm host.");
+  return hostClient(port, token, `Could not verify the local OpenDual host. ${start}`);
 }
 
 const activeCounterparts = async (client: ReturnType<typeof hostClient>) =>

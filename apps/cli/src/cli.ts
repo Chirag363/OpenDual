@@ -11,12 +11,15 @@ const USAGE = `Usage: pnpm chat [options]
   --direct              Chat without the host. Counterparts and what they may use
                         are saved by the host, so they are not available here.
   --help                Show this help
+
+On a server, "opendual setup" chooses the model. See "opendual setup --help".
 `;
 
 let terminal: ReturnType<typeof openTerminal> | undefined;
-try {
+
+async function chat(args: string[]): Promise<void> {
   const { values } = parseArgs({
-    args: process.argv.slice(2).filter((arg) => arg !== "--"), // pnpm chat -- --list passes the separator on
+    args,
     options: { chats: { type: "boolean" }, resume: { type: "string" }, counterpart: { type: "string" }, list: { type: "boolean" }, direct: { type: "boolean" }, help: { type: "boolean" } },
   });
   if ([values.list, values.chats, values.resume !== undefined, values.direct].filter(Boolean).length > 1) {
@@ -35,8 +38,14 @@ try {
     if (values.direct) await (await import("./direct.ts")).directChat(terminal);
     else await hostChat(terminal, values.counterpart, values.resume);
   }
+}
+
+try {
+  const args = process.argv.slice(2).filter((arg) => arg !== "--"); // pnpm chat -- --list passes the separator on
+  if (args[0] === "setup") await (await import("./setup.ts")).setup(args.slice(1));
+  else await chat(args);
 } catch (error) {
-  console.error(error instanceof Error ? terminalText(error.message) : "OpenDual could not finish the chat.");
+  console.error(error instanceof Error ? terminalText(error.message) : "OpenDual could not finish.");
   process.exitCode = 1;
 } finally {
   terminal?.close();

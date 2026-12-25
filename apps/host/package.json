@@ -12,7 +12,8 @@
     "./saved-keys": "./src/saved-keys.ts",
     "./tools-config": "./src/tools-config.ts",
     "./private-data": "./src/private-data.ts",
-    "./self": "./src/self.ts"
+    "./self": "./src/self.ts",
+    "./server-config": "./src/server-config.ts"
   },
   "dependencies": {
     "@opendual/core": "workspace:*",

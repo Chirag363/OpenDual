@@ -20,6 +20,8 @@ RUN npm install --prefix /opt/codex --no-audit --no-fund --ignore-scripts --no-s
 RUN groupadd --gid 10001 opendual && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin opendual \
     && install -d -m 0700 -o opendual -g opendual /run/opendual-phone
 COPY --from=build /app /app
+# `opendual` chats and `opendual setup` chooses the model, from: docker compose exec host opendual
+RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/apps/cli/src/cli.ts "$@"\n' > /usr/local/bin/opendual && chmod 0755 /usr/local/bin/opendual
 COPY --from=page /app/apps/desktop/dist/web /app/apps/desktop/dist/web
 # Signing in from a browser: docker compose exec web opendual-web link
 RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/apps/web/src/main.ts "$@"\n' > /usr/local/bin/opendual-web && chmod 0755 /usr/local/bin/opendual-web
