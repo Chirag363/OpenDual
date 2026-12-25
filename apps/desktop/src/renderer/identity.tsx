@@ -36,7 +36,7 @@ export function tasksFor(hasFolder: boolean): { icon: LucideIcon; label: string;
     ...(hasFolder ? [{ icon: FolderOpen, label: "Explain my folder", text: "Look through my project folder and tell me what it is and where I should start" }] : []),
     { icon: BellRing, label: "Set a reminder", text: "Remind me in ten minutes to stretch" },
     { icon: NotebookPen, label: "Save a note", text: "Save a note: try OpenDual's reminders this week" },
-    { icon: MessageCircleQuestion, label: "See what it can do", text: "What can you do for me on this computer?" },
+    { icon: MessageCircleQuestion, label: "See what it can do", text: "What can you do for me?" },
   ];
 }
 

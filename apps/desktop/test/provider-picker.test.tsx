@@ -10,6 +10,7 @@ it("shows every provider at once, with the saved one chosen and Claude's plan cl
   expect([...html.matchAll(/value="([^"]+)"/g)].map(([, id]) => id).sort()).toEqual(presets.map(({ id }) => id).sort());
   expect(html).toMatch(/value="gemini"[^>]*checked=""|checked=""[^>]*value="gemini"/);
   expect(html.match(/checked=""/g)).toHaveLength(1);
+  expect(html).toContain("Custom server");
   expect(html).toMatch(/disabled=""[^>]*\/>.*Claude subscription/);
   expect(renderToStaticMarkup(<ProviderPicker value="ollama" pick={() => {}} only="local" />).match(/type="radio"/g)).toHaveLength(2);
 });

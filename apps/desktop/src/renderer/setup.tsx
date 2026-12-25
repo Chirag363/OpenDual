@@ -4,7 +4,7 @@ import { MAX_AREAS, type CounterpartTemplate, type DualState, type ModelOption, 
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
 import { ProviderPicker } from "./provider-picker.tsx";
-import { checkConnection, errorText, groupOf, isLocal, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { checkConnection, errorText, groupOf, isLocal, nameInText, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { areaChoices, areaProblem, chosenBots, nameArea, planBot, planFor, setupInput, toggleArea, usesFiles, webBots, type Plan, type PlanBot } from "@opendual/conversation";
 import { RuleFields, VoiceFields } from "./dual.tsx";
 import { FolderPicker } from "./folder.tsx";
@@ -234,7 +234,7 @@ export function Setup({ api, initial, dual, computer, finish }: { api: DesktopAp
           {actions(proceed())}
         </section>}
 
-        {step === "model" && <Model name={name} api={api} settings={settings} saving={busy} back={() => back?.()}
+        {step === "model" && <Model name={name} server={computer !== null} api={api} settings={settings} saving={busy} back={() => back?.()}
           later={() => { skipModel(true); forward(); }}
           save={(change) => void save(change).then((saved) => { if (saved) { skipModel(false); forward(); } })} />}
 
@@ -373,13 +373,14 @@ const kinds: { id: PresetGroup; name: string; detail: string }[] = [
   { id: "key", name: "An API key", detail: "From Anthropic, OpenAI, Google and others. You pay them for what you use. Everything in OpenDual works." },
   { id: "local", name: "A model on this computer", detail: "With Ollama or LM Studio. Free, and your chats stay here. Needs a capable machine." },
 ];
+const serverModel: typeof kinds[number] = { id: "local", name: "A model on your server", detail: "With Ollama or LM Studio, installed there. Free, and your chats stay on it. Needs a capable server." };
 
-function Model({ name, api, settings, saving, back, later, save }: {
-  name?: string; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
+function Model({ name, server, api, settings, saving, back, later, save }: {
+  name?: string; /** OpenDual runs on a server, not here. */ server: boolean; api: DesktopApi; settings: Settings; saving: boolean; back: () => void; later: () => void;
   save: (change: Partial<Settings>) => void;
 }) {
   const [choice, setChoice] = useState(() => ({ provider: settings.provider, baseUrl: settings.baseUrl, model: settings.model }));
-  // "Other server" with no address yet would read as OpenAI, so it is remembered apart from the address.
+  // A custom server with no address yet would read as OpenAI, so it is remembered apart from the address.
   const [custom, setCustom] = useState(() => presetOf(settings).id === "custom");
   const preset = custom ? presets.at(-1)! : presetOf(choice);
   const kind = groupOf(preset);
@@ -441,7 +442,7 @@ function Model({ name, api, settings, saving, back, later, save }: {
       if (!model) {
         const standard = list.find((item) => item.isDefault);
         if (standard) setChoice((current) => ({ ...current, model: standard.id }));
-        setCheck({ ok: true, text: `Connected to ${preset.name}.`, next: standard ? "Continue with this model, or choose another." : "Now choose a model." });
+        setCheck({ ok: true, text: `Connected to ${nameInText(preset)}.`, next: standard ? "Continue with this model, or choose another." : "Now choose a model." });
         return;
       }
       const result = checkConnection({ provider, baseUrl, model }, { models: list });
@@ -460,13 +461,13 @@ function Model({ name, api, settings, saving, back, later, save }: {
     <fieldset disabled={busy}>
       <legend className="sr-only">Where the model comes from</legend>
       <div className="setup-kinds">
-        {kinds.map(({ id, name, detail }) => <label key={id} onClick={(event) => { if (id === "subscription" && event.detail > 0 && !busy) chatGpt.choose(); }}>
+        {kinds.map((item) => server && item.id === "local" ? serverModel : item).map(({ id, name, detail }) => <label key={id} onClick={(event) => { if (id === "subscription" && event.detail > 0 && !busy) chatGpt.choose(); }}>
           <input type="radio" name="kind" checked={kind === id} onChange={() => pick(id === "subscription" ? "codex" : id === "local" ? "ollama" : "anthropic")} />
           <span><strong>{name}</strong><span>{detail}</span>
             {id === "subscription" && chatGpt.status?.signedIn && <em>Connected</em>}</span>
         </label>)}
       </div>
-      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} />}
+      {kind === "subscription" && <ChatGptConnection api={api} chatGpt={chatGpt} server={server ? "your server" : undefined} />}
       {kind !== "subscription" && <ProviderPicker value={preset.id} pick={pick} only={kind} />}
       {kind !== "subscription" && <div className="settings-grid">
         {custom && <label>Server URL<input type="url" required maxLength={2048} placeholder="https://example.com/v1"
@@ -483,9 +484,9 @@ function Model({ name, api, settings, saving, back, later, save }: {
       </div>}
       {needsKey && preset.keys && !keyed && <p className="settings-note">Create a key at{" "}
         <button type="button" className="link-button" onClick={() => void api.openLink(preset.keys!).catch(() => {})}>{new URL(preset.keys).hostname}</button>.
-        It is encrypted on this computer and sent only to {preset.name}.</p>}
+        It is {server ? "kept on the server, where only OpenDual can read it," : "encrypted on this computer"} and sent only to {preset.name}.</p>}
       {kind === "key" && preset.hint && <p className="settings-note">{preset.hint}</p>}
-      {kind === "local" && <p className="settings-note">Open {preset.name.replace(" (on this computer)", "")} and download a model in it first.</p>}
+      {kind === "local" && <p className="settings-note">Open {preset.name} and download a model in it first.</p>}
       {kind === "key" && credential && !credential.available && <p className="inline-error">Secure storage is unavailable on this device, so a key can't be saved.</p>}
     </fieldset>
     <p role="status" className={check && !check.ok ? "inline-error" : "key-state"}>{connecting ? "Connecting…" : check && <>{check.text}{check.next && <><br />{check.next}</>}</>}</p>

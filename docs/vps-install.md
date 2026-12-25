@@ -1,6 +1,6 @@
 # OpenDual VPS installation
 
-The easier way is [Docker](docker-install.md), which also runs on ARM servers and other Linux versions. Use this guide to install without Docker. Use one or the other on a server, not both.
+The easier way is [Docker](docker-install.md), which also runs on ARM servers and other Linux versions. Use this guide to install without Docker. Use one or the other on a server, not both. Using OpenDual in a browser needs the Docker install for now.
 
 This deployment targets Ubuntu 24.04 on x86-64 with systemd and one owner. Use SSH for terminal access. The phone companion can use Tailscale or a local SSH tunnel on the phone. Keep ports 45432 and 45433 closed to public ingress and avoid public proxies, port forwarding and Tailscale Funnel.
 

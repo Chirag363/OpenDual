@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { Activity, Blocks, Cpu, FlaskConical, FolderOpen, Gauge, LogOut, Monitor, Moon, Palette, Plug, Search, Server, Smartphone, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 import type { ModelOption, Settings } from "@opendual/protocol";
 import type { CredentialState, DesktopApi, FolderStatus } from "../shared/bridge.ts";
 import { AppsSection } from "./apps.tsx";
@@ -8,7 +8,7 @@ import { Brain } from "lucide-react";
 import { words } from "@opendual/conversation";
 import { McpSection } from "./mcp.tsx";
 import { ChatGptConnection, useChatGpt } from "./chatgpt.tsx";
-import { checkConnection, errorText, groupOf, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
+import { checkConnection, errorText, groupOf, nameInText, presetOf, presets, webAddress, type Check, type PresetGroup } from "../shared/model-setup.ts";
 import { FolderPicker } from "./folder.tsx";
 import { PhoneSection } from "./phone.tsx";
 import { RemoteSection } from "./remote.tsx";
@@ -21,7 +21,7 @@ import { SkeletonRows } from "./skeleton.tsx";
 import { TimeZoneField } from "./time-zone.tsx";
 import { applyTheme, readTheme, type Theme } from "./theme.ts";
 
-export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance";
+export type SettingsTab = "model" | "folder" | "you" | "memory" | "apps" | "mcp" | "phone" | "remote" | "spending" | "status" | "evals" | "appearance" | "sign-out";
 type Tab = SettingsTab;
 interface Section { id: Tab; label: string; icon: LucideIcon; keywords: string }
 /** Grouped by what a setting belongs to: this computer, the owner, or this window. */
@@ -43,13 +43,17 @@ const groups: { label: string; sections: Section[] }[] = [
   { label: "This app", sections: [
     { id: "remote", label: "Server", icon: Server, keywords: "remote vps ssh host another computer connect tailscale" },
     { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light quiet hours notifications" },
+    { id: "sign-out", label: "Sign out", icon: LogOut, keywords: "log out browser session leave" },
   ] },
 ];
-/** The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. */
-export function matching(query: string, evals = false): typeof groups {
+/**
+ * The sections whose name or keywords hold every word of the search. Evals shows only where evals have run. A browser
+ * signs in and out of the one server it shows; the app chooses between servers instead.
+ */
+export function matching(query: string, evals = false, browser = false): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
-    (evals || id !== "evals") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
+  return groups.map((group) => ({ ...group, label: browser && group.label === "This app" ? "This browser" : group.label })).map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
+    (evals || id !== "evals") && id !== (browser ? "remote" : "sign-out") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
 const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -57,6 +61,31 @@ const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
   { id: "light", label: "Light", icon: Sun },
   { id: "dark", label: "Dark", icon: Moon },
 ];
+
+function SignOutSection({ api }: { api: DesktopApi }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function leave(everywhere: boolean) {
+    setBusy(true);
+    setProblem("");
+    try {
+      await api.signOut?.(everywhere); // the sign-in page takes over from here
+    } catch (error) {
+      setProblem(errorText(error, "Could not sign out."));
+      setBusy(false);
+    }
+  }
+  return <fieldset disabled={busy}>
+    <legend>Sign out</legend>
+    <p className="settings-note">Your bots keep working. To sign in again you need a new code from the server.</p>
+    <div className="status-actions">
+      <button type="button" className="button button-line" onClick={() => void leave(false)}>Sign out</button>
+      <button type="button" className="quiet-button" onClick={() => void leave(true)}>Sign out every browser</button>
+    </div>
+    {problem && <p className="inline-error" role="alert">{problem}</p>}
+    <p className="settings-note">A browser you don't use for 30 days is signed out by itself. Phones and the desktop app are not affected.</p>
+  </fieldset>;
+}
 
 function FolderSection({ api }: { api: DesktopApi }) {
   const [folder, setFolder] = useState<FolderStatus>();
@@ -161,7 +190,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
     return () => { current = false; };
   }, [api]);
   const [evals, setEvals] = useState(false);
-  const found = matching(query, evals);
+  const found = matching(query, evals, Boolean(api.signOut));
 
   useEffect(() => {
     let current = true;
@@ -332,7 +361,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
   const local = settings && groupOf(presetOf(settings)) === "local";
   /** The chosen provider's key, next to the provider. A local server seldom needs one. */
   const keyBox = credential && provider !== "codex" && <div className="key-box">
-    <label htmlFor={keyField}>API key for {settings ? presetOf(settings).name : "Anthropic (Claude)"}{local && ", only if it asks for one"}</label>
+    <label htmlFor={keyField}>API key for {settings ? nameInText(presetOf(settings)) : "Anthropic (Claude)"}{local && ", only if it asks for one"}</label>
     <div className="key-row">
       <input id={keyField} type="password" autoComplete="off" value={key}
         placeholder={credential.source === "stored" ? "Saved. Paste a new one to replace it" : credential.source === "environment" ? "Using a key from the environment" : "Paste your key"}
@@ -360,8 +389,8 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         <label className="settings-search"><Search aria-hidden="true" />
           <input type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { const first = found[0]?.sections[0]; if (event.key === "Enter" && first) setTab(first.id); }} /></label>
-        {found.map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.label}>
-          <h3>{server && group.label === "This computer" ? server : group.label}</h3>
+        {found.map((group) => ({ ...group, name: group.label !== "This computer" || !server ? group.label : api.signOut ? "Your server" : server })).map((group) => <div key={group.label} className="settings-group" role="group" aria-label={group.name}>
+          <h3>{group.name}</h3>
           {group.sections.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
             <Icon aria-hidden="true" />{label}
           </button>)}
@@ -386,6 +415,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
         </>}
         {tab === "mcp" && <McpSection api={api} server={server} />}
         {tab === "remote" && <RemoteSection api={api} />}
+        {tab === "sign-out" && <SignOutSection api={api} />}
         {tab === "phone" && <PhoneSection api={api} server={server} />}
         {tab === "spending" && <><UsageSection api={api} /><SpendingSection api={api} /></>}
         {tab === "status" && <StatusSection api={api} server={server} />}
@@ -437,7 +467,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
                         <optgroup key={group.id} label={group.label}>
                           {presets.filter((preset) => groupOf(preset) === group.id).map((preset) => (
                             <option key={preset.id} value={preset.id}>
-                              {preset.name.replace(" (on this computer)", "").replace("Other OpenAI-compatible server", "Another server")}
+                              {preset.name}
                             </option>
                           ))}
                           {group.id === "subscription" && <option disabled>Claude subscription (not allowed by Anthropic)</option>}
@@ -524,7 +554,7 @@ export function SettingsDialog({ api, dismiss, initial = "model" }: { api: Deskt
               </div>
               <p className="settings-note">Every saved fact and conversation summary, tool results included, is sent to this server to be indexed,
                 and so are your searches, including meeting titles and participants.
-                A local server such as Ollama keeps them on this computer and needs no key. Another server uses the API key saved for it.</p>
+                A local server such as Ollama, on the same computer as OpenDual, keeps them there and needs no key. Another server uses the API key saved for it.</p>
               </details>
             </fieldset>}
           </form>

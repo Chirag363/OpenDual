@@ -2,6 +2,8 @@
 # Runs as root before the services: gives OpenDual's empty folders to the account it runs as.
 set -eu
 folders="/var/lib/opendual/host /var/lib/opendual/phone /srv/opendual"
+# A compose.yaml from before the browser service does not give it a folder.
+if [ -d /var/lib/opendual/web ]; then folders="$folders /var/lib/opendual/web"; fi
 # All are checked before any is changed.
 for folder in $folders; do
     owner=$(stat -c %u "$folder")

@@ -487,7 +487,7 @@ describe("counterparts", () => {
     const about = { conversationId: chat.id };
     const model = async () => value("chatModel", await device.request({ op: "chatModel", ...about }));
     const choose = async (choice: unknown) => (await device.request({ op: "setChatModel", ...about, choice })).reply;
-    const custom = { id: "custom", name: "Other OpenAI-compatible server" };
+    const custom = { id: "custom", name: "Custom server" };
     const before = await model();
     expect(before).toMatchObject({ own: null, usual: { modelId: "private-model" } });
     const services = value("modelServices", await device.request({ op: "modelServices" }));

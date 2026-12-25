@@ -74,8 +74,8 @@ export function serviceUsage(services: readonly ModelService[], { days, rows }: 
       note = id === "opencode-go" && error.status === 403 ? `This key has no active ${name} plan.` : `Could not ask ${name}. Check the connection and the sign-in or API key, then try again.`;
       return undefined;
     });
-    note ??= answer ? null : isLocal(service.baseUrl) ? "Runs on your computer, so there is no limit to watch."
-      : `OpenDual cannot read your credits from ${name}. Its website shows them. These are the tokens OpenDual used.`;
+    note ??= answer ? null : isLocal(service.baseUrl) ? "Runs on the same computer as OpenDual, so there is no limit to watch."
+      : `OpenDual cannot read your credits from ${id === "custom" ? "this server" : `${name}. Its website shows them`}. These are the tokens OpenDual used.`;
     if (unnamed && service.provider === "openai-compatible") note = [note, "Tokens used before you updated OpenDual are not counted here."].filter(Boolean).join(" ");
     return { id, name, limits: answer?.limits ?? [], amounts: answer?.amounts ?? [], tokens: { today: tokens(mine.filter(({ day }) => day === days.at(-1))), month: tokens(mine) }, note };
   }));

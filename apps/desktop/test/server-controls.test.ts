@@ -36,7 +36,7 @@ it("shows and changes only the server's own things while a server is in use", as
   expect(restarted).not.toHaveBeenCalled();
   await service.saveKey("anthropic", "key");
   expect(restarted).toHaveBeenCalledWith("one");
-  expect(asked).toEqual(["apps", "mcpServers", "phone", "setPhone", "credential", "connectApp", "saveKey"]);
+  expect(asked).toEqual(["apps", "mcpServers", "phone", "setPhone", "credential", "apps", "connectApp", "saveKey"]);
 });
 
 it("still lists apps on a server from before this, and says to update it", async () => {

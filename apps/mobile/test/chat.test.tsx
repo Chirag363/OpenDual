@@ -69,7 +69,7 @@ it("shows the chat's model by name, and picks another one by service", async () 
     const conversation = await client.call({ op: "createConversation", title: "Travel" });
     const phone = await mount(<ChatModel client={client} conversationId={conversation.id} name="Trips" />);
     await phone.sees("small-1");
-    await phone.press("AI model for this chat: maker/small-1, Other OpenAI-compatible server. Change");
+    await phone.press("AI model for this chat: maker/small-1, Custom server. Change");
     await phone.sees("Trips’s usual model");
     await phone.press("maker/large-1");
     await phone.sees(/^large-1\s*$/);
@@ -94,7 +94,7 @@ it("shows what is left of each service, without where it runs", async () => {
   await host.request("/v1/settings", settingsSchema, { ...settings, provider: "openai-compatible", baseUrl: "https://private.example/v1", model: "m" }, "PUT");
   const back = vi.fn();
   const phone = await mount(<UsageScreen client={client} onBack={back} />);
-  await phone.sees(/Other OpenAI-compatible server[\s\S]*cannot read your credits[\s\S]*No tokens recorded in the last 30 days/);
+  await phone.sees(/Custom server[\s\S]*cannot read your credits[\s\S]*No tokens recorded in the last 30 days/);
   expect(phone.text()).not.toContain("private.example");
   await phone.back();
   expect(back).toHaveBeenCalled();

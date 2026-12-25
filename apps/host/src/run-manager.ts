@@ -8,13 +8,13 @@ import { realtimeRunner } from "@opendual/core/runners/realtime";
 import { scheduledRunner } from "@opendual/core/runners/scheduled";
 import type { Tool } from "@opendual/core/tools";
 import type { Provider } from "@opendual/core/types";
-import { ASK_TEAM, computerOf, DEFAULT_COUNTERPART_ID, fromOthers, PROPOSE_COUNTERPART, type Settings, type StreamEvent } from "@opendual/protocol";
+import { ASK_TEAM, computerOf, DEFAULT_COUNTERPART_ID, fromOthers, PROPOSE_COUNTERPART, type Run, type Settings, type StreamEvent } from "@opendual/protocol";
 import { CONNECT_APP } from "@opendual/protocol/connect";
 import { SELF_TOOLS } from "./self.ts";
 import { draftBlock } from "./app-routines.ts";
 import { TEAM_NOTE, teamPolicy, teammates } from "./team.ts";
 import { counterpartScope, FILE_TOOLS, type Grantable } from "./counterpart-run.ts";
-import { asksOperator, meetingRun } from "./meetings.ts";
+import { asksOperator, meetingRun, type Team } from "./meetings.ts";
 import { compactedHistory, meetingPrepText, prepareMeeting, type Embedder } from "./memory.ts";
 import { followUpTool } from "./scheduling.ts";
 import { promptText, withRun, type PromptSection } from "./prompt.ts";
@@ -42,6 +42,8 @@ interface RunManagerOptions {
   /** Hold back a reply that fails a check and let the model try once more, instead of only logging it. */
   correctReplies?: boolean;
   publish: (event: StreamEvent) => void;
+  /** Whom a live turn in a meeting can put to work, and what is under way there. */
+  team?: (run: Run) => Team | undefined;
   /** Embeddings for searching memory by meaning, when the owner chose a server for them. */
   embedder?: () => Embedder | undefined;
 }
@@ -107,14 +109,16 @@ export function runManager(options: RunManagerOptions): Orchestrator {
         const sections = options.prompt({ ...scope, conversationId: run.conversationId });
         return { ...scope, tools, system: promptText(withRun(sections, TEAM_NOTE)) };
       }
-      const meeting = scope.tools ? undefined : meetingRun(store, run, unattended);
+      const meeting = meetingRun(store, run, scope.tools ?? unattended);
       if (meeting) {
         // Anyone in the call can start this, so it asks the owner before anything beyond a read. What the Dual remembers
         // stays out of the prompt too: it has to look that up, and the owner releases what it found (see meetings.ts).
         const sections = options.prompt({ ...scope, conversationId: run.conversationId }).filter(({ id }) => id !== "known" && id !== "recentChats");
+        const team = options.team?.(run);
         return {
           ...scope, settings: { ...scope.settings, policy: { ...scope.settings.policy, autoApprove: false } },
-          tools: meeting.tools, system: promptText(withRun(sections, meeting.note)),
+          tools: meeting.tools, liveTools: team?.tools,
+          system: promptText(withRun(sections, [meeting.note, team?.note].filter(Boolean).join("\n\n"))),
         };
       }
       const scheduledActions = run.origin.type === "schedule" && run.origin.kind === "cron" && run.origin.actions && !run.origin.draftOnly && !run.origin.saves;

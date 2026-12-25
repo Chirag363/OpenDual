@@ -75,6 +75,8 @@ export interface Memory {
 /** What a runner gets for one run. */
 export interface RunnerContext {
   scopedTools?: readonly Tool[];
+  /** What a live turn may use besides handing off. Each must be instant, since a live turn waits for no approval. */
+  liveTools?: readonly Tool[];
   run: Run;
   settings: Settings;
   kind: ScheduledKind | undefined;
@@ -121,6 +123,7 @@ export interface OrchestratorOptions {
     settings: Settings;
     system?: string;
     tools?: readonly Tool[];
+    liveTools?: readonly Tool[];
     workspace?: string;
     tokensLeft?: () => number;
   };
@@ -411,7 +414,7 @@ export class Orchestrator {
     try {
       const kind = scheduledKind(run.origin);
       result = await this.options.runners[chooseRunner(run)]({
-        run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools, tokensLeft: scope?.tokensLeft,
+        run, settings, kind, system, signal: controller.signal, onMessage, scopedTools: scope?.tools, liveTools: scope?.liveTools, tokensLeft: scope?.tokensLeft,
         ...(run.resumes && { earlier: this.eventsOf(run) }),
         onText: (delta) => journal({ type: "text.delta", delta }),
         onEvent: (event) => journal({ type: "harness.event", event }, event.at),
