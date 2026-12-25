@@ -51,7 +51,7 @@ sudo docker compose exec web opendual-web link
 
 **3. Open your address and enter the code.** It works once, for 10 minutes. That browser then stays signed in until you sign out under **Settings → Sign out**, or don't use it for 30 days.
 
-Whoever is signed in is you: they can read your chats, answer approvals and change settings. Don't make a code for someone else, and don't put this address on the open internet with Tailscale Funnel or a public proxy.
+Whoever is signed in is you: they can read your chats, answer approvals and change settings. Don't make a code for someone else, and don't put this address on the open internet with Tailscale Funnel or a public proxy. Use it on a server where nobody else has a login, and don't serve another app under a path of the same address: that app's pages could act as you.
 
 To see the browsers that are signed in, or sign them out from the server:
 

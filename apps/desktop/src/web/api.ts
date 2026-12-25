@@ -7,12 +7,16 @@ import { diagnosticsReport } from "../shared/diagnostics.ts";
 const RETRY_MS = 1_000;
 /** What the screens call the server, wherever they name it. */
 const SERVER = "your server";
+/** Where the page keeps its half of the sign-in. The cookie holds the other. */
+const KEY = "opendual.key";
+const key = () => localStorage.getItem(KEY) ?? "";
 
 /** The one chat whose events are shown, and the last one received. */
 interface Watched { id: string; after: number; source?: EventSource; retry?: ReturnType<typeof setTimeout> }
 
 async function answerTo(path: string, init?: RequestInit): Promise<{ status: number; body: { value?: unknown; open?: string } }> {
-  const response = await fetch(path, init).catch(() => { throw new Error("OpenDual can't be reached. Check your connection."); });
+  const headers = { ...init?.headers as Record<string, string> | undefined, "X-OpenDual-Key": key() };
+  const response = await fetch(path, { ...init, headers }).catch(() => { throw new Error("OpenDual can't be reached. Check your connection."); });
   const body = await response.json().catch(() => ({})) as { value?: unknown; open?: string; error?: string };
   if (!response.ok && response.status !== 401) throw new Error(body.error ?? "OpenDual can't be reached right now.");
   return { status: response.status, body };
@@ -24,7 +28,7 @@ const post = (path: string, value: unknown) => answerTo(path, { method: "POST", 
 export const signedIn = async () => (await answerTo("/api/session")).status === 200;
 
 export async function signIn(code: string): Promise<void> {
-  await post("/api/sign-in", { code });
+  localStorage.setItem(KEY, (await post("/api/sign-in", { code })).body.value as string);
 }
 
 /** `signedOut` is called when this browser is no longer signed in, whoever ended it. */
@@ -66,7 +70,7 @@ export function webApi(signedOut: () => void): DesktopApi {
   // ponytail: one stream per tab. Without HTTP/2 (an SSH tunnel, or this computer), a browser allows six connections in
   // all, so with a chat open in six tabs nothing else gets through. Share one stream between tabs if anyone gets there.
   function connect(chat: Watched): void {
-    const source = new EventSource(`/api/events?${new URLSearchParams({ conversation: chat.id, after: String(chat.after) })}`);
+    const source = new EventSource(`/api/events?${new URLSearchParams({ conversation: chat.id, after: String(chat.after), key: key() })}`);
     chat.source = source;
     source.onopen = () => tell(chat, "live");
     source.onmessage = ({ data }: MessageEvent<string>) => {

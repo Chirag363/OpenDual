@@ -17,7 +17,7 @@ const savedSchema = z.object({
   version: z.literal(1),
   browsers: z.array(z.object({ id: z.string(), token: z.string(), name: z.string(), signedInAt: z.number(), usedAt: z.number() })),
 });
-/** A signed-in browser. `token` is only the hash of what its cookie holds. */
+/** A signed-in browser. `token` is only the hash of what it holds. */
 type Browser = z.infer<typeof savedSchema>["browsers"][number];
 
 const hash = (value: string) => createHash("sha256").update(value).digest();
@@ -63,19 +63,19 @@ export class SignIn {
     return { code: code.replace(/(.{4})(?=.)/g, "$1-"), expiresAt };
   }
 
-  /** Signs a browser in with the code, once. Returns what its cookie holds from now on. */
+  /** Signs a browser in with the code, once. Returns what it holds from now on: half in its cookie, half in the page. */
   redeem(code: string, name: string): { token: string; browser: Browser } | undefined {
     const offer = this.offer;
     if (!offer || offer.expiresAt <= this.now() || !timingSafeEqual(offer.code, hash(typed(code)))) return undefined;
     this.offer = undefined;
-    const token = randomBytes(32).toString("base64url");
+    const token = randomBytes(64).toString("base64url");
     const at = this.now();
     const browser = { id: randomUUID().slice(0, 8), token: hash(token).toString("hex"), name, signedInAt: at, usedAt: at };
     this.save([...this.list(), browser]);
     return { token, browser };
   }
 
-  /** The browser a cookie belongs to. `noted` says that its time was extended, so its cookie should be too. */
+  /** The browser a token belongs to. `noted` says that its time was extended, so its cookie should be too. */
   use(token: string): { browser: Browser; noted: boolean } | undefined {
     const key = hash(token).toString("hex");
     const browser = this.list().find((item) => item.token === key);

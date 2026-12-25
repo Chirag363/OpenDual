@@ -56,8 +56,10 @@ function ask(port: number, path: string, { method = "GET", body, headers = {} }:
   });
 }
 const cookieOf = (answer: { headers: Record<string, string | string[] | undefined> }) => String(answer.headers["set-cookie"]);
+/** What a browser that got this answer to its code sends from then on: the cookie, and what the page kept. */
+const signedAs = (answer: Awaited<ReturnType<typeof ask>>) => ({ Cookie: cookieOf(answer).split(";")[0]!, "X-OpenDual-Key": (JSON.parse(answer.text) as { value: string }).value });
 
-it("signs a browser in once per code, and keeps only a hash of its cookie", () => {
+it("signs a browser in once per code, and keeps only a hash of what it holds", () => {
   const now = () => time;
   const access = new SignIn(root, now);
   expect(access.redeem("", "Chrome")).toBeUndefined(); // before any code was made
@@ -66,7 +68,7 @@ it("signs a browser in once per code, and keeps only a hash of its cookie", () =
   expect(second).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
   expect(access.redeem(first, "Chrome")).toBeUndefined(); // a new code ends the one before
   const signed = access.redeem(` ${second.toLowerCase().replaceAll("-", " ").replaceAll("0", "o").replaceAll("1", "l")} `, "Chrome")!;
-  expect(signed.token).toHaveLength(43);
+  expect(signed.token).toHaveLength(86);
   expect(access.redeem(second, "Chrome")).toBeUndefined();
 
   const late = access.code().code;
@@ -154,25 +156,34 @@ it("does nothing for a browser that is not signed in, or for another site's page
   const signed = await signIn({ "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537" });
   expect(signed.status).toBe(200);
   expect(cookieOf(signed)).toMatch(/^opendual=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=2592000$/);
-  const Cookie = cookieOf(signed).split(";")[0]!;
-  expect((await ask(port, "/api/session", { headers: { Cookie } })).status).toBe(200);
-  expect((await ask(port, "/api/call", { ...call, headers: { Cookie, "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
-  // Cookies are shared between the ports of one computer; over HTTPS the name is a different, stricter one.
+  const mine = signedAs(signed);
+  expect((await ask(port, "/api/session", { headers: mine })).status).toBe(200);
+  expect((await ask(port, "/api/call", { ...call, headers: { ...mine, "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+  // Whatever runs at the same name on another port is sent the cookie too, but never what the page keeps.
+  const { Cookie, "X-OpenDual-Key": key } = mine;
+  const events = "/api/events?conversation=c2486a01-9465-4430-a372-265a564698de";
+  for (const headers of [{ Cookie }, { "X-OpenDual-Key": key }, { Cookie, "X-OpenDual-Key": key.replace(/^./, (first) => first === "A" ? "B" : "A") }] as Record<string, string>[]) {
+    expect((await ask(port, "/api/session", { headers })).status).toBe(401);
+    expect((await ask(port, "/api/call", { ...call, headers })).status).toBe(401);
+    expect((await ask(port, events, { headers })).status).toBe(401);
+  }
+  expect((await ask(port, `${events}&key=${key}`, { headers: { Cookie } })).text).toContain("not running"); // let in, as far as the host
+  // Over HTTPS the cookie's name is a different, stricter one.
   const Host = "my-server.ts.net";
   const secure = { Host, "X-Forwarded-Proto": "https" };
-  expect((await ask(port, "/api/session", { headers: { Cookie, ...secure } })).status).toBe(401);
+  expect((await ask(port, "/api/session", { headers: { ...mine, ...secure } })).status).toBe(401);
   const overHttps = await ask(port, "/api/sign-in", { method: "POST", body: { code: service.link().code }, headers: secure });
   expect(cookieOf(overHttps)).toMatch(/^__Host-opendual=.*; Secure$/);
 
   for (const method of ["constructor", "toString", "__proto__", "connectRemote", "openDataFolder"]) {
-    expect((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: { Cookie } })).status, method).toBe(404);
+    expect((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: mine })).status, method).toBe(404);
   }
   const program = { method: "addMcpServer", args: [{ name: "x", command: "node -v" }] };
-  expect((await ask(port, "/api/call", { method: "POST", body: program, headers: { Cookie } })).status).toBe(403);
+  expect((await ask(port, "/api/call", { method: "POST", body: program, headers: mine })).status).toBe(403);
   expect(service.browsers()).toMatchObject([{ name: "Chrome on Windows" }, { name: "A browser" }]);
   expect(command(service, "browsers")).toContain("Chrome on Windows, last used 20");
   expect(command(service, "sign-out", service.browsers()[0]!.id)).toBe("Signed out one browser.\n");
-  expect((await ask(port, "/api/session", { headers: { Cookie } })).status).toBe(401);
+  expect((await ask(port, "/api/session", { headers: mine })).status).toBe(401);
   expect(command(service, "sign-out", "all")).toBe("Signed out one browser.\n");
   expect(command(service, "browsers")).toBe("No browser is signed in.\n");
   expect(() => command(service, "sign-out")).toThrow("Use link");
@@ -186,9 +197,9 @@ it("does nothing more for a browser that is signed out while its request arrives
   const asked = vi.fn(async () => ({ started: "x" }));
   const service = await web({ beatMs: 20, host: async () => ({ events, request: asked }) as never });
   const { port } = service;
-  const signIn = async () => cookieOf(await ask(port, "/api/sign-in", { method: "POST", body: { code: service.link().code } })).split(";")[0]!;
-  const start = (path: string, method: string, Cookie: string, more = {}) => request({ port, host: "127.0.0.1", path, method,
-    headers: { ...more, Host: `opendual.localhost:${port}`, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", Cookie } });
+  const signIn = async () => signedAs(await ask(port, "/api/sign-in", { method: "POST", body: { code: service.link().code } }));
+  const start = (path: string, method: string, mine: Record<string, string>, more = {}) => request({ port, host: "127.0.0.1", path, method,
+    headers: { ...more, Host: `opendual.localhost:${port}`, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", ...mine } });
 
   for (const [path, body] of [["/api/call", { method: "status", args: [] }], ["/api/sign-out", { everywhere: true }]] as const) {
     const slow = start(path, "POST", await signIn());
@@ -199,7 +210,7 @@ it("does nothing more for a browser that is signed out while its request arrives
     const other = await signIn();
     slow.end(JSON.stringify(body).slice(1));
     expect(await answered, path).toBe(401);
-    expect((await ask(port, "/api/session", { headers: { Cookie: other } })).status).toBe(200);
+    expect((await ask(port, "/api/session", { headers: other })).status).toBe(200);
   }
   expect(asked).not.toHaveBeenCalled();
 
@@ -273,6 +284,8 @@ function browser(url: string) {
     }
     close() { this.readyState = Source.CLOSED; this.stop.abort(); }
   }
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (name: string) => kept.get(name) ?? null, setItem: (name: string, value: string) => kept.set(name, value) });
   const tab = { opener: {} as unknown, close: vi.fn(), location: { replace: vi.fn() } };
   const open = vi.fn((): typeof tab | null => tab);
   vi.stubGlobal("fetch", go);
@@ -367,10 +380,9 @@ it("answers every call the screens make, but for what only a computer's own wind
   const service = await web();
   const { port } = service;
   const signed = await ask(port, "/api/sign-in", { method: "POST", body: { code: service.link().code } });
-  const Cookie = cookieOf(signed).split(";")[0]!;
   const unknown: string[] = [];
   for (const method of Object.keys(channels)) {
-    if ((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: { Cookie } })).status === 404) unknown.push(method);
+    if ((await ask(port, "/api/call", { method: "POST", body: { method, args: [] }, headers: signedAs(signed) })).status === 404) unknown.push(method);
   }
   const inThePage = ["openLink", "chooseFolder", "watch", "remote", "readDocument", "setTheme", "copyDiagnostics", "copyMessage", "event", "feedStatus", "ready"];
   const hidden = ["connectRemote", "chooseSshKey", "ownSshKey", "switchComputer", "removeRemote", "openDataFolder", "openDownloads"];

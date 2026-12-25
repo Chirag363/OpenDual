@@ -1,6 +1,6 @@
 // OpenDual in a browser tab, for its owner. Serves the desktop app's own screens, signs the owner in, and runs what the
 // screens ask against the host. It listens on this computer only: Tailscale Serve, the owner's own HTTPS proxy or an SSH
-// tunnel carries it further. The host's token stays here; a browser only ever holds a cookie of its own.
+// tunnel carries it further. The host's token stays here; a browser only ever holds a token of its own.
 import { once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -197,7 +197,9 @@ export async function startWeb(options: WebOptions) {
 
   async function api(request: IncomingMessage, response: ServerResponse, url: URL): Promise<unknown> {
     if (!fromPage(request, url)) throw new Refused(403, "This request did not come from OpenDual's own page.");
-    // The prefix makes browsers refuse a cookie of this name from anywhere but this exact address over HTTPS.
+    // The prefix makes browsers take a cookie of this name only from this name itself, over HTTPS. They still send it to
+    // whatever else runs at this name on another port, so it holds half of the token. The page keeps the other half, where
+    // only its own address can read it.
     const secure = url.protocol === "https:";
     const name = secure ? "__Host-opendual" : "opendual";
     const cookie = (value: string, ageMs: number) =>
@@ -213,17 +215,20 @@ export async function startWeb(options: WebOptions) {
         throw new Refused(403, "That code is wrong, already used or too old. Make a new one on the server.");
       }
       log(`Signed in: ${signed.browser.name} (${signed.browser.id}).`);
-      cookie(signed.token, SESSION_MS);
-      return {};
+      const half = signed.token.length / 2;
+      cookie(signed.token.slice(0, half), SESSION_MS);
+      return { value: signed.token.slice(half) };
     }
 
-    const token = request.headers.cookie?.split(/; */).find((item) => item.startsWith(`${name}=`))?.slice(name.length + 1);
-    const used = token ? signIn.use(token) : undefined;
+    const kept = request.headers.cookie?.split(/; */).find((item) => item.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
+    // An event stream cannot send a header. In a proxy's log, this half opens nothing without the cookie.
+    const token = `${kept}${request.headers["x-opendual-key"] ?? url.searchParams.get("key") ?? ""}`;
+    const used = signIn.use(token);
     if (!used) throw new Refused(401, "Sign in first.");
-    if (used.noted) cookie(token!, SESSION_MS);
+    if (used.noted) cookie(kept, SESSION_MS);
     /** For after a body has arrived, which can take minutes: the browser may have been signed out meanwhile. */
     const still = <T>(body: T): T => {
-      if (!signIn.use(token!)) throw new Refused(401, "Sign in first.");
+      if (!signIn.use(token)) throw new Refused(401, "Sign in first.");
       return body;
     };
 
