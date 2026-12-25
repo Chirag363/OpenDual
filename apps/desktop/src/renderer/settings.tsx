@@ -52,7 +52,7 @@ const groups: { label: string; sections: Section[] }[] = [
  */
 export function matching(query: string, evals = false, browser = false): typeof groups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return groups.map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
+  return groups.map((group) => ({ ...group, label: browser && group.label === "This app" ? "This browser" : group.label })).map((group) => ({ ...group, sections: group.sections.filter(({ id, label, keywords }) =>
     (evals || id !== "evals") && id !== (browser ? "remote" : "sign-out") && words.every((word) => `${group.label} ${label} ${keywords}`.toLowerCase().includes(word))) }))
     .filter((group) => group.sections.length);
 }
