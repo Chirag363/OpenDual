@@ -271,10 +271,14 @@ export function ownerService(host: ShownHost) {
     apps,
     searchApps: (query: unknown) => control("searchApps", query),
     /** Opens the app's sign-in page in the owner's browser. */
+    /** Answers the accounts there were before, so a new one can be told apart. In one call, because a browser only opens a tab at the click itself. */
     async connectApp(slug: unknown) {
+      const { connections, error } = await apps();
+      if (error) throw new Error(error);
       const url = webLink(await control("connectApp", slug));
       if (!url?.startsWith("https://")) throw new Error("Composio returned an unexpected sign-in address.");
       await host.openExternal(url);
+      return connections;
     },
     disconnectApp: (id: unknown) => control("disconnectApp", id),
     async moveAppAccess(input: unknown) {

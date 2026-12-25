@@ -3,7 +3,7 @@ import type { Approval, ApprovalDecision, Attachment, BrowserAction, BrowserStat
 import type { Abilities, ConfiguredModel, CounterpartChoice, CounterpartProfile, CounterpartTemplate, CreateCounterpart, AppRoutine, CreateAppRoutine, MoveAppAccess, MovedAppAccess, NameAppAccount, CreateRoutine, OwnerRoutine, RoutineOverview, UpdateRoutine, Inbox, MemoryChange, SavedFact, UpdateCounterpart, Usage, AuditEntry, PromptPreview, EvalRuns, CreateGrant, Spending, StandingGrant, EvalCase } from "@opendual/protocol";
 import type { ConversationState } from "@opendual/protocol/companion";
 import type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
-import type { AppInfo, AppToolClass } from "@opendual/tools/apps";
+import type { AppConnection, AppInfo, AppToolClass } from "@opendual/tools/apps";
 
 export type { ConversationState } from "@opendual/protocol/companion";
 export type { AppsState, AppToolSetting, CredentialState, McpServerInfo, PairingView, PhoneState } from "@opendual/protocol/controls";
@@ -110,7 +110,8 @@ export interface DesktopApi {
   apps(): Promise<AppsState>;
   saveAppsKey(value: string | null): Promise<AppsState>;
   searchApps(query: string): Promise<AppInfo[]>;
-  connectApp(slug: string): Promise<void>;
+  /** Opens the app's sign-in page. Answers the accounts there were before it. */
+  connectApp(slug: string): Promise<AppConnection[]>;
   disconnectApp(id: string): Promise<AppsState>;
   /** After signing in again, gives what used the old account the new one. */
   moveAppAccess(input: MoveAppAccess): Promise<MovedAppAccess>;

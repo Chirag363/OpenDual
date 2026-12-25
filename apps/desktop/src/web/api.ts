@@ -63,8 +63,8 @@ export function webApi(signedOut: () => void): DesktopApi {
   const tell = (chat: Watched, state: FeedStatus["state"]) => {
     if (watched === chat) for (const listener of states) listener({ conversationId: chat.id, state });
   };
-  // ponytail: one stream per tab. Without HTTP/2 (an SSH tunnel to localhost), a browser allows six in all, so the
-  // seventh tab waits. Share one stream between tabs if anyone gets there.
+  // ponytail: one stream per tab. Without HTTP/2 (an SSH tunnel, or this computer), a browser allows six connections in
+  // all, so with a chat open in six tabs nothing else gets through. Share one stream between tabs if anyone gets there.
   function connect(chat: Watched): void {
     const source = new EventSource(`/api/events?${new URLSearchParams({ conversation: chat.id, after: String(chat.after) })}`);
     chat.source = source;
@@ -105,7 +105,7 @@ export function webApi(signedOut: () => void): DesktopApi {
       if (!url) throw new Error("That link could not be opened.");
       window.open(url, "_blank", "noopener,noreferrer");
     },
-    connectApp: async (slug) => { await callInTab("connectApp", [slug]); },
+    connectApp: (slug) => callInTab("connectApp", [slug]) as ReturnType<DesktopApi["connectApp"]>,
     connectChatGpt: () => callInTab("connectChatGpt", []) as ReturnType<DesktopApi["connectChatGpt"]>,
     copyMessage: (text) => navigator.clipboard.writeText(text),
     async copyDiagnostics() {
