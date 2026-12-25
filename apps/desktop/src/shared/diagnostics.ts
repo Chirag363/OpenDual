@@ -28,7 +28,7 @@ export function redact(text: string, home: string): string {
   }
   return result
     // Another computer's home folders, such as a server's. A name can have spaces when more of the path follows.
-    .replace(/(?:\b[a-z]:)?[\\/]+(?:home|users)[\\/]+(?:[^\\/\s"':,;]+(?: [^\\/\s"':,;]+){0,4}(?=[\\/])|[^\\/\s"':,;]+)/gi, "~")
+    .replace(/(?:\b[a-z]:)?[\\/]+(?:home|users)[\\/]+(?:[^\\/\s"':,;]+(?: +[^\\/\s"':,;]+){0,4}(?=[\\/])|[^\\/\s"':,;]+)/gi, "~")
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
     .replace(/\b[a-z][\w+.-]*:\/\/[^\s/?#]+[^\s?#]*([?#]\S*)?/gi, "<server>")
     .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, "<ip>")

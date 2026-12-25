@@ -25,6 +25,7 @@ it("removes keys, emails, home folders and address queries from error text", () 
   expect(redact("EACCES /home/ana/project and /Users/ana, not /srv/site", "")).toBe("EACCES ~/project and ~, not /srv/site");
   expect(redact(String.raw`C:\Users\Ana Maria\x file:///home/ana/x`, "")).toBe(String.raw`~\x file:~/x`);
   expect(redact("open /home/ana failed after reading /srv/opendual/site", "")).toBe("open ~ failed after reading /srv/opendual/site");
+  expect(redact(String.raw`C:\Users\Ana  Maria\x`, "")).toBe(String.raw`~\x`);
   expect(redact(`ws://gpu.lan password="my secret phrase" refresh_token: xyz98765 AKIAIOSFODNN7EXAMPLE`, home))
     .toBe(`<server> password=<redacted> refresh_token: <redacted> <redacted>`);
 });
