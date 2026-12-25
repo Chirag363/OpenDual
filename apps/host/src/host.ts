@@ -641,6 +641,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       const recent = store.recentRuns(RECENT_RUNS).map(({ run, conversation }) => ({
         counterpartId: conversation.counterpartId ?? DEFAULT_COUNTERPART_ID, conversationId: conversation.id, runId: run.id,
         title: conversation.title, outcome: run.outcome, finishedAt: run.finishedAt ?? run.createdAt,
+        ...(run.lane === "realtime" && { live: true }),
       }));
       return respond(response, 200, { active: activity(), recent });
     }
