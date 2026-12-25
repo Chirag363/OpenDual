@@ -174,6 +174,9 @@ it("does nothing for a browser that is not signed in, or for another site's page
     expect((await ask(port, events, { headers })).status).toBe(401);
   }
   expect((await ask(port, `${events}&key=${key}`, { headers: { Cookie } })).text).toContain("not running"); // let in, as far as the host
+  time = 61 * 60_000; // used again after an hour: the same half is sent back, for another 30 days
+  const renewed = await ask(port, "/api/session", { headers: mine });
+  expect([renewed.status, cookieOf(renewed)]).toEqual([200, cookieOf(signed)]);
   // Over HTTPS the cookie's name is a different, stricter one.
   const Host = "my-server.ts.net";
   const secure = { Host, "X-Forwarded-Proto": "https" };
