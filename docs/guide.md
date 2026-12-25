@@ -51,6 +51,8 @@ To hear about a change on a web page, ask for that: "tell me when this price goe
 
 Automations run while the OpenDual host is running. On desktop, keep the app open. On a VPS, the service keeps running when your own computer is off. Missed times run once, together, when the host returns.
 
+When a bot needs your approval or finishes its work while you are in another app, the desktop app shows a notification on your computer. Click it to open that chat. This works while OpenDual is running, and your computer has to allow notifications from OpenDual. To mute them for part of the day, turn on **Quiet hours** in **Settings → Appearance**; what you missed is in the **Inbox**.
+
 For an always-on installation, see [Run OpenDual on a server with Docker](docker-install.md), or [Install OpenDual on a VPS](vps-install.md) without Docker on Ubuntu 24.04 x86-64. Pair a phone over Tailscale. The shell tool is disabled on a server.
 
 ## Your Dual, areas and bots

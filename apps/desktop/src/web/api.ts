@@ -134,6 +134,9 @@ export function webApi(signedOut: () => void): DesktopApi {
     },
     onEvent: listen(events),
     onStatus: listen(states),
+    // ponytail: no notifications from a browser tab yet. The Inbox has what they would say.
+    notify: async () => {},
+    onOpenChat: () => () => {},
     setTheme: async () => {}, // the page changed already, and there is no window around it
     ready: () => {},
     async signOut(everywhere) {

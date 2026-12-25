@@ -263,6 +263,8 @@ export const inboxSchema = z.object({
   recent: z.array(z.object({
     counterpartId: z.uuid(), conversationId: z.uuid(), runId: z.uuid(), title: z.string(),
     outcome: hostOutcomeSchema.nullable(), finishedAt: timestamp,
+    /** A spoken answer, such as in a meeting: the owner was there. */
+    live: z.literal(true).optional(),
   })),
 });
 export type Inbox = z.infer<typeof inboxSchema>;

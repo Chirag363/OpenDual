@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, FilePlus2, FolderOpen, ImagePlus, ListChecks, LoaderCircle, PanelRight, Play, Plus, RotateCcw, Square, X } from "lucide-react";
 import { fromOthers, attachmentChars, DEFAULT_COUNTERPART_ID, type ApprovalDecision, type Attachment, type ConfiguredModel, type Conversation, type CounterpartChoice, type CounterpartProfile, type CounterpartTemplate, type DualState, type Inbox, type Run, type Settings } from "@opendual/protocol";
-import type { DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
+import type { ChatPlace, DesktopApi, FeedState, FolderStatus, RemoteState } from "../shared/bridge.ts";
 import { errorText } from "../shared/model-setup.ts";
 import { ApprovalCard } from "./approval.tsx";
 import { attachmentRefusal, attachmentsChars, formatChars, IMAGE_ACCEPT, readFileAttachment, readImageAttachment, TEXT_ACCEPT } from "./attachments.ts";
@@ -10,6 +10,7 @@ import { Avatar, startersFor } from "./identity.tsx";
 import { InboxPanel } from "./inbox.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { MessageActions } from "./message-actions.tsx";
+import { newsSince } from "./news.ts";
 import { onComputer, opensSetup } from "./setup.tsx";
 import { DualPage } from "./dual.tsx";
 import { ArchiveCounterpart, EditCounterpart } from "./manage.tsx";
@@ -48,12 +49,15 @@ const savedSeen = (): Record<string, number> => {
 const openedAt = Date.now();
 const savedWho = () => { try { return localStorage.getItem(WHO_KEY) ?? DEFAULT_COUNTERPART_ID; } catch { return DEFAULT_COUNTERPART_ID; } };
 
+/** What the window shows before the Inbox is first read. */
+const unreadInbox: Inbox = { active: [], recent: [] };
+
 export function App({ api }: { api: DesktopApi }) {
   const [profiles, setProfiles] = useState<CounterpartProfile[]>([]);
   const [who, setWho] = useState(savedWho);
   const whoNow = useRef(who);
   useEffect(() => { whoNow.current = who; }, [who]);
-  const [inbox, setInbox] = useState<Inbox>({ active: [], recent: [] });
+  const [inbox, setInbox] = useState(unreadInbox);
   const activity = inbox.active;
   const [seen, setSeen] = useState(savedSeen);
   const [showSteps, setShowSteps] = useState(() => { try { return localStorage.getItem(STEPS_KEY) !== "hidden"; } catch { return true; } });
@@ -162,6 +166,16 @@ export function App({ api }: { api: DesktopApi }) {
     const timer = setInterval(poll, ACTIVITY_MS);
     return () => { current = false; clearInterval(timer); };
   }, [api]);
+  /** The Inbox as last looked at for news. The first one read is only where to start from. */
+  const lastInbox = useRef(unreadInbox);
+  useEffect(() => {
+    const before = lastInbox.current;
+    lastInbox.current = inbox;
+    if (before === unreadInbox || quietNow(readQuietHours(), new Date())) return;
+    for (const { text, ...chat } of newsSince(before, inbox)) {
+      void api.notify({ ...chat, title: profiles.find(({ id }) => id === chat.counterpartId)?.name ?? "OpenDual", body: text }).catch(() => {});
+    }
+  }, [api, inbox, profiles]);
   useEffect(() => {
     let current = true;
     setConnection("connecting");
@@ -252,7 +266,7 @@ export function App({ api }: { api: DesktopApi }) {
     if (counterpartId !== who) {
       setConversations([]);
       setWho(counterpartId);
-    }
+    } else if (id && !conversations.some((item) => item.id === id)) reload(); // started since the list was read, by new email for example
     if (!id) void api.watch(null).catch(() => {});
     select(id);
     setPanelFull(false); // it would cover the chat
@@ -424,6 +438,14 @@ export function App({ api }: { api: DesktopApi }) {
       reload(); // a stale revision is refused; reload the profiles
     }
   }
+
+  /** From a notification. The chat may be open already, with a message being written in it. A form that is open stays: it may hold unsaved text. */
+  const openFromNotification = useEffectEvent(({ counterpartId, conversationId }: ChatPlace) => {
+    setReplay(undefined);
+    if (conversationId === selected) setPanelFull(false);
+    else openChat(counterpartId, conversationId);
+  });
+  useEffect(() => api.onOpenChat((chat) => openFromNotification(chat)), [api]);
 
   const openLink = useCallback((url: string) => {
     void api.openLink(url).catch((error: unknown) => setProblem(errorMessage(error)));

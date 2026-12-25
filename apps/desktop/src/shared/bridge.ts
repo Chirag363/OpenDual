@@ -27,6 +27,9 @@ export interface FolderStatus extends WorkspaceStatus { own: boolean }
 export type FeedState = "connecting" | "live" | "reconnecting";
 export interface FeedStatus { conversationId: string; state: FeedState }
 
+/** The chat a notification is about. */
+export interface ChatPlace { counterpartId: string; conversationId: string }
+
 export interface DesktopApi {
   list(counterpartId?: string): Promise<Conversation[]>;
   inbox(): Promise<Inbox>;
@@ -152,6 +155,10 @@ export interface DesktopApi {
   setTheme(theme: "system" | "light" | "dark"): Promise<void>;
   /** Copies a redacted report for a bug report to the clipboard, and returns it to show. */
   copyDiagnostics(): Promise<{ text: string; copied: boolean }>;
+  /** Shows a system notification that opens its chat when clicked. Does nothing while the window is in use. */
+  notify(news: ChatPlace & { title: string; body: string }): Promise<void>;
+  /** The owner clicked a notification. */
+  onOpenChat(listener: (chat: ChatPlace) => void): () => void;
   onEvent(listener: (event: StreamEvent) => void): () => void;
   onStatus(listener: (status: FeedStatus) => void): () => void;
   ready(): void;
@@ -240,6 +247,8 @@ export const channels = {
   copyDiagnostics: "opendual:copy-diagnostics",
   copyMessage: "opendual:copy-message",
   reportBadAnswer: "opendual:report-bad-answer",
+  notify: "opendual:notify",
+  openChat: "opendual:open-chat",
   event: "opendual:event",
   feedStatus: "opendual:feed-status",
   ready: "opendual:ready",
