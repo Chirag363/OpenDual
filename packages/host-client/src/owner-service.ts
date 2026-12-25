@@ -7,7 +7,7 @@ import {
   inboxSchema, counterpartProfileSchema, counterpartProfilesSchema, counterpartTemplatesSchema, counterpartChoiceSchema, createCounterpartSchema, updateCounterpartSchema,
   abilitiesSchema, dualSchema, dualStateSchema, professionsSchema, setupDualSchema, memoryChangeSchema, ownerProfileSchema, savedFactsSchema, updateConversationSchema, usageSchema,
   codexSignInSchema, codexStatusSchema, createConversationSchema, evalCaseSchema, idSchema, messagesSchema, modelServicesSchema, serviceUsageSchema, teamPartsSchema, modelsRequestSchema, modelsSchema,
-  runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, type WorkspaceStatus,
+  runsSchema, chatMessageSchema, settingsSchema, workspaceStatusSchema, DEFAULT_COUNTERPART_ID, type WorkspaceStatus,
 } from "@opendual/protocol";
 import type { ownerControls } from "@opendual/host/owner-controls";
 import type { Presence } from "@opendual/protocol/presence";
@@ -23,6 +23,12 @@ const newer = <T>(ask: Promise<T>) => ask.catch((error: unknown) => {
   if (error instanceof HostError && error.status === 404) return null;
   throw error;
 });
+
+/** A chat route this server does not have yet. A chat that is gone has a code. */
+const olderChats = (what: string) => (error: unknown): never => {
+  throw error instanceof HostError && !error.code && (error.status === 404 || error.status === 400)
+    ? new Error(`OpenDual on the server is older than this app, so it cannot ${what} chats yet. Update it there first.`) : error;
+};
 
 /** Waits until the host answers as another run than `before`. */
 export async function hostRestarted(client: () => Promise<HostClient>, before: string): Promise<void> {
@@ -210,6 +216,24 @@ export function ownerService(host: ShownHost) {
     async setChatModel(id: unknown, model: unknown) {
       return (await host.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,
         updateConversationSchema.parse({ model }), "PUT");
+    },
+    async renameChat(id: unknown, title: unknown) {
+      return (await host.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema,
+        updateConversationSchema.parse({ title }), "PUT").catch(olderChats("rename"));
+    },
+    async deleteChat(id: unknown) {
+      // A long chat takes a while.
+      await (await host.client()).request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema, undefined, "DELETE", CONTROL_MS).catch((error: unknown) => {
+        if (error instanceof HostError && error.code === "chat-deleted") return; // from another window or computer
+        olderChats("delete")(error);
+      });
+    },
+    /** What a chat's file is made from. The screen that saves it writes it, in the owner's own time zone. */
+    async exportChat(id: unknown) {
+      const client = await host.client();
+      const [chat, state] = await Promise.all([client.request(`/v1/conversations/${idSchema.parse(id)}`, conversationSchema), this.conversation(id)]);
+      const profile = await client.request(`/v1/counterparts/${chat.counterpartId ?? DEFAULT_COUNTERPART_ID}`, counterpartProfileSchema);
+      return { chat, bot: profile.name, state };
     },
     async ownerProfile() {
       return (await (await host.client()).request("/v1/owner-profile", ownerProfileSchema)).text;

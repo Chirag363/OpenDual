@@ -87,6 +87,11 @@ export interface DesktopApi {
   evals(): Promise<EvalRuns>;
   /** The model for one chat, or null for the counterpart's. */
   setChatModel(id: string, model: ConfiguredModel | null): Promise<Conversation>;
+  renameChat(id: string, title: string): Promise<Conversation>;
+  /** Deletes a chat with everything in it, for good. Refused while something is going on there. */
+  deleteChat(id: string): Promise<void>;
+  /** Asks the owner where to save the chat as a Markdown file. */
+  exportChat(id: string): Promise<void>;
   /** The notes about the owner shared with every counterpart. */
   ownerProfile(): Promise<string>;
   saveOwnerProfile(text: string): Promise<string>;
@@ -197,6 +202,7 @@ export const channels = {
   team: "opendual:team",
   evals: "opendual:evals",
   setChatModel: "opendual:set-chat-model",
+  renameChat: "opendual:rename-chat", deleteChat: "opendual:delete-chat", exportChat: "opendual:export-chat",
   ownerProfile: "opendual:owner-profile",
   saveOwnerProfile: "opendual:save-owner-profile",
   facts: "opendual:facts",
