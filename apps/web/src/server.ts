@@ -118,8 +118,8 @@ export async function startWeb(options: WebOptions) {
   prepareDataDirectory(options.dataDir);
   const signIn = new SignIn(options.dataDir, now);
   const page = readPage(options.pageDir);
-  const publicUrl = options.url === undefined ? undefined : new URL(options.url);
-  if (publicUrl && publicUrl.protocol !== "https:") throw new Error("The address for browsers must start with https://.");
+  const publicUrl = options.url === undefined ? undefined : URL.parse(options.url);
+  if (publicUrl === null || (publicUrl && publicUrl.protocol !== "https:")) throw new Error("The address for browsers, OPENDUAL_WEB_URL, must start with https://.");
   /** What each signed-in browser is watching, ended when it is signed out. */
   const streams = new Map<AbortController, string>();
   let refusedAt = -Infinity;

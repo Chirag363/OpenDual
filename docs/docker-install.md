@@ -37,7 +37,7 @@ You can use OpenDual from Chrome on any computer of yours, without the desktop a
 1. Install Tailscale on the server itself (not in Docker) and on your computer, and sign in to the same account on both.
 2. On the server, run `sudo tailscale serve --bg 45434`. The first time, it may ask you to turn on HTTPS for your account. It then prints your address, such as `https://my-server.tail1234.ts.net`.
 
-Without Tailscale, run this on your computer instead. The address is then `http://opendual.localhost:45434`, for as long as the command runs. It works in Chrome, Edge and Firefox:
+Without Tailscale, run this on your computer instead. The address is then `http://opendual.localhost:45434`, for as long as the command runs. It works in Chrome, Edge and Firefox. Keep fewer than six tabs of it open, or they wait for each other:
 
 ```sh
 ssh -N -L 45434:localhost:45434 you@your-server

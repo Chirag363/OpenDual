@@ -17,7 +17,9 @@ const show = (signed: boolean, code?: string, problem?: string) => root.render(<
 window.openDual = webApi(() => show(false));
 applyTheme(readTheme());
 
+// A link pasted into this tab only changes what is after the #, which does not load the page again.
+addEventListener("hashchange", () => { if (location.hash.startsWith("#code=")) location.reload(); });
 const code = new URLSearchParams(location.hash.slice(1)).get("code") ?? undefined;
 // Out of the address bar and the history, where someone could read it.
 if (code) history.replaceState(null, "", location.pathname);
-signedIn().then((signed) => show(signed, code), (error: unknown) => show(false, undefined, errorText(error, "OpenDual can't be reached.")));
+signedIn().then((signed) => show(signed, code), (error: unknown) => show(false, code, errorText(error, "OpenDual can't be reached.")));

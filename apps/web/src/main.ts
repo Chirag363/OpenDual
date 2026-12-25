@@ -36,7 +36,7 @@ async function run(): Promise<void> {
       } catch (cause) {
         throw new Error("OpenDual has not been started on this server yet.", { cause });
       }
-      return hostClient(host.port, token, "OpenDual is not running on this server.");
+      return hostClient(host.port, token, "OpenDual is not running on this server. Start it there, then try again.");
     },
   });
   console.log(`OpenDual for browsers is listening on this computer only, at http://opendual.localhost:${web.port}.`);

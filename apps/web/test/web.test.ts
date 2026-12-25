@@ -133,7 +133,7 @@ it("answers only over HTTPS or on the computer itself, and only at its own addre
   expect(named.link().link).toMatch(/^https:\/\/dual\.example\/#code=/);
   expect(await status("dual.example", "https", named.port)).toBe(200);
   expect(await status("other.example", "https", named.port)).toBe(403);
-  await expect(web({ dataDir: join(root, "plain"), url: "http://dual.example" })).rejects.toThrow("https://");
+  for (const url of ["http://dual.example", "dual.example"]) await expect(web({ dataDir: join(root, "plain"), url })).rejects.toThrow("OPENDUAL_WEB_URL, must start with https://");
 });
 
 it("does nothing for a browser that is not signed in, or for another site's page", async () => {
@@ -187,8 +187,8 @@ it("does nothing more for a browser that is signed out while its request arrives
   const service = await web({ beatMs: 20, host: async () => ({ events, request: asked }) as never });
   const { port } = service;
   const signIn = async () => cookieOf(await ask(port, "/api/sign-in", { method: "POST", body: { code: service.link().code } })).split(";")[0]!;
-  const start = (path: string, method: string, Cookie: string) => request({ port, host: "127.0.0.1", path, method,
-    headers: { Host: `opendual.localhost:${port}`, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", Cookie } });
+  const start = (path: string, method: string, Cookie: string, more = {}) => request({ port, host: "127.0.0.1", path, method,
+    headers: { ...more, Host: `opendual.localhost:${port}`, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json", Cookie } });
 
   for (const [path, body] of [["/api/call", { method: "status", args: [] }], ["/api/sign-out", { everywhere: true }]] as const) {
     const slow = start(path, "POST", await signIn());
@@ -203,10 +203,11 @@ it("does nothing more for a browser that is signed out while its request arrives
   }
   expect(asked).not.toHaveBeenCalled();
 
-  const watching = start("/api/events?conversation=c2486a01-9465-4430-a372-265a564698de", "GET", await signIn());
+  const watching = start("/api/events?conversation=c2486a01-9465-4430-a372-265a564698de&after=2", "GET", await signIn(), { "Last-Event-ID": "7" });
   const ended = new Promise((resolve, reject) => { watching.on("response", (response) => { response.resume(); response.on("end", resolve); }); watching.on("error", reject); });
   watching.end();
-  await vi.waitFor(() => expect(events).toHaveBeenCalled());
+  // A browser that connects again asks for its first address, and says separately how far it got.
+  await vi.waitFor(() => expect(events).toHaveBeenCalledWith(expect.objectContaining({ after: 7 }), expect.anything()));
   time = 31 * 24 * 60 * 60_000;
   await ended;
 });
@@ -339,7 +340,9 @@ it("runs the desktop app's own screens' calls from a browser: chat live, restart
   const bytes = new Uint8Array(writeWord("The refund rule")).buffer;
   expect(await api.readDocument("Private name.docx", bytes)).toContain("The refund rule");
   await expect(api.readDocument("run.exe", bytes)).rejects.toThrow("cannot be read");
-  await expect(api.connectApp("gmail")).rejects.toThrow(); // no Composio key yet
+  const connecting = api.connectApp("gmail");
+  expect(open).toHaveBeenCalledTimes(1); // at the click, before anything is asked
+  await expect(connecting).rejects.toThrow(); // no Composio key yet
   expect(tab.close).toHaveBeenCalled();
   expect(tab.location.replace).not.toHaveBeenCalled();
   open.mockReturnValueOnce(null);
