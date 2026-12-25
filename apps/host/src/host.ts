@@ -393,7 +393,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
       if (decide(settings().policy, request.tool, "write") === "deny") return undefined;
       return store.grants.use(profile.id, folder, request.input, options.scheduleClock.now());
     },
-    store, settings, tools, prompt: promptFor, correctReplies: options.correctReplies,
+    store, settings, tools, prompt: promptFor, team: options.meetings.team, correctReplies: options.correctReplies,
     embedder: () => embedderFor(store.getSettings()),
     redactProviderError: options.redactProviderError ?? secretRedactor(process.env),
     provider: modelProvider,
@@ -1064,7 +1064,7 @@ async function listen(given: HostOptions & Prepared, token: string, store: Sqlit
     port = address.port;
     void self.refresh();
     manager.start();
-    options.meetings.start((trigger) => manager.submit(trigger));
+    options.meetings.start(manager);
     indexer.kick();
     summarizer?.start();
     stopScheduler = startScheduler(store.schedule, options.scheduleClock, (trigger, onQueued) => manager.submit(trigger, onQueued),
