@@ -117,6 +117,12 @@ it("gives out the page's own files and nothing else, with a policy that runs onl
   }
 });
 
+it("says what to do when the page was not built or the port is taken", async () => {
+  await expect(web({ pageDir: join(root, "nothing") })).rejects.toThrow("Start OpenDual with pnpm web");
+  const { port } = await web();
+  await expect(web({ dataDir: join(root, "second"), port })).rejects.toThrow(`Something else is using port ${port}.`);
+});
+
 it("answers only over HTTPS or on the computer itself, and only at its own address", async () => {
   const { port } = await web();
   const status = async (host: string, proto?: string, at = port) => (await ask(at, "/", { headers: { Host: host, ...(proto && { "X-Forwarded-Proto": proto }) } })).status;

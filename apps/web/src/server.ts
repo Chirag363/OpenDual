@@ -2,7 +2,7 @@
 // screens ask against the host. It listens on this computer only: Tailscale Serve, the owner's own HTTPS proxy or an SSH
 // tunnel carries it further. The host's token stays here; a browser only ever holds a token of its own.
 import { once } from "node:events";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, relative } from "node:path";
@@ -63,14 +63,13 @@ export interface WebOptions {
 
 /** Every file of the page, read once. A request can only name one of these, never a path. */
 function readPage(directory: string): Map<string, { type: string; body: Buffer }> {
+  if (!existsSync(join(directory, "web.html"))) throw new Error(`There is no page in ${directory}. Start OpenDual with pnpm web, which builds it.`);
   const files = readdirSync(directory, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
   const page = new Map(files.map((entry) => {
     const file = join(entry.parentPath, entry.name);
     return [`/${relative(directory, file).replaceAll("\\", "/")}`, { type: TYPES[extname(file)] ?? "application/octet-stream", body: readFileSync(file) }];
   }));
-  const start = page.get("/web.html");
-  if (!start) throw new Error(`There is no page in ${directory}.`);
-  return page.set("/", start);
+  return page.set("/", page.get("/web.html")!);
 }
 
 /** The address the browser used. Only what carries requests here can say it was HTTPS. */
@@ -283,7 +282,9 @@ export async function startWeb(options: WebOptions) {
     response.writeHead(200, { "Content-Type": file.type, "Content-Length": file.body.length }).end(request.method === "HEAD" ? undefined : file.body);
   });
   server.listen(options.port ?? DEFAULT_WEB_PORT, LOOPBACK);
-  await once(server, "listening");
+  await once(server, "listening").catch((cause: NodeJS.ErrnoException) => {
+    throw cause.code === "EADDRINUSE" ? new Error(`Something else is using port ${options.port ?? DEFAULT_WEB_PORT}. Stop it, or set OPENDUAL_WEB_PORT to another port.`, { cause }) : cause;
+  });
   const { port } = server.address() as AddressInfo;
   const url = publicUrl?.origin ?? `http://${LOCAL_NAME}:${port}`;
 
