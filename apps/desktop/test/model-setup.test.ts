@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { checkConnection, groupOf, presetOf, presets } from "../src/shared/model-setup.ts";
-import { isOpenAiPage } from "../src/shared/web-link.ts";
+import { isOpenAiPage } from "@opendual/protocol/web-link";
 
 const ollama = { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "llama3.2" } as const;
 

@@ -6,7 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, scre
 import { idSchema } from "@opendual/protocol";
 import { z } from "zod";
 import { channels, type HostStatus } from "../shared/bridge.ts";
-import { webLink } from "../shared/web-link.ts";
+import { webLink } from "@opendual/protocol/web-link";
 import { Credentials } from "./credentials.ts";
 import { diagnosticsReport } from "./diagnostics.ts";
 import { Feed } from "./feed.ts";

@@ -1,7 +1,7 @@
 import { memo } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { webLink } from "../shared/web-link.ts";
+import { webLink } from "@opendual/protocol/web-link";
 
 export const MessageMarkdown = memo(function MessageMarkdown({ text, openLink }: { text: string; openLink: (url: string) => void }) {
   return <div className="message-markdown">

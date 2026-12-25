@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { app, utilityProcess, type UtilityProcess } from "electron";
 import { readToken, LOOPBACK, DEFAULT_PORT } from "@opendual/host/config";
 import { hostClient, type HostClient } from "@opendual/host-client";
+import { hostRestarted } from "@opendual/host-client/owner-service";
 import type { PhoneFacts } from "@opendual/host/self";
 import { loadMcpCredentials, type McpCredential } from "@opendual/host/tools-config";
 import { settingsSchema } from "@opendual/protocol";
@@ -108,14 +109,8 @@ export class Supervisor {
   }
 
   /** Waits until the server's host answers as another run than `before`. */
-  async restarted(before: string): Promise<void> {
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      const now = await this.client().then((client) => client.request("/v1/restart", startedSchema)).catch(() => undefined);
-      if (now && now.started !== before) return;
-    }
-    throw new Error("The server's OpenDual did not come back after restarting. On the server, run sudo opendual health, or with Docker, sudo docker compose ps in the folder with compose.yaml.");
+  restarted(before: string): Promise<void> {
+    return hostRestarted(() => this.client(), before);
   }
 
   /** Restarts this computer's host, whichever one the window shows. */

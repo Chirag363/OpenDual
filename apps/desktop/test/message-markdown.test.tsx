@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MessageMarkdown } from "../src/renderer/message-markdown.tsx";
-import { webLink } from "../src/shared/web-link.ts";
+import { webLink } from "@opendual/protocol/web-link";
 
 describe("assistant reply formatting", () => {
   it("renders the structured Markdown used in saved and streaming replies", () => {
